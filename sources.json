@@ -1,0 +1,43 @@
+{
+  "_comment": "Sheet tabs are preferred; fallbacks are used only when a section's tabs are missing. Edit names here without touching code.",
+  "sheetTabs": {
+    "global": ["Global_Indices", "Global_Countries", "Global_Exchanges"],
+    "commodities": ["Mkt_Commodities"],
+    "crypto": ["Mkt_Crypto"]
+  },
+  "fallback": {
+    "global": [
+      { "symbol": "^GSPC", "name": "S&P 500", "group": "United States" },
+      { "symbol": "^DJI", "name": "Dow Jones", "group": "United States" },
+      { "symbol": "^IXIC", "name": "Nasdaq Composite", "group": "United States" },
+      { "symbol": "000001.SS", "name": "Shanghai Composite", "group": "Greater China" },
+      { "symbol": "^HSI", "name": "Hang Seng", "group": "Greater China" },
+      { "symbol": "^TWII", "name": "Taiwan Weighted", "group": "Greater China" },
+      { "symbol": "^N225", "name": "Nikkei 225", "group": "Japan" },
+      { "symbol": "^NSEI", "name": "Nifty 50", "group": "India" },
+      { "symbol": "^FTSE", "name": "FTSE 100", "group": "Europe" },
+      { "symbol": "^GDAXI", "name": "DAX", "group": "Europe" },
+      { "symbol": "^J203.JO", "name": "JSE All Share", "group": "Africa" }
+    ],
+    "commodities": [
+      { "symbol": "BZ=F", "name": "Brent crude", "group": "Energy", "unit": "USD/bbl" },
+      { "symbol": "CL=F", "name": "WTI crude", "group": "Energy", "unit": "USD/bbl" },
+      { "symbol": "NG=F", "name": "Natural gas", "group": "Energy", "unit": "USD/MMBtu" },
+      { "symbol": "GC=F", "name": "Gold", "group": "Metals", "unit": "USD/oz" },
+      { "symbol": "SI=F", "name": "Silver", "group": "Metals", "unit": "USD/oz" },
+      { "symbol": "HG=F", "name": "Copper", "group": "Metals", "unit": "USD/lb" },
+      { "symbol": "PL=F", "name": "Platinum", "group": "Metals", "unit": "USD/oz" },
+      { "symbol": "KC=F", "name": "Coffee (Arabica)", "group": "Agriculture", "unit": "USc/lb" },
+      { "symbol": "ZW=F", "name": "Wheat", "group": "Agriculture", "unit": "USc/bu" },
+      { "symbol": "ZC=F", "name": "Corn", "group": "Agriculture", "unit": "USc/bu" },
+      { "symbol": "SB=F", "name": "Sugar", "group": "Agriculture", "unit": "USc/lb" }
+    ],
+    "crypto": ["bitcoin", "ethereum", "tether", "binancecoin", "solana", "ripple", "usd-coin", "cardano", "dogecoin", "tron"],
+    "fx": [
+      { "symbol": "EURUSD=X", "name": "EUR/USD", "group": "Majors" },
+      { "symbol": "GBPUSD=X", "name": "GBP/USD", "group": "Majors" },
+      { "symbol": "USDJPY=X", "name": "USD/JPY", "group": "Majors" },
+      { "symbol": "DX-Y.NYB", "name": "US Dollar Index", "group": "Majors" }
+    ]
+  }
+}

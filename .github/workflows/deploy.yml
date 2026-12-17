@@ -1,0 +1,69 @@
+name: Build data and deploy site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Every 5 min, 09:00-15:55 EAT (06:00-12:55 UTC), Mon-Fri, for NSE prices
+    - cron: '*/5 6-12 * * 1-5'
+    # Every 15 min around the clock for crypto, commodities and global markets
+    - cron: '3,18,33,48 * * * *'
+    # Monthly keep-alive (GitHub pauses schedules after 60 days without commits)
+    - cron: '0 3 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Offline parser test
+        run: node test/mock-run.mjs /tmp/mock.json
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Fetch market data
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          OUT: site/data/latest.json
+        run: node scripts/fetch-data.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  keepalive:
+    if: github.event.schedule == '0 3 1 * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u +%Y-%m-%dT%H:%M:%SZ > .github/keepalive.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/keepalive.txt
+          git commit -m "chore: monthly keep-alive" && git push
