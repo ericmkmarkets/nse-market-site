@@ -11,7 +11,8 @@
 // Node 20+, no dependencies.
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { buildNews } from './news.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
 const PAGES_URL = (process.env.PAGES_URL || '').replace(/\/$/, '');
@@ -58,7 +59,8 @@ function gvizDate(v) {
 }
 const cellText = (c) => {
   if (!c) return '';
-  if (typeof c.v === 'string' && c.v.startsWith('Date(')) return c.f || gvizDate(c.v) || '';
+  // Real date cells go out as ISO (yyyy-MM-dd), never in the sheet's US display format
+  if (typeof c.v === 'string' && c.v.startsWith('Date(')) return gvizDate(c.v) || c.f || '';
   if (c.f !== undefined && c.f !== null) return String(c.f).trim();
   if (c.v === null || c.v === undefined) return '';
   return String(c.v).trim();
@@ -200,8 +202,28 @@ async function sheetMacro() {
   if (h < 0) return [];
   let end = h + 1; while (end < colA.length && colA[end]) end++;
   const g = await gviz('Dashboard', `A${h + 2}:C${end}`);
-  return g.map((r) => ({ name: cellText(r[0]), value: cellNum(r[1]), text: cellText(r[1]), asOf: cellText(r[2]) }))
+  const rows = g.map((r) => ({ name: cellText(r[0]), value: cellNum(r[1]), text: cellText(r[1]), asOf: cellText(r[2]) }))
     .filter((r) => r.name && r.value !== null);
+  const order = numericDateOrder(rows.map((r) => r.asOf));
+  for (const r of rows) r.asOf = normDate(r.asOf, order);
+  return rows;
+}
+
+// "12/08/2026" is ambiguous. Decide per block: if any date has a middle part
+// above 12 the block is month-first (US, the sheet's locale); if any first
+// part is above 12 it is day-first; otherwise assume the sheet's US locale.
+export function numericDateOrder(list) {
+  let us = 0, eu = 0;
+  for (const s of list) { const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(String(s || '').trim()); if (!m) continue; if (+m[2] > 12) us++; if (+m[1] > 12) eu++; }
+  return eu > us ? 'dmy' : 'mdy';
+}
+export function normDate(s, order = 'mdy') {
+  const str = String(s || '').trim();
+  const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(str);
+  if (!m) return str;
+  const [mo, d] = order === 'dmy' ? [+m[2], +m[1]] : [+m[1], +m[2]];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return str;
+  return `${m[3]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
 async function sheetEquities() {
@@ -301,6 +323,126 @@ async function coingecko(ids) {
   }));
 }
 
+// ---------- NSE and CBK websites (no laptop needed) ----------
+const MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const htmlText = (html) => String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
+  .replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&#37;/g, '%').replace(/\s+/g, ' ');
+
+/** nse.co.ke home page "Market Statistics Summary" -> {asOf, rows:[{name, level, chg, pct}]}. Same rules as MktFeeds.gs. */
+export function parseNseHome(html) {
+  const txt = htmlText(html);
+  const d = /Statistics\s+As\s+of\s+(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/i.exec(txt);
+  const asOf = d ? iso(d[3].length === 2 ? `20${d[3]}` : d[3], MON[d[2].toUpperCase()], d[1]) : '';
+  const rows = [];
+  for (const [name, label] of [['NASI', 'NSE ALL SHARE INDEX'], ['NSE 20', 'NSE 20 SHARE INDEX'], ['NSE 25', 'NSE 25 SHARE INDEX'], ['NSE 10', 'NSE 10 SHARE INDEX']]) {
+    const m = new RegExp(`${label}\\s+([\\d,]+\\.\\d+)\\s*([-+]?\\s?[\\d,]*\\.\\d+)`, 'i').exec(txt);
+    if (!m) continue;
+    const level = Number(m[1].replace(/,/g, '')); const chg = Number(m[2].replace(/[,\s]/g, ''));
+    if (level > 0 && Number.isFinite(chg)) rows.push({ name, level, chg, pct: level - chg > 0 ? +(chg / (level - chg) * 100).toFixed(4) : null });
+  }
+  return { asOf, rows: asOf ? rows : [] };
+}
+async function nseHome() {
+  const p = parseNseHome(await getText('https://www.nse.co.ke/', { timeout: 20000 }));
+  if (!p.rows.length) throw new Error('Market Statistics block not found on nse.co.ke');
+  return p;
+}
+async function sheetNseIndices() {
+  const t = await readTable('NSE_Indices', { match: /^Index$/i, lastCol: 'G' });
+  const ix = (re) => t.headers.findIndex((x) => re.test(x));
+  const L = ix(/^level/i), C = ix(/^change$/i), P = ix(/^change %/i), A = ix(/^as of/i);
+  return t.rows.map((r) => ({ name: cellText(r[0]), level: cellNum(r[L]), chg: C >= 0 ? cellNum(r[C]) : null, pct: P >= 0 ? cellNum(r[P]) : null, asOf: normDate(cellText(r[A])) }))
+    .filter((r) => r.name && r.level !== null);
+}
+
+/** CBK home page "Key rates" box -> [{key, value, asOf}] (lenient text match; unmatched rows are skipped). */
+export function parseCbkRates(html) {
+  const txt = htmlText(html);
+  const want = [
+    ['cbr', /(?:Central Bank Rate|\bCBR\b)/i], ['kesonia', /KESONIA/i], ['tbill91', /91[- ]?Day T-?Bill/i],
+    ['inflation', /Inflation(?: Rate)?/i], ['interbank', /Interbank(?: Rate)?/i],
+  ];
+  const out = [];
+  for (const [key, re] of want) {
+    const m = new RegExp(`${re.source}[^0-9%]{0,40}?(\\d{1,2}(?:\\.\\d{1,4})?)\\s*%\\s*((?:\\d{1,2}\\s+)?[A-Za-z]{3,9},?\\s+\\d{4})?`, 'i').exec(txt);
+    if (!m) continue;
+    const value = parseFloat(m[1]); if (!(value > 0 && value < 40)) continue;
+    let asOf = '';
+    const dm = /^(?:(\d{1,2})\s+)?([A-Za-z]{3})[A-Za-z]*,?\s+(\d{4})$/.exec((m[2] || '').trim());
+    if (dm && MON[dm[2].toUpperCase()]) asOf = dm[1] ? iso(dm[3], MON[dm[2].toUpperCase()], dm[1]) : `${dm[3]}-${String(MON[dm[2].toUpperCase()]).padStart(2, '0')}`;
+    out.push({ key, value, asOf });
+  }
+  return out;
+}
+const MACRO_NAMES = { cbr: [/central bank rate|^cbr/i, 'Central Bank Rate (%)'], kesonia: [/kesonia/i, 'KESONIA (%)'], tbill91: [/91/i, '91-Day T-Bill (%)'], inflation: [/inflation/i, 'Inflation Rate (%)'], interbank: [/interbank/i, 'Interbank Rate (%)'] };
+// newer-or-equal CBK value replaces the sheet's; dates compare as yyyy-MM(-dd) strings
+export function mergeCbk(rows, cbk) {
+  const out = rows.map((r) => ({ ...r }));
+  for (const c of cbk) {
+    const [re, label] = MACRO_NAMES[c.key];
+    const r = out.find((x) => re.test(x.name));
+    if (!r) { if (c.key !== 'interbank') out.push({ name: label, value: c.value, asOf: c.asOf, src: 'CBK website' }); continue; }
+    const a = /^\d{4}-\d{2}/.test(r.asOf || '') ? r.asOf : '';
+    if (c.asOf && (!a || c.asOf.slice(0, a.length) >= a.slice(0, c.asOf.length))) Object.assign(r, { value: c.value, asOf: c.asOf, src: 'CBK website' });
+  }
+  return out;
+}
+
+// One row per index, from whichever source has the latest close date.
+export function mergeIndices(cands) {
+  const key = (n) => { const s = String(n).toUpperCase().replace(/\s+/g, ''); return /ALLSHARE|^NASI/.test(s) ? 'NASI' : s.replace(/SHAREINDEX$/, ''); };
+  const best = new Map();
+  for (const c of cands) {
+    if (!(c.level > 0)) continue;
+    const k = key(c.name); const d = String(c.asOf || '').slice(0, 10);
+    const cur = best.get(k);
+    if (!cur || d > String(cur.asOf || '').slice(0, 10)) best.set(k, { ...c, name: k === 'NASI' ? 'NASI' : c.name, asOf: d || c.asOf });
+  }
+  const order = ['NASI', 'NSE20', 'NSE25', 'NSE10'];
+  return [...best.entries()].sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99)).map((e) => e[1]);
+}
+
+// ---------- world markets (map panels) ----------
+// Yahoo's spark endpoint returns many symbols per request; the chart endpoint is the fallback.
+export function parseSpark(j) {
+  const out = {};
+  const put = (sym, meta, closes, ts) => {
+    const c = (closes || []).filter((x) => x !== null && Number.isFinite(x));
+    const price = meta?.regularMarketPrice ?? c[c.length - 1];
+    if (!Number.isFinite(price)) return;
+    const prev = c.length > 1 ? c[c.length - 2] : meta?.chartPreviousClose ?? meta?.previousClose;
+    out[sym] = { price, prev, pct: prev ? +((price / prev - 1) * 100).toFixed(4) : null, currency: meta?.currency, time: (meta?.regularMarketTime || ts?.[ts.length - 1]) ? new Date((meta?.regularMarketTime || ts[ts.length - 1]) * 1000).toISOString() : null, spark: c.slice(-22) };
+  };
+  if (j?.spark?.result) for (const r of j.spark.result) { const x = r.response?.[0]; if (x) put(r.symbol, x.meta, x.indicators?.quote?.[0]?.close, x.timestamp); }
+  else if (j && typeof j === 'object') for (const [sym, x] of Object.entries(j)) if (x && Array.isArray(x.close)) put(sym, { regularMarketPrice: x.close[x.close.length - 1], chartPreviousClose: x.chartPreviousClose, previousClose: x.previousClose }, x.close, x.timestamp);
+  return out;
+}
+async function yahooMany(symbols) {
+  const got = {};
+  for (let i = 0; i < symbols.length; i += 15) {
+    const chunk = symbols.slice(i, i + 15);
+    try {
+      const j = await getJSON(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${chunk.map(encodeURIComponent).join(',')}&range=1mo&interval=1d`);
+      Object.assign(got, parseSpark(j));
+    } catch (e) { warn(`yahoo spark: ${e.message}`); }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  const missing = symbols.filter((s) => !got[s]);
+  for (const sym of missing) {
+    try { got[sym] = await yahooQuote(sym); } catch (e) { warn(`yahoo ${sym}: ${e.message}`); }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return got;
+}
+async function worldMarkets(cfg) {
+  const syms = [...new Set(cfg.countries.flatMap((c) => [...(c.indices || []), ...(c.stocks || [])].map((x) => x.symbol)))];
+  const q = await yahooMany(syms);
+  if (!Object.keys(q).length) throw new Error('no world quotes');
+  const pick = (list) => (list || []).map((x) => (q[x.symbol] ? { ...x, ...q[x.symbol] } : { ...x, missing: true }));
+  return { fetchedAt: new Date().toISOString(), source: 'Yahoo Finance (delayed)', countries: cfg.countries.filter((c) => !c.local).map((c) => ({ ...c, indices: pick(c.indices), stocks: pick(c.stocks) })).concat(cfg.countries.filter((c) => c.local)) };
+}
+
 // ---------- intraday carry-forward ----------
 async function previousSnapshot() {
   if (!PAGES_URL) return null;
@@ -332,13 +474,23 @@ async function main() {
       }
       out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund._asOf || null, histDates: hist?.dates || [], rows: eq.rows };
     }
-    const idx = await step('indices', sheetIndices);
-    if (idx) {
+    // Index levels: newest of Refinitiv (Ref_Indices), the sheet's NSE_Indices tab and nse.co.ke itself
+    const ref = (await step('indices (Refinitiv tab)', sheetIndices)) || [];
+    const nseTab = (await tabExists('NSE_Indices')) ? ((await step('indices (NSE_Indices tab)', sheetNseIndices)) || []) : [];
+    const web = await step('indices (nse.co.ke)', nseHome);
+    const idx = mergeIndices([
+      ...ref.map((r) => ({ ...r, src: 'Refinitiv' })),
+      ...nseTab.map((r) => ({ ...r, src: 'nse.co.ke' })),
+      ...(web?.rows || []).map((r) => ({ ...r, asOf: web.asOf, src: 'nse.co.ke' })),
+    ]);
+    if (idx.length) {
       if (hist) for (const r of idx) { const key = Object.keys(hist.series).find((k) => k.replace(/\s/g, '').toUpperCase() === r.name.replace(/\s/g, '').toUpperCase()); if (key) r.h = hist.series[key]; }
-      out.sections.indices = { asOf: idx[0]?.asOf || null, source: 'Refinitiv via Google Sheet (end of day)', rows: idx };
+      const srcs = [...new Set(idx.map((r) => r.src))].join(' + ');
+      out.sections.indices = { asOf: idx.map((r) => r.asOf).sort().pop() || null, source: `${srcs} (end of day)`, rows: idx };
     }
     const macro = await step('macro', sheetMacro);
-    if (macro) out.sections.macro = { asOf: out.status?.sheetTime || null, source: 'Central Bank of Kenya via Google Sheet', rows: macro };
+    const cbk = await step('macro (cbk.go.ke)', async () => { const r = parseCbkRates(await getText('https://www.centralbank.go.ke/', { timeout: 20000 })); if (!r.length) throw new Error('key rates not found'); return r; });
+    if (macro || cbk) out.sections.macro = { asOf: out.status?.sheetTime || null, source: cbk ? 'Central Bank of Kenya (website + Google Sheet)' : 'Central Bank of Kenya via Google Sheet', rows: mergeCbk(macro || [], cbk || []) };
 
     // optional tabs (global / commodities / crypto) written by other jobs
     for (const [section, names] of Object.entries(sources.sheetTabs)) {
@@ -378,8 +530,17 @@ async function main() {
     if (q?.length) out.sections.fx = { source: 'Yahoo Finance (delayed)', quotes: q };
   }
 
-  // intraday breadth series for today (EAT), carried forward between runs
   const prev = await previousSnapshot();
+
+  // world markets for the map (refreshed every 15 min, carried forward in between)
+  const pw = prev?.sections?.world;
+  if (pw?.fetchedAt && Date.now() - Date.parse(pw.fetchedAt) < 14 * 60e3 && !process.env.FORCE_WORLD) out.sections.world = pw;
+  else {
+    const w = await step('world markets (Yahoo)', () => worldMarkets(sources.world));
+    if (w) out.sections.world = w;
+  }
+
+  // intraday breadth series for today (EAT), carried forward between runs
   const eqRows = out.sections.equities?.rows || [];
   const today = eatDay();
   let intraday = prev?.intraday?.day === today ? prev.intraday : { day: today, points: [] };
@@ -400,8 +561,25 @@ async function main() {
 
   await mkdir(dirname(OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(out));
-  const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | errors=${out.errors.length}`);
+
+  // news.json: rebuilt when the last list is 5 h old (or NEWS_FORCE=1), else carried forward
+  const newsOut = join(dirname(OUT), 'news.json');
+  let prevNews = null;
+  if (PAGES_URL) { try { prevNews = await getJSON(`${PAGES_URL}/data/news.json?ts=${Date.now()}`, { timeout: 15000 }); } catch {} }
+  let news = prevNews;
+  const ageH = prevNews?.fetchedAt ? (Date.now() - Date.parse(prevNews.fetchedAt)) / 3600e3 : Infinity;
+  if (ageH >= 5 || process.env.NEWS_FORCE === '1' || (prevNews?.items?.length || 0) < 10) {
+    const fresh = await step('news', () => buildNews());
+    if (fresh?.items?.length >= Math.min(10, prevNews?.items?.length || 0)) news = fresh;
+    else if (prevNews) news = { ...prevNews, note: 'Feeds unavailable on the last try; showing the previous list' };
+  }
+  if (news) await writeFile(newsOut, JSON.stringify(news));
+
+  // config.js: the Apps Script live feed URL (repo secret FEED_URL), read by the page
+  const feedUrl = /^https:\/\/script\.google(usercontent)?\.com\//.test(process.env.FEED_URL || '') ? process.env.FEED_URL : '';
+  await writeFile(join(dirname(OUT), '..', 'config.js'), `window.MP_CONFIG = ${JSON.stringify({ feedUrl })};\n`);
+  const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | live feed ${feedUrl ? 'on' : 'off'} | errors=${out.errors.length}`);
 }
 
 export { main };

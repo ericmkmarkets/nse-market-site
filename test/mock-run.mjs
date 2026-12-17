@@ -55,10 +55,29 @@ function gvizResponse(sheet, range) {
   return `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify(body)});`;
 }
 const yahoo = (p, prev) => JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: p, chartPreviousClose: prev * 0.98, currency: 'USD', regularMarketTime: 1797500000 }, indicators: { quote: [{ close: [prev * 0.97, prev * 0.99, prev, p] }] } }] } });
+const NSE_HOME = `<div><h4>Market Statistics Summary</h4><p>Statistics As of 16-DEC-26</p><div><h6>NSE ALL SHARE INDEX</h6><p>230.88<span>-0.69</span></p></div><div><h6>NSE 20 SHARE INDEX</h6><p>4,065.82<span>-12.63</span></p></div><div><h6>NSE 25 SHARE INDEX</h6><p>6,544.36<span>-25.42</span></p></div></div>`;
+const CBK_HOME = `<table><tr><td>Central Bank Rate (CBR)</td><td>8.75 %</td><td>08 Dec 2026</td></tr><tr><td>KESONIA</td><td>8.7500 %</td><td>16 Dec 2026</td></tr><tr><td>91-Day T-Bill</td><td>8.7490 %</td><td>14 Dec 2026</td></tr><tr><td>Inflation</td><td>7.63 %</td><td>Nov 2026</td></tr></table>`;
+let rssN = 0;
+const rss = (feed) => {
+  const gn = /news\.google/.test(feed);
+  const items = Array.from({ length: 5 }, (_, i) => {
+    const n = rssN++;
+    return `<item><title><![CDATA[Story ${n} from ${feed}${gn ? ' - Business Daily' : ''}]]></title><link>${gn ? `https://news.google.com/rss/articles/x${n}` : `https://example.com/a${n}`}</link><pubDate>${new Date(Date.UTC(2026, 11, 17, 8, 0) - n * 60e3).toUTCString()}</pubDate>${gn ? '<source url="https://www.businessdailyafrica.com">Business Daily</source>' : ''}${!gn && i % 2 ? `<media:content url="https://img.example.com/${n}.jpg" medium="image"/>` : ''}<description>&lt;p&gt;Summary ${n} &amp;amp; more&lt;/p&gt;</description></item>`;
+  }).join('');
+  return `<?xml version="1.0"?><rss><channel><title>x</title>${items}</channel></rss>`;
+};
 globalThis.fetch = async (url) => {
   const u = new URL(String(url));
   let body; let status = 200;
   if (u.hostname === 'docs.google.com') body = gvizResponse(u.searchParams.get('sheet'), u.searchParams.get('range'));
+  else if (u.hostname === 'www.nse.co.ke') body = NSE_HOME;
+  else if (u.hostname === 'www.centralbank.go.ke') body = CBK_HOME;
+  else if (u.hostname.includes('yahoo') && u.pathname.includes('/spark')) {
+    const syms = u.searchParams.get('symbols').split(',').filter((x) => x !== '^FTMC'); // one symbol missing -> chart fallback
+    body = JSON.stringify({ spark: { result: syms.map((sym) => ({ symbol: sym, response: [{ meta: { regularMarketPrice: 101, currency: 'USD', regularMarketTime: 1797500000 }, timestamp: [1, 2, 3], indicators: { quote: [{ close: [99, 100, 101] }] } }] })) } });
+  }
+  else if (/news\.google\.com|capitalfm|yahoo\.com\/news|cnbc|oilprice|cointelegraph/.test(String(url))) body = rss(u.hostname + u.pathname);
+  else if (u.hostname === 'example.com') body = '<html><head><meta property="og:image" content="https://example.com/og.jpg"></head></html>';
   else if (u.hostname.includes('yahoo')) { const sym = decodeURIComponent(u.pathname.split('/').pop()); const base = { 'BZ=F': 74.2, 'GC=F': 2650, 'CL=F': 70.1, '^GSPC': 6050, 'EURUSD=X': 1.05 }[sym] || 100; body = yahoo(base, base * 0.99); }
   else if (u.hostname.includes('coingecko')) body = '[]';
   else { status = 404; body = 'nf'; }
@@ -75,10 +94,33 @@ const absa = d.sections.equities.rows.find((r) => r.s === 'ABSA');
 assert.deepEqual([absa.p, absa.pc, absa.pct, absa.sec, absa.mc], [30, 30.15, -0.5, 'Banking', 164575540800]);
 assert.deepEqual(absa.h, [30, 31, 30.5, 30]);
 assert.equal(d.sections.equities.rows.find((r) => r.s === 'WSAB').pct, 9.78);
-assert.equal(d.sections.indices.rows[1].level, 4097.26);
+assert.equal(d.sections.indices.rows[1].level, 4065.82); // nse.co.ke 16 Dec beats Refinitiv 11 Dec (4097.26)
 assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').value, 130.41);
 assert.equal(d.sections.crypto.quotes[0].price, 98250.5);
 assert.equal(d.sections.crypto.quotes[0].spark.length, 4);
 assert.ok(!d.sections.global.tables, 'global comes from fallback when tabs are missing');
 assert.equal(d.intraday.points.length, 1);
+// indices: nse.co.ke (16 Dec) is newer than Refinitiv (11 Dec)
+const nasi = d.sections.indices.rows[0];
+assert.deepEqual([nasi.name, nasi.level, nasi.asOf, nasi.src], ['NASI', 230.88, '2026-12-16', 'nse.co.ke']);
+assert.equal(+(nasi.pct).toFixed(3), -0.298); // -0.69 / (230.88 + 0.69)
+assert.equal(d.sections.indices.rows.length, 3);
+// macro dates come out unambiguous: sheet "12/08/2026" (US) = 8 Dec 2026
+const cbr = d.sections.macro.rows.find((r) => /central bank rate/i.test(r.name));
+assert.deepEqual([cbr.value, cbr.asOf], [8.75, '2026-12-08']);
+assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').asOf, '2026-12-17');
+assert.ok(d.sections.macro.rows.find((r) => /kesonia/i.test(r.name)), 'KESONIA added from CBK site');
+assert.equal(d.sections.macro.rows.find((r) => /inflation/i.test(r.name)).asOf, '2026-11');
+// world map data: spark batch + chart fallback for the missing symbol
+const us = d.sections.world.countries.find((c) => c.id === 'US');
+assert.equal(us.stocks.length, 8); assert.equal(us.stocks[0].price, 101);
+assert.ok(d.sections.world.countries.find((c) => c.id === 'GB').indices.find((x) => x.symbol === '^FTMC').price > 0);
+// news + config
+const news = JSON.parse(readFileSync(process.env.OUT.replace(/[^/]+$/, 'news.json'), 'utf8'));
+assert.ok(news.items.length >= 18 && news.items.length <= 20, `news count ${news.items.length}`);
+assert.ok(news.items.every((x) => x.title && /^https:/.test(x.link)));
+const gnItem = news.items.find((x) => /news\.google/.test(x.link));
+assert.equal(gnItem.source, 'Business Daily'); assert.ok(!/Business Daily$/.test(gnItem.title));
+assert.ok(news.items.filter((x) => !/news\.google/.test(x.link)).every((x) => x.image), 'direct links get media or og:image');
+assert.ok(readFileSync(process.env.OUT.replace(/data\/[^/]+$/, 'config.js'), 'utf8').includes('"feedUrl":""'));
 console.log('mock test passed');
