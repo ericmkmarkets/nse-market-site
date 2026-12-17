@@ -80,6 +80,20 @@ async function gviz(sheet, range) {
   return (json.table.rows || []).map((r) => (r.c || []).map((c) => (c ? { v: c.v, f: c.f } : null)));
 }
 
+// gviz silently drops empty rows at the top of a range, which would shift
+// row numbers. readColA() counts those rows (one-cell probes) and pads them
+// back, so index i in the result is always sheet row i + 1.
+async function readColA(sheet, maxRows) {
+  let lead = 0;
+  for (let i = 1; i <= 12; i++) {
+    const g = await gviz(sheet, `A${i}:A${i}`);
+    if (cellText(g[0]?.[0])) break;
+    lead++;
+  }
+  const body = (await gviz(sheet, `A${lead + 1}:A${maxRows}`)).map((r) => cellText(r[0]));
+  return [...Array(lead).fill(''), ...body];
+}
+
 let dashboardFingerprint = null; // gviz may fall back to the first tab for unknown names
 async function fingerprint(sheet) {
   const g = await gviz(sheet, 'A1:A6');
@@ -95,11 +109,13 @@ async function tabExists(sheet) {
 
 // Locate a table: header row = first row whose col A matches `match`
 // (or the first non-empty row). Data runs until the first blank col-A cell.
-async function readTable(sheet, { match, maxRows = 1500, lastCol = 'Z', skipBlank = false } = {}) {
-  const colA = (await gviz(sheet, `A1:A${maxRows}`)).map((r) => cellText(r[0]));
+async function readTable(sheet, { match, maxRows = 1500, lastCol = 'Z' } = {}) {
   let h = -1;
-  if (match) h = colA.findIndex((s) => (match instanceof RegExp ? match.test(s) : s === match));
-  else {
+  if (match) {
+    // Col A holds text (symbols / names) for these tabs, so one query is safe.
+    const colA = await readColA(sheet, Math.min(maxRows, 400));
+    h = colA.findIndex((s) => (match instanceof RegExp ? match.test(s) : s === match));
+  } else {
     // A text header above numeric data loses its cells in a multi-row query,
     // so probe the first rows one at a time.
     for (let i = 0; i < 6 && h < 0; i++) {
@@ -108,16 +124,14 @@ async function readTable(sheet, { match, maxRows = 1500, lastCol = 'Z', skipBlan
     }
   }
   if (h < 0) throw new Error(`header ${match || 'row'} not found in ${sheet}`);
-  while (colA.length <= h) colA.push('');
-  if (!colA[h]) colA[h] = '(header)';
-  let end = h + 1;
-  while (end < colA.length && (colA[end] || (skipBlank && colA.slice(end, end + 3).some(Boolean)))) end++;
   const hdrRow = (await gviz(sheet, `A${h + 1}:${lastCol}${h + 1}`))[0] || [];
   const headers = hdrRow.map(cellText);
   while (headers.length && !headers[headers.length - 1]) headers.pop();
-  if (end <= h + 1) return { headers, rows: [] };
-  const data = await gviz(sheet, `A${h + 2}:${lastCol}${end}`);
-  const rows = data.filter((r) => cellText(r[0])).map((r) => headers.map((_, i) => r[i] || null));
+  // Data starts on a non-empty row, so nothing is trimmed at the top; stop at
+  // the first row with an empty first cell.
+  const data = await gviz(sheet, `A${h + 2}:${lastCol}${h + 1 + maxRows}`);
+  const rows = [];
+  for (const r of data) { if (!cellText(r[0])) break; rows.push(headers.map((_, i) => r[i] || null)); }
   return { headers, rows, headerRow: h + 1 };
 }
 
@@ -181,7 +195,7 @@ async function sheetStatus() {
 }
 
 async function sheetMacro() {
-  const colA = (await gviz('Dashboard', 'A1:A80')).map((r) => cellText(r[0]));
+  const colA = await readColA('Dashboard', 80);
   const h = colA.findIndex((s) => s === 'Indicator');
   if (h < 0) return [];
   let end = h + 1; while (end < colA.length && colA[end]) end++;
@@ -191,18 +205,14 @@ async function sheetMacro() {
 }
 
 async function sheetEquities() {
-  // Read column A in small windows: the Live Trades block further down can
-  // have a different cell type, which would blank the tickers in one big query.
-  const colA = [];
-  let t = -1, end = -1;
-  for (let start = 1; start <= 600 && end < 0; start += 25) {
-    const win = (await gviz('Raw_Tables', `A${start}:A${start + 24}`)).map((r) => cellText(r[0]));
-    while (win.length < 25) win.push('');
-    colA.push(...win);
-    if (t < 0) t = colA.findIndex((s) => /^Ticker Prices/i.test(s));
-    if (t >= 0) { let e = t + 2; while (e < colA.length && colA[e] && /^[A-Z0-9.&-]{1,12}$/.test(colA[e])) e++; if (e < colA.length) end = e; }
-  }
-  if (t < 0 || end < 0) throw new Error('Ticker Prices block not found in Raw_Tables');
+  // Column A is text all the way down (ticker block, then the Live Trades
+  // block, also symbols), so one query is safe once leading blanks are padded.
+  const colA = await readColA('Raw_Tables', 800);
+  const t = colA.findIndex((s) => /^Ticker Prices/i.test(s));
+  if (t < 0) throw new Error('Ticker Prices block not found in Raw_Tables');
+  const declared = +((colA[t].match(/\((\d+) rows?\)/i) || [])[1] || 0);
+  let end = t + 2;
+  while (end < colA.length && colA[end] && /^[A-Z0-9.&-]{1,12}$/.test(colA[end]) && !/^(Live Trades|Symbol)/i.test(colA[end]) && (!declared || end < t + 2 + declared)) end++;
   const first = t + 2; // row after the "Symbol" header (0-based index)
   const g = await gviz('Raw_Tables', `A${first + 1}:E${end}`);
   const asOf = (colA.find((s) => /RAW TABLES/i.test(s)) || '').match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})? ?EAT/)?.[0] || null;
@@ -245,7 +255,7 @@ async function sheetIndices() {
 }
 
 async function sheetHistory(keep = 60) {
-  const colA = (await gviz('Hist_Price', 'A1:A400')).map((r) => cellText(r[0]));
+  const colA = await readColA('Hist_Price', 400);
   const h = colA.findIndex((s) => /closing price/i.test(s));
   if (h < 0) return null;
   const hdr = (await gviz('Hist_Price', `A${h + 1}:ZZ${h + 1}`))[0] || [];

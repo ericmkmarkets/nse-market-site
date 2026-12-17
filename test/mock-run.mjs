@@ -17,8 +17,8 @@ const sheets = {
     [S('Central Bank Rate (%)'), N(8.75), S('12/08/2026')], [S('91-Day T-Bill (%)'), N(8.749), S('December 2026')], [S('Inflation Rate (%)'), N(7.63), S('November 2026')],
   ],
   Raw_Tables: [[], [S('RAW TABLES from AIB DigiTrader - cleaned and sorted - 2026-12-17 11:40:45 EAT')], [S('Ticker Prices (10 rows)')], [S('Symbol')],
-    ...tick.map(([a, b, c, d, e]) => [S(a), N(b), S(c), N(d), S(e)]), [], [S('Live Trades (3 rows)')], [S('Time'), S('Symbol'), S('Price')],
-    [S('11:40:01'), S('SCOM'), N(32.5)], [S('11:39:00'), S('KCB'), N(70.25)], [S('11:38:00'), S('ABSA'), N(30)]],
+    ...tick.map(([a, b, c, d, e]) => [S(a), N(b), S(c), N(d), S(e)]), [S('Live Trades (30 rows)')], [S('Symbol'), S('Security Name')],
+    ...Array.from({ length: 30 }, (_, i) => [S(['DTK', 'BKG', 'SCOM'][i % 3]), S('SOME COMPANY LTD'), N(183), N(45), S('-'), S('Regular'), S('2026-12-17 12:31:32')])],
   Sectors: [[], [S('Symbol'), S('Sector'), S('Verified?')], ...[['ABSA', 'Banking'], ['AMAC', 'Manufacturing & Allied'], ['BAT', 'Manufacturing & Allied'], ['SCOM', 'Telecommunication'], ['KCB', 'Banking'], ['EQTY', 'Banking'], ['HFCB', 'Banking'], ['UMME', 'Energy & Petroleum'], ['KPLC', 'Energy & Petroleum']].map(([a, b]) => [S(a), S(b), S('No')])],
   Ref_Fundamentals: [[S('Symbol'), S('RIC'), S('P/E'), S('P/B'), S('Dividend yield %'), S('Market cap KES'), S('EPS'), S('As-of')],
     [S('ABSA'), S('ABSA.NR'), N(7.7162), N(1.6), N(7.55), N(164575540800, 'Ksh164,575,540,800.00'), N(4.22), S('2026-12-14')],
@@ -50,6 +50,7 @@ function gvizResponse(sheet, range) {
     grid.forEach((row) => { const x = row[c]; if (x && x.v !== null) { const t = typeof x.v === 'string' && x.v.startsWith('Date(') ? 'date' : typeof x.v; if (t !== maj) row[c] = null; } });
   }
   while (grid.length && grid[grid.length - 1].every((x) => !x)) grid.pop(); // gviz trims trailing empty rows
+  while (grid.length && grid[0].every((x) => !x)) grid.shift(); // ...and leading ones (seen on Raw_Tables)
   const body = { version: '0.6', status: 'ok', table: { cols: [], rows: grid.map((row) => ({ c: row.map((x) => (x ? { v: x.v, f: x.f ?? undefined } : null)) })) } };
   return `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify(body)});`;
 }
