@@ -84,6 +84,7 @@ globalThis.fetch = async (url) => {
   return { ok: status === 200, status, text: async () => body, json: async () => JSON.parse(body) };
 };
 process.env.SHEET_ID = 'TESTSHEET'; process.env.OUT = process.argv[2] || '/tmp/nmp-test.json';
+process.env.CONFIG_OUT = process.env.OUT.replace(/[^/]+$/, 'mock-config.js');
 const mod = await import('../scripts/fetch-data.mjs');
 await mod.main();
 const { readFileSync } = await import('node:fs');
@@ -122,5 +123,5 @@ assert.ok(news.items.every((x) => x.title && /^https:/.test(x.link)));
 const gnItem = news.items.find((x) => /news\.google/.test(x.link));
 assert.equal(gnItem.source, 'Business Daily'); assert.ok(!/Business Daily$/.test(gnItem.title));
 assert.ok(news.items.filter((x) => !/news\.google/.test(x.link)).every((x) => x.image), 'direct links get media or og:image');
-assert.ok(readFileSync(process.env.OUT.replace(/data\/[^/]+$/, 'config.js'), 'utf8').includes('"feedUrl":""'));
+assert.ok(readFileSync(process.env.CONFIG_OUT, 'utf8').includes('"feedUrl":""'));
 console.log('mock test passed');

@@ -577,7 +577,7 @@ async function main() {
 
   // config.js: the Apps Script live feed URL (repo secret FEED_URL), read by the page
   const feedUrl = /^https:\/\/script\.google(usercontent)?\.com\//.test(process.env.FEED_URL || '') ? process.env.FEED_URL : '';
-  await writeFile(join(dirname(OUT), '..', 'config.js'), `window.MP_CONFIG = ${JSON.stringify({ feedUrl })};\n`);
+  await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
   console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | live feed ${feedUrl ? 'on' : 'off'} | errors=${out.errors.length}`);
 }
