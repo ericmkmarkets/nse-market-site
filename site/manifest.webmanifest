@@ -1,0 +1,9 @@
+{
+  "name": "Market Pulse",
+  "short_name": "Market Pulse",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0E0E0F",
+  "theme_color": "#0E0E0F",
+  "icons": [{ "src": "assets/img/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,1 +1,53 @@
-# nse-market-site
+# Market Pulse — live NSE & global markets site
+
+A static website (no server, no laptop needed) that shows:
+
+- **NSE equities**: every counter's live price and % change, top movers, a searchable/sortable table with 60-day trend lines, and a sector heatmap
+- **NSE indices & breadth**: NASI, NSE 20/25/10 (end of day from Refinitiv) and an intraday breadth line that builds through the session
+- **Sectors**: equal-weighted sector performance
+- **Global markets, oil & commodities, crypto**: from the sheet's `Global_*`, `Mkt_Commodities` and `Mkt_Crypto` tabs when they exist, otherwise from free public feeds (Yahoo Finance, CoinGecko)
+- **Macro & FX**: CBK rates, inflation and KES exchange rates
+
+Every page shows the time of its latest data (EAT) and each section shows its own "as of" time and source.
+
+## How it works
+
+```
+Google Sheet "Live NSE Data v1"  ──┐
+Yahoo Finance / CoinGecko (backup) ┼─► GitHub Action (every 5 min in NSE hours,
+                                   │    every 15 min otherwise) runs
+                                   │    scripts/fetch-data.mjs → site/data/latest.json
+                                   └─► GitHub Pages serves site/ to any phone or PC
+```
+
+- The sheet ID is stored as a repository **secret**, so it never appears in the public code or website. Only the tabs listed in `scripts/fetch-data.mjs` and `sources.json` are published.
+- The page re-checks for a new snapshot every minute and animates any change.
+- If a source fails, the last good copy of that section is kept and marked "Stale copy".
+
+## One-time setup (5 minutes)
+
+1. **Add the secret**: repo **Settings → Secrets and variables → Actions → New repository secret**. Name `SHEET_ID`, value = the long ID in the sheet's URL (between `/d/` and `/edit`).
+2. **Turn on Pages**: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. **First run**: **Actions → Build data and deploy site → Run workflow**. After ~1 minute the site is live at `https://ericmkmarkets.github.io/nse-market-site/`.
+
+On a phone, open the link and choose "Add to Home Screen" to get an app-style icon.
+
+## Changing things
+
+- Tab names for global/commodities/crypto: edit `sources.json` (`sheetTabs`).
+- Backup symbols (Yahoo/CoinGecko): edit `sources.json` (`fallback`).
+- Colours and fonts: the CSS variables at the top of `site/assets/css/style.css` (same palette as the daily PDF).
+- Section photos: Pexels IDs at the top of `site/assets/js/app.js`.
+
+## Notes and limits
+
+- GitHub runs scheduled jobs on a best-effort basis; at busy times a run can be 5-15 minutes late.
+- NSE index levels come from Refinitiv at end of day; fundamentals (market cap, P/E, yield) update when the laptop Refinitiv bridge runs.
+- Yahoo Finance data is delayed and unofficial; CoinGecko data is shown with attribution as its free plan requires.
+- Nothing on the site is investment advice.
+
+## Local test
+
+```
+node test/mock-run.mjs /tmp/mock.json   # offline parser test against a simulated sheet
+```

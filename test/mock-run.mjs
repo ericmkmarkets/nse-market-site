@@ -1,0 +1,83 @@
+// Offline test: runs scripts/fetch-data.mjs main() against a simulated sheet
+// that mimics gviz behaviour (ranges, headers=0, minority-type cells -> null).
+import assert from 'node:assert/strict';
+const N = (v, f) => ({ v, f: f ?? String(v) });
+const S = (v) => ({ v, f: null });
+const D = (y, m, d) => ({ v: `Date(${y},${m - 1},${d})`, f: `${d}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m - 1]}-${String(y).slice(2)}` });
+const B = (v) => ({ v, f: v ? 'TRUE' : 'FALSE' });
+
+const tick = [['ABSA', 30, '▼ (Ksh 0.15)', 30.15, '▼ (0.50)%'], ['AMAC', 300, '▼ (Ksh 4.00)', 304, '▼ (1.32)%'], ['BAT', 480, '▼ (Ksh 4.25)', 484.25, '▼ (0.88)%'], ['SCOM', 32.5, '▼ (Ksh 0.15)', 32.65, '▼ (0.46)%'], ['WSAB', 15.15, '▲ Ksh 1.35', 13.8, '▲ 9.78%'], ['KCB', 70.25, '▲ Ksh 0.50', 69.75, '▲ 0.72%'], ['EQTY', 66, '- Ksh 0.00', 66, '0.00%'], ['HFCB', 12.2, '▼ (Ksh 0.80)', 13, '▼ (6.15)%'], ['UMME', 6.5, '▲ Ksh 0.34', 6.16, '▲ 5.52%'], ['KPLC', 20.7, '▲ Ksh 0.45', 20.25, '▲ 2.22%']];
+const sheets = {
+  Dashboard: [
+    [S('NSE LIVE DASHBOARD')], [], [S('Date / time'), S('2026-12-17 11:41:55 EAT')], [S('Day status'), S('MARKET OPEN NOW')], [S('Reason'), S('Trading day')],
+    [S('Session phase'), S('Regular Trading (09:31-15:00)')], [S('Today is a holiday? (tick = market closed)'), B(false)], [S('Last live pull'), S('2026-12-17 11:40:45 EAT')],
+    [S('Feed status'), S('OK')], [S('Last archived day'), S('2026-12-16 (recorded)')], [S('Password age / expiry'), S('Age 37 days')], [S('NSE 20 vs today\'s open (halt at -5%)')],
+    [S('Send market statistics PDF now'), B(false), S('Tick to generate')], [S('CBK macro snapshot')], [S('Indicator'), S('Value'), S('As of')],
+    [S('USD/KES'), N(130.41), S('12-17-2026')], [S('GBP/KES'), N(166.52), S('12-17-2026')], [S('EUR/KES'), N(139.59), S('12-17-2026')],
+    [S('Central Bank Rate (%)'), N(8.75), S('12/08/2026')], [S('91-Day T-Bill (%)'), N(8.749), S('December 2026')], [S('Inflation Rate (%)'), N(7.63), S('November 2026')],
+  ],
+  Raw_Tables: [[], [S('RAW TABLES from AIB DigiTrader - cleaned and sorted - 2026-12-17 11:40:45 EAT')], [S('Ticker Prices (10 rows)')], [S('Symbol')],
+    ...tick.map(([a, b, c, d, e]) => [S(a), N(b), S(c), N(d), S(e)]), [], [S('Live Trades (3 rows)')], [S('Time'), S('Symbol'), S('Price')],
+    [S('11:40:01'), S('SCOM'), N(32.5)], [S('11:39:00'), S('KCB'), N(70.25)], [S('11:38:00'), S('ABSA'), N(30)]],
+  Sectors: [[], [S('Symbol'), S('Sector'), S('Verified?')], ...[['ABSA', 'Banking'], ['AMAC', 'Manufacturing & Allied'], ['BAT', 'Manufacturing & Allied'], ['SCOM', 'Telecommunication'], ['KCB', 'Banking'], ['EQTY', 'Banking'], ['HFCB', 'Banking'], ['UMME', 'Energy & Petroleum'], ['KPLC', 'Energy & Petroleum']].map(([a, b]) => [S(a), S(b), S('No')])],
+  Ref_Fundamentals: [[S('Symbol'), S('RIC'), S('P/E'), S('P/B'), S('Dividend yield %'), S('Market cap KES'), S('EPS'), S('As-of')],
+    [S('ABSA'), S('ABSA.NR'), N(7.7162), N(1.6), N(7.55), N(164575540800, 'Ksh164,575,540,800.00'), N(4.22), S('2026-12-14')],
+    [S('SCOM'), S('SCOM.NR'), N(14.2), N(4.1), N(3.7), N(1302000000000, 'Ksh1,302,000,000,000.00'), N(2.3), S('2026-12-14')],
+    [S('KCB'), S('KCB.NR'), N(3.9), N(0.8), N(4.3), N(225000000000, 'Ksh225,000,000,000.00'), N(18), S('2026-12-14')],
+    [S('EQTY'), S('EQTY.NR'), N(4.5), N(0.9), N(6.1), N(249000000000, 'Ksh249,000,000,000.00'), N(14.6), S('2026-12-14')],
+    [S('ALP'), S('ALP.NR'), null, null, null, null, null, S('2026-12-14')]],
+  Ref_Indices: [[], [S('Index'), S('RIC'), S('Level'), S('Change %'), S('Close date')],
+    [S('NASI'), S('.NASI'), N(234.52), N(0.32), { v: 'Date(2026,11,11,0,0,0)', f: '2026-12-11 0:00' }],
+    [S('NSE 20'), S('.NSE20'), N(4097.26, '4,097.26'), N(0.74), { v: 'Date(2026,11,11,0,0,0)', f: '2026-12-11 0:00' }]],
+  Hist_Price: [[], [S('Closing price (VWAP) / index level'), null, null, D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
+    [S('ABSA'), N(30), S('▲ 0.33%'), N(30), N(31), N(30.5), N(30)], [S('SCOM'), N(32.6), S('▲'), N(31.9), N(32.2), N(32.4), N(32.65)], [S('KCB'), N(70), S('▲'), N(68), N(69), N(69.5), N(69.75)], [S('NASI'), N(234), S(''), N(233.1), N(234.52), N(235.2), N(236)]],
+  Mkt_Crypto: [[S('Rank'), S('Name'), S('Symbol'), S('Price (USD)'), S('Change % 24h'), S('7D %'), S('Market Cap (USD)'), S('Price (KES)'), S('Market Time (EAT)'), S('Status'), S('Source'), S('Spark 7D')],
+    [N(1), S('Bitcoin'), S('BTC'), N(98250.5), N(1.8), N(-2.1), N(1.94e12), N(12812000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('95000,96000,97100,98250.5')],
+    [N(2), S('Ethereum'), S('ETH'), N(3720.1), N(-0.6), N(3.3), N(4.48e11), N(485000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('3600,3650,3700,3720.1')]],
+};
+function colIdx(L) { let n = 0; for (const ch of L) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
+function gvizResponse(sheet, range) {
+  let g = sheets[sheet] || sheets.Dashboard; // gviz falls back to first tab
+  let r0 = 0, r1 = 2000, c0 = 0, c1 = 25;
+  if (range) { const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(range); c0 = colIdx(m[1]); r0 = +m[2] - 1; c1 = colIdx(m[3]); r1 = +m[4] - 1; }
+  const maxRow = Math.min(r1, g.length - 1);
+  const grid = []; for (let r = r0; r <= maxRow; r++) { const row = []; for (let c = c0; c <= c1; c++) row.push(g[r]?.[c] ?? null); grid.push(row); }
+  // simulate gviz type inference: per column keep only the majority type
+  const ncol = grid[0]?.length || 0;
+  for (let c = 0; c < ncol; c++) {
+    const cnt = {}; grid.forEach((row) => { const x = row[c]; if (x && x.v !== null) { const t = typeof x.v === 'string' && x.v.startsWith('Date(') ? 'date' : typeof x.v; cnt[t] = (cnt[t] || 0) + 1; } });
+    const maj = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0];
+    grid.forEach((row) => { const x = row[c]; if (x && x.v !== null) { const t = typeof x.v === 'string' && x.v.startsWith('Date(') ? 'date' : typeof x.v; if (t !== maj) row[c] = null; } });
+  }
+  while (grid.length && grid[grid.length - 1].every((x) => !x)) grid.pop(); // gviz trims trailing empty rows
+  const body = { version: '0.6', status: 'ok', table: { cols: [], rows: grid.map((row) => ({ c: row.map((x) => (x ? { v: x.v, f: x.f ?? undefined } : null)) })) } };
+  return `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify(body)});`;
+}
+const yahoo = (p, prev) => JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: p, chartPreviousClose: prev * 0.98, currency: 'USD', regularMarketTime: 1797500000 }, indicators: { quote: [{ close: [prev * 0.97, prev * 0.99, prev, p] }] } }] } });
+globalThis.fetch = async (url) => {
+  const u = new URL(String(url));
+  let body; let status = 200;
+  if (u.hostname === 'docs.google.com') body = gvizResponse(u.searchParams.get('sheet'), u.searchParams.get('range'));
+  else if (u.hostname.includes('yahoo')) { const sym = decodeURIComponent(u.pathname.split('/').pop()); const base = { 'BZ=F': 74.2, 'GC=F': 2650, 'CL=F': 70.1, '^GSPC': 6050, 'EURUSD=X': 1.05 }[sym] || 100; body = yahoo(base, base * 0.99); }
+  else if (u.hostname.includes('coingecko')) body = '[]';
+  else { status = 404; body = 'nf'; }
+  return { ok: status === 200, status, text: async () => body, json: async () => JSON.parse(body) };
+};
+process.env.SHEET_ID = 'TESTSHEET'; process.env.OUT = process.argv[2] || '/tmp/nmp-test.json';
+const mod = await import('../scripts/fetch-data.mjs');
+await mod.main();
+const { readFileSync } = await import('node:fs');
+const d = JSON.parse(readFileSync(process.env.OUT, 'utf8'));
+assert.equal(d.status.lastPull, '2026-12-17 11:40:45 EAT');
+assert.equal(d.sections.equities.rows.length, 10);
+const absa = d.sections.equities.rows.find((r) => r.s === 'ABSA');
+assert.deepEqual([absa.p, absa.pc, absa.pct, absa.sec, absa.mc], [30, 30.15, -0.5, 'Banking', 164575540800]);
+assert.deepEqual(absa.h, [30, 31, 30.5, 30]);
+assert.equal(d.sections.equities.rows.find((r) => r.s === 'WSAB').pct, 9.78);
+assert.equal(d.sections.indices.rows[1].level, 4097.26);
+assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').value, 130.41);
+assert.equal(d.sections.crypto.quotes[0].price, 98250.5);
+assert.equal(d.sections.crypto.quotes[0].spark.length, 4);
+assert.ok(!d.sections.global.tables, 'global comes from fallback when tabs are missing');
+assert.equal(d.intraday.points.length, 1);
+console.log('mock test passed');
