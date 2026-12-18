@@ -1,0 +1,316 @@
+/* Market Pulse — "Historical prices" section.
+ * Reads data/history/index.json, then one data/history/<SYMBOL>.json per selected stock (built by
+ * scripts/history.mjs from the sheet's Hist_ tabs). Filters by industry and stock (multi-select),
+ * date range and frequency; downloads clean, sorted CSV, XLSX and PDF in the browser.
+ * The XLSX and PDF libraries load only when those buttons are used. */
+window.MPHistory = (() => {
+  'use strict';
+  const IDX_URL = 'data/history/index.json';
+  const LIBS = {
+    xlsx: ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'],
+    pdf: ['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js'],
+  };
+  const PDF_MAX_ROWS = 20000;
+  const PREVIEW_ROWS = 400;
+  const COLORS = ['#FF6B1A', '#3FB68B', '#C8A96A', '#5B8DEF', '#E5534B', '#B07CE8', '#2EC4C9', '#F2C14E', '#8C857B', '#E87CA8'];
+
+  const S = { idx: null, sel: new Set(), from: '', to: '', freq: 'D', q: '', cache: new Map(), busy: false, rows: [], series: [] };
+  let H = null; let root = null;
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+  const nf = (x, d = 2) => (isNum(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+  const pctS = (x) => (isNum(x) ? `${x > 0 ? '+' : ''}${x.toFixed(2)}%` : '—');
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const pretty = (d) => (d ? `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : '');
+  const addDays = (iso, n) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+  const addMonths = (iso, n) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCMonth(t.getUTCMonth() + n); return t.toISOString().slice(0, 10); };
+  const sectorOf = (s) => S.idx?.symbols.find((x) => x.s === s)?.sec || '';
+
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      if (document.querySelector(`script[src="${src}"]`)) return res();
+      const t = document.createElement('script'); t.src = src; t.async = true; t.crossOrigin = 'anonymous';
+      t.onload = () => res(); t.onerror = () => rej(new Error(`could not load ${src}`)); document.head.append(t);
+    });
+  }
+  async function needLib(k) { for (const src of LIBS[k]) await loadScript(src); }
+
+  async function getSym(s) {
+    if (S.cache.has(s)) return S.cache.get(s);
+    const r = await fetch(`data/history/${encodeURIComponent(s)}.json?v=${encodeURIComponent(S.idx?.last || '')}`);
+    if (!r.ok) throw new Error(`${s}: HTTP ${r.status}`);
+    const j = await r.json(); S.cache.set(s, j); return j;
+  }
+
+  // ---------- data shaping ----------
+  const periodKey = (d, f) => {
+    if (f === 'M') return d.slice(0, 7);
+    if (f === 'W') { const t = new Date(`${d}T00:00:00Z`); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day); return t.toISOString().slice(0, 10); }
+    return d;
+  };
+  /** rows for one symbol in [from,to] at frequency f: last close of each period, summed volume,
+   *  change vs the previous period's close (first row: vs the close before the range). */
+  function shape(j, from, to, f) {
+    const out = []; let prevClose = null;
+    for (let i = 0; i < j.d.length; i++) {
+      const d = j.d[i]; const c = j.c[i];
+      if (d < from) { if (isNum(c)) prevClose = c; continue; }
+      if (d > to) break;
+      if (!isNum(c)) continue;
+      const k = periodKey(d, f); const last = out[out.length - 1];
+      if (f !== 'D' && last && last.k === k) { last.date = d; last.close = c; last.vol = (last.vol || 0) + (isNum(j.v[i]) ? j.v[i] : 0); last.hasVol ||= isNum(j.v[i]); continue; }
+      if (last) prevClose = last.close;
+      out.push({ k, date: d, close: c, vol: isNum(j.v[i]) ? j.v[i] : 0, hasVol: isNum(j.v[i]), base: prevClose, chgSheet: f === 'D' ? j.p[i] : null });
+    }
+    return out.map((r) => ({
+      date: r.date, symbol: j.s, sector: j.sec || sectorOf(j.s), close: r.close,
+      chg: f === 'D' && isNum(r.chgSheet) ? r.chgSheet : isNum(r.base) && r.base ? +((r.close / r.base - 1) * 100).toFixed(4) : null,
+      vol: r.hasVol ? r.vol : null,
+    }));
+  }
+
+  async function compute() {
+    const syms = [...S.sel].sort();
+    const series = [];
+    for (const s of syms) { try { series.push({ s, rows: shape(await getSym(s), S.from, S.to, S.freq) }); } catch (e) { H?.toast?.(`Could not load ${s}`); } }
+    S.series = series;
+    S.rows = series.flatMap((x) => x.rows); // already Symbol A-Z, Date oldest -> newest
+  }
+
+  // ---------- UI ----------
+  function skeleton() {
+    root.innerHTML = `
+      <div class="hist">
+        <div class="hist-panel">
+          <div class="hist-label"><span>Industries</span><span class="muted small">tap to add or remove every stock in it</span></div>
+          <div class="hist-chips" data-secs></div>
+          <div class="hist-label"><span>Stocks</span><span class="muted small" data-count></span></div>
+          <div class="controls hist-ctl">
+            <input class="input" type="search" placeholder="Search ticker…" aria-label="Search ticker" data-q>
+            <button class="pill-btn" data-act="all">Select all</button><button class="pill-btn" data-act="clear">Clear</button>
+          </div>
+          <div class="hist-chips hist-syms" data-syms role="group" aria-label="Stocks"></div>
+          <div class="controls hist-ctl">
+            <label class="hist-date">From <input class="input" type="date" data-from></label>
+            <label class="hist-date">To <input class="input" type="date" data-to></label>
+            <div class="seg" role="group" aria-label="Quick range" data-quick><button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="1Y" class="on">1Y</button><button data-r="5Y">5Y</button><button data-r="ALL">All</button></div>
+            <select class="select" data-freq aria-label="Frequency"><option value="D">Daily</option><option value="W">Weekly</option><option value="M">Monthly</option></select>
+          </div>
+        </div>
+        <div class="chart-card hist-chart" data-chart><div class="empty">Pick at least one stock.</div></div>
+        <div class="controls hist-dl">
+          <span class="muted small" data-summary></span><span class="grow"></span>
+          <button class="pill-btn" data-dl="csv">Download CSV</button><button class="pill-btn" data-dl="xlsx">Download Excel</button><button class="pill-btn" data-dl="pdf">Download PDF</button>
+        </div>
+        <div class="table-wrap" data-table></div>
+        <p class="muted small" data-note></p>
+      </div>`;
+  }
+
+  function drawChips() {
+    const I = S.idx; const q = S.q;
+    const secHtml = I.sectors.map((sec) => {
+      const all = I.symbols.filter((x) => x.sec === sec); const n = all.filter((x) => S.sel.has(x.s)).length;
+      const st = n === 0 ? '' : n === all.length ? 'on' : 'part';
+      return `<button class="hchip ${st}" data-sec="${esc(sec)}" aria-pressed="${st === 'on'}">${esc(sec)} <small>${n ? `${n}/` : ''}${all.length}</small></button>`;
+    }).join('');
+    root.querySelector('[data-secs]').innerHTML = secHtml;
+    const syms = I.symbols.filter((x) => !q || x.s.includes(q) || x.sec.toUpperCase().includes(q));
+    root.querySelector('[data-syms]').innerHTML = syms.map((x) => `<button class="hchip ${S.sel.has(x.s) ? 'on' : ''}" data-sym="${esc(x.s)}" aria-pressed="${S.sel.has(x.s)}" title="${esc(x.sec)} · ${esc(pretty(x.first))} to ${esc(pretty(x.last))}">${esc(x.s)}</button>`).join('') || '<span class="muted small">No match</span>';
+    root.querySelector('[data-count]').textContent = `${S.sel.size} of ${I.symbols.length} selected`;
+  }
+
+  function chart() {
+    const el = root.querySelector('[data-chart]');
+    const ser = S.series.filter((x) => x.rows.length > 1);
+    if (!ser.length) { el.innerHTML = `<div class="empty">${S.sel.size ? 'No prices in this date range.' : 'Pick at least one stock or industry.'}</div>`; return; }
+    const one = ser.length === 1; const shown = ser.slice(0, COLORS.length);
+    const W = 760, Hh = 260, L = 50, R = 12, T = 12, B = 26;
+    const allDates = [...new Set(shown.flatMap((x) => x.rows.map((r) => r.date)))].sort();
+    const xi = new Map(allDates.map((d, i) => [d, i]));
+    const xs = (d) => L + (xi.get(d) / Math.max(1, allDates.length - 1)) * (W - L - R);
+    const val = (x, r) => (one ? r.close : (r.close / x.rows[0].close) * 100);
+    const vals = shown.flatMap((x) => x.rows.map((r) => val(x, r))).filter(isNum);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+    const ys = (v) => T + (1 - (v - lo) / (hi - lo)) * (Hh - T - B);
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((k) => { const v = lo + (hi - lo) * k; return `<line class="grid" x1="${L}" x2="${W - R}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${L - 6}" y="${ys(v) + 3}" text-anchor="end">${nf(v, v >= 100 ? 0 : 2)}</text>`; }).join('');
+    const lab = [0, Math.floor((allDates.length - 1) / 2), allDates.length - 1].filter((v, i, a) => a.indexOf(v) === i).map((i) => `<text x="${xs(allDates[i])}" y="${Hh - 8}" text-anchor="${i === 0 ? 'start' : i === allDates.length - 1 ? 'end' : 'middle'}">${esc(pretty(allDates[i]))}</text>`).join('');
+    const paths = shown.map((x, k) => {
+      const step = Math.max(1, Math.floor(x.rows.length / 900)); // keep the SVG light on long ranges
+      const pts = x.rows.filter((_, i) => i % step === 0 || i === x.rows.length - 1);
+      const d = pts.map((r, i) => `${i ? 'L' : 'M'}${xs(r.date).toFixed(1)},${ys(val(x, r)).toFixed(1)}`).join('');
+      return `<path class="hl" d="${d}" stroke="${COLORS[k]}"/>`;
+    }).join('');
+    const base = one ? '' : `<line class="zero" x1="${L}" x2="${W - R}" y1="${ys(100)}" y2="${ys(100)}"/>`;
+    const legend = shown.map((x, k) => { const a = x.rows[0].close, b = x.rows[x.rows.length - 1].close; const ch = (b / a - 1) * 100; return `<span class="hleg"><i style="background:${COLORS[k]}"></i><b>${esc(x.s)}</b> ${nf(b)} <span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${pctS(ch)}</span></span>`; }).join('');
+    const title = one ? `${esc(shown[0].s)} closing price (KES)` : `Rebased to 100 on ${esc(pretty(allDates[0]))}`;
+    el.innerHTML = `<h4>${title}</h4><p class="muted small">${esc(pretty(S.from))} to ${esc(pretty(S.to))} · ${{ D: 'daily', W: 'weekly', M: 'monthly' }[S.freq]} closes${ser.length > shown.length ? ` · chart shows the first ${shown.length} of ${ser.length}; downloads include all` : ''}</p>
+      <svg class="chart hist-svg" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${title}">${grid}${base}${paths}${lab}</svg><div class="hlegend">${legend}</div>`;
+  }
+
+  function table() {
+    const el = root.querySelector('[data-table]');
+    const total = S.rows.length;
+    root.querySelector('[data-summary]').textContent = total ? `${total.toLocaleString('en-US')} rows · ${S.series.length} stock${S.series.length === 1 ? '' : 's'}` : '';
+    if (!total) { el.innerHTML = ''; return; }
+    // preview: newest first within each stock; the downloads use Symbol A-Z, then Date oldest first
+    const prev = S.series.flatMap((x) => [...x.rows].reverse().slice(0, Math.max(10, Math.ceil(PREVIEW_ROWS / S.series.length)))).slice(0, PREVIEW_ROWS);
+    el.innerHTML = `<table class="data"><thead><tr><th class="l">Date</th><th class="l">Symbol</th><th class="l hide-sm">Industry</th><th>Close (KES)</th><th>Change %</th><th class="hide-sm">Volume</th></tr></thead><tbody>${prev.map((r) => `<tr><td class="l">${esc(r.date)}</td><td class="l sym">${esc(r.symbol)}</td><td class="l sec hide-sm">${esc(r.sector)}</td><td>${nf(r.close)}</td><td><span class="pct-pill ${r.chg > 0 ? 'up' : r.chg < 0 ? 'down' : 'flat'}">${pctS(r.chg)}</span></td><td class="hide-sm">${isNum(r.vol) ? r.vol.toLocaleString('en-US') : '—'}</td></tr>`).join('')}</tbody></table>`;
+    root.querySelector('[data-note]').innerHTML = `${total > prev.length ? `Showing the latest ${prev.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} rows; the downloads include every row. ` : ''}Closing prices are the official NSE close in KES as traded on the day (not adjusted for splits or bonus issues). Change % is vs the previous close${S.freq !== 'D' ? ' of the previous period' : ' and comes from adjusted closes, so splits and bonus issues do not show as crashes'}. Volume is shares traded${S.freq !== 'D' ? ' in the period' : ''}. Source: LSEG Refinitiv (2010 onwards) and the sheet's daily archive. Data to ${esc(pretty(S.idx.last))}.`;
+  }
+
+  let seq = 0;
+  async function refresh() {
+    const my = ++seq;
+    drawChips();
+    root.querySelector('[data-chart]').classList.add('busy');
+    await compute();
+    if (my !== seq) return;
+    root.querySelector('[data-chart]').classList.remove('busy');
+    chart(); table();
+    try { localStorage.setItem('nmp-hist', JSON.stringify({ sel: [...S.sel], freq: S.freq })); } catch {}
+  }
+
+  function setRange(r) {
+    const last = S.idx.last; S.to = last;
+    S.from = r === 'ALL' ? S.idx.first : r === '5Y' ? addMonths(last, -60) : r === '1Y' ? addMonths(last, -12) : r === '6M' ? addMonths(last, -6) : addMonths(last, -1);
+    if (S.from < S.idx.first) S.from = S.idx.first;
+    root.querySelector('[data-from]').value = S.from; root.querySelector('[data-to]').value = S.to;
+    root.querySelectorAll('[data-quick] button').forEach((b) => b.classList.toggle('on', b.dataset.r === r));
+  }
+
+  function wire() {
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !root.contains(b)) return;
+      if (b.dataset.sym) { S.sel.has(b.dataset.sym) ? S.sel.delete(b.dataset.sym) : S.sel.add(b.dataset.sym); refresh(); }
+      else if (b.dataset.sec !== undefined) {
+        const all = S.idx.symbols.filter((x) => x.sec === b.dataset.sec).map((x) => x.s);
+        const allOn = all.every((s) => S.sel.has(s)); all.forEach((s) => (allOn ? S.sel.delete(s) : S.sel.add(s))); refresh();
+      } else if (b.dataset.act === 'all') { S.idx.symbols.filter((x) => !S.q || x.s.includes(S.q) || x.sec.toUpperCase().includes(S.q)).forEach((x) => S.sel.add(x.s)); refresh(); }
+      else if (b.dataset.act === 'clear') { S.sel.clear(); refresh(); }
+      else if (b.dataset.r) { setRange(b.dataset.r); refresh(); }
+      else if (b.dataset.dl) download(b.dataset.dl, b);
+    });
+    root.querySelector('[data-q]').addEventListener('input', (e) => { S.q = e.target.value.trim().toUpperCase(); drawChips(); });
+    const dateIn = () => {
+      let f = root.querySelector('[data-from]').value || S.idx.first, t = root.querySelector('[data-to]').value || S.idx.last;
+      if (f > t) [f, t] = [t, f];
+      S.from = f; S.to = t; root.querySelectorAll('[data-quick] button').forEach((x) => x.classList.remove('on')); refresh();
+    };
+    root.querySelector('[data-from]').addEventListener('change', dateIn);
+    root.querySelector('[data-to]').addEventListener('change', dateIn);
+    root.querySelector('[data-freq]').addEventListener('change', (e) => { S.freq = e.target.value; refresh(); });
+  }
+
+  // ---------- downloads ----------
+  const FREQ_NAME = { D: 'daily', W: 'weekly', M: 'monthly' };
+  function fileBase() {
+    const syms = [...S.sel].sort();
+    const secs = S.idx.sectors.filter((sec) => { const all = S.idx.symbols.filter((x) => x.sec === sec); return all.length && all.every((x) => S.sel.has(x.s)); });
+    const who = syms.length <= 3 ? syms.join('-') : secs.length === 1 && syms.length === S.idx.symbols.filter((x) => x.sec === secs[0]).length ? secs[0].replace(/[^A-Za-z0-9]+/g, '-') : `${syms.length}-stocks`;
+    return `NSE_prices_${who}_${S.from}_to_${S.to}_${FREQ_NAME[S.freq]}`;
+  }
+  function save(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  function summaryRows() {
+    return S.series.filter((x) => x.rows.length).map((x) => {
+      const r = x.rows; const a = r[0], z = r[r.length - 1]; const cl = r.map((y) => y.close);
+      const vols = r.map((y) => y.vol).filter(isNum);
+      return { symbol: x.s, sector: a.sector, first: a.date, firstClose: a.close, last: z.date, lastClose: z.close, chg: a.close ? +((z.close / a.close - 1) * 100).toFixed(2) : null, high: Math.max(...cl), low: Math.min(...cl), avgVol: vols.length ? Math.round(vols.reduce((p, q) => p + q, 0) / vols.length) : null, n: r.length };
+    });
+  }
+  // Excel serial day number (timezone-free), shown with a yyyy-mm-dd format
+  const excelDate = (iso) => (Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5;
+  const csvCell = (v) => { if (v === null || v === undefined) return ''; const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+  async function download(kind, btn) {
+    if (!S.rows.length) { H?.toast?.('Pick at least one stock with prices in the range first.'); return; }
+    btn.classList.add('busy'); btn.disabled = true;
+    try {
+      const base = fileBase();
+      if (kind === 'csv') {
+        const head = ['Date', 'Symbol', 'Industry', 'Close (KES)', 'Change %', 'Volume'];
+        const lines = [head.join(',')].concat(S.rows.map((r) => [r.date, r.symbol, r.sector, r.close, isNum(r.chg) ? r.chg.toFixed(2) : '', isNum(r.vol) ? Math.round(r.vol) : ''].map(csvCell).join(',')));
+        save(new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }), `${base}.csv`);
+      } else if (kind === 'xlsx') {
+        await needLib('xlsx'); const X = window.XLSX;
+        const aoa = [['Date', 'Symbol', 'Industry', 'Close (KES)', 'Change %', 'Volume']].concat(S.rows.map((r) => [excelDate(r.date), r.symbol, r.sector, r.close, isNum(r.chg) ? r.chg / 100 : null, isNum(r.vol) ? r.vol : null]));
+        const ws = X.utils.aoa_to_sheet(aoa);
+        for (let i = 1; i < aoa.length; i++) {
+          const a = X.utils.encode_cell; const c0 = ws[a({ r: i, c: 0 })]; if (c0) c0.z = 'yyyy-mm-dd';
+          const c3 = ws[a({ r: i, c: 3 })]; if (c3) c3.z = '#,##0.00'; const c4 = ws[a({ r: i, c: 4 })]; if (c4) c4.z = '0.00%'; const c5 = ws[a({ r: i, c: 5 })]; if (c5) c5.z = '#,##0';
+        }
+        ws['!cols'] = [{ wch: 12 }, { wch: 9 }, { wch: 26 }, { wch: 13 }, { wch: 10 }, { wch: 14 }];
+        ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: 5 } }) };
+        const sm = summaryRows();
+        const ws2 = X.utils.aoa_to_sheet([['Symbol', 'Industry', 'First date', 'First close', 'Last date', 'Last close', 'Change %', 'High', 'Low', 'Average volume', 'Rows']]
+          .concat(sm.map((s) => [s.symbol, s.sector, s.first, s.firstClose, s.last, s.lastClose, isNum(s.chg) ? s.chg / 100 : null, s.high, s.low, s.avgVol, s.n])));
+        const fmt2 = { 3: '#,##0.00', 5: '#,##0.00', 6: '0.00%', 7: '#,##0.00', 8: '#,##0.00', 9: '#,##0' };
+        for (let i = 1; i <= sm.length; i++) for (const [c, z] of Object.entries(fmt2)) { const x = ws2[X.utils.encode_cell({ r: i, c: +c })]; if (x) x.z = z; }
+        ws2['!cols'] = [{ wch: 9 }, { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 11 }, { wch: 11 }, { wch: 15 }, { wch: 7 }];
+        const ws3 = X.utils.aoa_to_sheet([['NSE historical prices'], [], ['Stocks', [...S.sel].sort().join(', ')], ['From', S.from], ['To', S.to], ['Frequency', FREQ_NAME[S.freq]], ['Rows', S.rows.length], ['Sorted by', 'Symbol (A-Z), then date (oldest first)'],
+          ['Close', 'Official NSE close in KES as traded that day (not adjusted for splits or bonus issues)'], ['Change %', S.freq === 'D' ? 'vs previous close, from adjusted closes' : 'vs the previous period close'], ['Source', 'LSEG Refinitiv (from 2010) and the sheet daily archive'], ['Downloaded', new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC']]);
+        ws3['!cols'] = [{ wch: 12 }, { wch: 90 }];
+        const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Prices'); X.utils.book_append_sheet(wb, ws2, 'Summary'); X.utils.book_append_sheet(wb, ws3, 'About');
+        X.writeFile(wb, `${base}.xlsx`, { compression: true });
+      } else if (kind === 'pdf') {
+        if (S.rows.length > PDF_MAX_ROWS) { H?.toast?.(`That is ${S.rows.length.toLocaleString('en-US')} rows, too many for a PDF. Choose Weekly or Monthly, or a shorter range (CSV and Excel have no limit).`); return; }
+        await needLib('pdf'); const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+        const ORANGE = [255, 107, 26], INK = [23, 23, 26], GREY = [110, 103, 93];
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...INK); doc.text('NSE historical prices', 40, 46);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...GREY);
+        doc.text(`${pretty(S.from)} to ${pretty(S.to)} · ${FREQ_NAME[S.freq]} · ${S.series.length} stock(s) · ${S.rows.length.toLocaleString('en-US')} rows`, 40, 64);
+        doc.text(doc.splitTextToSize(`Stocks: ${[...S.sel].sort().join(', ')}`, 760), 40, 78);
+        const sm = summaryRows();
+        doc.autoTable({ startY: 96, head: [['Symbol', 'Industry', 'First date', 'First close', 'Last date', 'Last close', 'Change %', 'High', 'Low', 'Avg volume']],
+          body: sm.map((s) => [s.symbol, s.sector, s.first, nf(s.firstClose), s.last, nf(s.lastClose), pctS(s.chg), nf(s.high), nf(s.low), isNum(s.avgVol) ? s.avgVol.toLocaleString('en-US') : '']),
+          styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: ORANGE, textColor: 255 }, alternateRowStyles: { fillColor: [246, 242, 235] },
+          columnStyles: { 3: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } } });
+        doc.autoTable({ startY: doc.lastAutoTable.finalY + 18, head: [['Date', 'Symbol', 'Industry', 'Close (KES)', 'Change %', 'Volume']],
+          body: S.rows.map((r) => [r.date, r.symbol, r.sector, nf(r.close), pctS(r.chg), isNum(r.vol) ? Math.round(r.vol).toLocaleString('en-US') : '']),
+          styles: { fontSize: 8, cellPadding: 2.5 }, headStyles: { fillColor: INK, textColor: 255 }, alternateRowStyles: { fillColor: [246, 242, 235] },
+          columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+          didDrawPage: () => { const n = doc.internal.getNumberOfPages(); doc.setFontSize(8); doc.setTextColor(...GREY); doc.text(`Market Pulse · NSE historical prices · Source: LSEG Refinitiv and the sheet's daily archive · Not investment advice · Page ${n}`, 40, doc.internal.pageSize.getHeight() - 18); } });
+        doc.save(`${base}.pdf`);
+      }
+    } catch (e) {
+      console.error(e); H?.toast?.(`Download failed: ${e.message}`);
+    } finally { btn.classList.remove('busy'); btn.disabled = false; }
+  }
+
+  // ---------- entry ----------
+  async function render(el, helpers) {
+    H = helpers || {};
+    if (root === el && S.idx) return; // built once; the minute refresh of latest.json does not touch it
+    root = el;
+    if (el.dataset.histInit) return; el.dataset.histInit = '1';
+    el.innerHTML = '<div class="empty">Loading price history…</div>';
+    try {
+      const r = await fetch(`${IDX_URL}?t=${Math.floor(Date.now() / 600000)}`);
+      if (!r.ok) throw new Error(r.status);
+      S.idx = await r.json();
+    } catch {
+      delete el.dataset.histInit;
+      el.innerHTML = '<div class="empty">Price history is not published yet. It appears after the next site update once the sheet has its history tabs.</div>';
+      H.setMeta?.('history', [{ text: 'Waiting for data', cls: 'warn' }]);
+      return;
+    }
+    H.setMeta?.('history', [{ text: `${pretty(S.idx.first)} to ${pretty(S.idx.last)}` }, { text: `${S.idx.symbols.length} counters` }, { text: 'LSEG Refinitiv + daily archive' }]);
+    skeleton(); wire();
+    let saved = null; try { saved = JSON.parse(localStorage.getItem('nmp-hist') || 'null'); } catch {}
+    const known = new Set(S.idx.symbols.map((x) => x.s));
+    (saved?.sel?.length ? saved.sel : ['SCOM']).filter((s) => known.has(s)).forEach((s) => S.sel.add(s));
+    if (!S.sel.size && S.idx.symbols[0]) S.sel.add(S.idx.symbols[0].s);
+    if (saved?.freq && /^[DWM]$/.test(saved.freq)) { S.freq = saved.freq; root.querySelector('[data-freq]').value = S.freq; }
+    root.querySelector('[data-from]').min = root.querySelector('[data-to]').min = S.idx.first;
+    root.querySelector('[data-from]').max = root.querySelector('[data-to]').max = S.idx.last;
+    setRange('1Y');
+    refresh();
+  }
+
+  return { render, _shape: shape };
+})();

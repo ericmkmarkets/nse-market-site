@@ -15,6 +15,7 @@ that browser's local storage).
 3. **Allow the website to sign people in.** *Authentication* → *URL Configuration*:
    - Site URL: `https://ericmkmarkets.github.io/nse-market-site/`
    - Redirect URLs → *Add URL*: `https://ericmkmarkets.github.io/nse-market-site/**`
+     and, for the Cloudflare copy, `https://nse-market-site.pages.dev/**`
    (If the site URL changes later, update both.)
 4. **Copy the two public values.** *Project Settings* → *API* (or *API Keys*):
    - Project URL, like `https://abcdefghijk.supabase.co`
