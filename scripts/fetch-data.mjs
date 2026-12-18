@@ -40,6 +40,17 @@ async function getText(url, opts = {}) {
 }
 const getJSON = async (url, opts) => JSON.parse(await getText(url, opts));
 
+// Some Kenyan sites send headers Node's strict parser rejects (nse.co.ke) or bounce
+// bots with odd redirects (cbk.go.ke); curl is more lenient, so use it as a fallback.
+async function getTextLenient(url, opts = {}) {
+  try { return await getText(url, opts); }
+  catch (e) {
+    const { execFile } = await import('node:child_process');
+    const secs = String(Math.ceil((opts.timeout || 25000) / 1000));
+    return await new Promise((res, rej) => execFile('curl', ['-sSL', '--fail', '--compressed', '--max-time', secs, '-A', UA, '-c', '/dev/null', url], { maxBuffer: 8e6 }, (err, out) => (err ? rej(new Error(`${e.message}; curl: ${err.message.split('\n')[0]}`)) : res(out))));
+  }
+}
+
 export function parseNum(x) {
   if (x === null || x === undefined) return null;
   if (typeof x === 'number') return Number.isFinite(x) ? x : null;
@@ -349,7 +360,7 @@ export function parseNseHome(html) {
   return { asOf, rows: asOf ? rows : [] };
 }
 async function nseHome() {
-  const p = parseNseHome(await getText('https://www.nse.co.ke/', { timeout: 20000 }));
+  const p = parseNseHome(await getTextLenient('https://www.nse.co.ke/', { timeout: 20000 }));
   if (!p.rows.length) throw new Error('Market Statistics block not found on nse.co.ke');
   return p;
 }
@@ -514,7 +525,7 @@ async function main() {
       out.sections.indices = { asOf: idx.map((r) => r.asOf).sort().pop() || null, source: `${srcs} (end of day)`, rows: idx };
     }
     const macro = await step('macro', sheetMacro);
-    const cbk = await step('macro (cbk.go.ke)', async () => { const r = parseCbkRates(await getText('https://www.centralbank.go.ke/', { timeout: 20000 })); if (!r.length) throw new Error('key rates not found'); return r; });
+    const cbk = await step('macro (cbk.go.ke)', async () => { const r = parseCbkRates(await getTextLenient('https://www.centralbank.go.ke/', { timeout: 20000 })); if (!r.length) throw new Error('key rates not found'); return r; });
     if (macro || cbk) out.sections.macro = { asOf: out.status?.sheetTime || null, source: cbk ? 'Central Bank of Kenya (website + Google Sheet)' : 'Central Bank of Kenya via Google Sheet', rows: mergeCbk(macro || [], cbk || []) };
 
     // optional tabs (global / commodities / crypto) written by other jobs
