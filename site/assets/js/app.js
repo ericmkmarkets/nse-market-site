@@ -2,10 +2,12 @@
 (() => {
   'use strict';
 
-  const DATA_URL = 'data/latest.json';
-  const NEWS_URL = 'data/news.json';
-  const WORLD_URL = 'assets/data/world.json';
   const CFG = window.MP_CONFIG || {};
+  // The Cloudflare copy has no data folder of its own: it reads the snapshot GitHub Pages publishes.
+  const DATA_BASE = /^https:\/\//.test(CFG.dataBase || '') ? CFG.dataBase.replace(/\/?$/, '/') : '';
+  const DATA_URL = `${DATA_BASE}data/latest.json`;
+  const NEWS_URL = `${DATA_BASE}data/news.json`;
+  const WORLD_URL = 'assets/data/world.json';
   const REFRESH_MS = 60_000;
   const LIVE_MS = 30_000; // Apps Script live feed (when configured)
   const TZ = 'Africa/Nairobi';

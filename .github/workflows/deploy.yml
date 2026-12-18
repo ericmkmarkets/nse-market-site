@@ -41,6 +41,26 @@ jobs:
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
           OUT: site/data/latest.json
         run: node scripts/fetch-data.mjs
+      # Second copy on Cloudflare Pages (nse-market-site.pages.dev). Deployed only when the code
+      # changes; that copy reads its data from GitHub Pages, so it stays as fresh as the main site.
+      - name: Deploy copy to Cloudflare Pages
+        if: github.event_name != 'schedule'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          CF_PROJECT: nse-market-site
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice title=Cloudflare Pages::secrets CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set, skipped"; exit 0
+          fi
+          rm -rf /tmp/cf && cp -r site /tmp/cf && rm -rf /tmp/cf/data
+          echo "window.MP_CONFIG.dataBase = '${PAGES_URL%/}/';" >> /tmp/cf/config.js
+          npx -y wrangler@4 pages project create "$CF_PROJECT" --production-branch=main >/dev/null 2>&1 || true
+          npx -y wrangler@4 pages deploy /tmp/cf --project-name="$CF_PROJECT" --branch=main --commit-dirty=true | tee /tmp/cf.log
+          url=$(grep -o 'https://[a-z0-9.-]*pages.dev' /tmp/cf.log | tail -1)
+          echo "::notice title=Cloudflare Pages::deployed $url (project $CF_PROJECT)"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
