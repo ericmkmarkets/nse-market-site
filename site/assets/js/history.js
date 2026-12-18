@@ -5,7 +5,9 @@
  * The XLSX and PDF libraries load only when those buttons are used. */
 window.MPHistory = (() => {
   'use strict';
-  const IDX_URL = 'data/history/index.json';
+  // The Cloudflare copy has no data folder; config.js points it at the GitHub Pages data.
+  const DATA_BASE = /^https:\/\//.test((window.MP_CONFIG || {}).dataBase || '') ? window.MP_CONFIG.dataBase.replace(/\/?$/, '/') : '';
+  const IDX_URL = `${DATA_BASE}data/history/index.json`;
   const LIBS = {
     xlsx: ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'],
     pdf: ['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js'],
@@ -38,7 +40,7 @@ window.MPHistory = (() => {
 
   async function getSym(s) {
     if (S.cache.has(s)) return S.cache.get(s);
-    const r = await fetch(`data/history/${encodeURIComponent(s)}.json?v=${encodeURIComponent(S.idx?.last || '')}`);
+    const r = await fetch(`${DATA_BASE}data/history/${encodeURIComponent(s)}.json?v=${encodeURIComponent(S.idx?.last || '')}`);
     if (!r.ok) throw new Error(`${s}: HTTP ${r.status}`);
     const j = await r.json(); S.cache.set(s, j); return j;
   }

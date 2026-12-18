@@ -57,6 +57,8 @@ jobs:
           fi
           rm -rf /tmp/cf && cp -r site /tmp/cf && rm -rf /tmp/cf/data
           echo "window.MP_CONFIG.dataBase = '${PAGES_URL%/}/';" >> /tmp/cf/config.js
+          # Any request for /data/* (links, old pages, other scripts) goes to the GitHub copy
+          echo "/data/*  ${PAGES_URL%/}/data/:splat  302" > /tmp/cf/_redirects
           npx -y wrangler@4 pages project create "$CF_PROJECT" --production-branch=main >/dev/null 2>&1 || true
           npx -y wrangler@4 pages deploy /tmp/cf --project-name="$CF_PROJECT" --branch=main --commit-dirty=true | tee /tmp/cf.log
           url=$(grep -o 'https://[a-z0-9.-]*pages.dev' /tmp/cf.log | tail -1)
