@@ -1,0 +1,678 @@
+/* Market Pulse: personal portfolio (sign-in, statement import, manual entry, performance).
+   Accounts and data live in Supabase (Postgres + Row Level Security), so each person only ever sees
+   their own rows. Statement files are read in the browser and never uploaded: only the parsed
+   transactions are saved. Without Supabase settings the page offers a device-only mode. */
+(() => {
+  'use strict';
+  const C = window.PFCore;
+  const CFG = window.MP_CONFIG || {};
+  const SB = { url: CFG.supabaseUrl || '', key: CFG.supabaseKey || '' };
+  const SB_SRC = 'assets/vendor/supabase-2.120.1.min.js';
+  const LOCAL_KEY = 'mp-pf-local-v1';
+  const KIND_LABEL = { deposit: 'Deposit', withdrawal: 'Withdrawal', buy: 'Buy', sell: 'Sell', fee: 'Fee / charge', income: 'Other income', dividend: 'Dividend' };
+
+  // ---------- small helpers ----------
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
+  const cls = (x) => (!isNum(x) ? 'flat' : x > 0.004 ? 'up' : x < -0.004 ? 'down' : 'flat');
+  const n2 = (x, d = 2) => (isNum(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+  const nq = (x) => (isNum(x) ? x.toLocaleString('en-US', { maximumFractionDigits: 4 }) : '—');
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dShort = (iso) => (iso ? `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}` : '—');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const S = { store: null, user: null, profile: { display_name: '', brokers: [], aliases: {} }, txns: [], data: window.MP_LAST || null,
+    broker: 'all', range: 'ALL', alloc: 'stock', hide: localStorage.getItem('mp-pf-hide') === '1', txKind: 'all', open: false, busy: false };
+
+  const money = (x, { sign = false, cur = true } = {}) => {
+    if (!isNum(x)) return '—';
+    if (S.hide) return `${cur ? 'KES ' : ''}•••••`;
+    const s = sign ? (x > 0.004 ? '+' : x < -0.004 ? '−' : '') : x < -0.004 ? '−' : '';
+    return `${s}${cur ? 'KES ' : ''}${n2(Math.abs(x))}`;
+  };
+  const pctTxt = (x) => (isNum(x) ? `${x > 0.004 ? '+' : x < -0.004 ? '−' : ''}${Math.abs(x).toFixed(2)}%` : '—');
+
+  function logo(brokerId, size = 22) {
+    const b = C.brokerById(brokerId);
+    const ini = b.name.replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+    const img = b.domain ? `<img data-logo alt="" loading="lazy" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(b.domain)}&sz=64">` : '';
+    return `<span class="pf-logo" style="--c:${esc(b.color)};--s:${size}px" aria-hidden="true"><i>${esc(ini)}</i>${img}</span>`;
+  }
+  // Hide a logo image that fails to load so the initials show instead.
+  function wireLogos(root) { $$('img[data-logo]', root).forEach((i) => { if (i.dataset.w) return; i.dataset.w = 1; const off = () => i.remove(); i.addEventListener('error', off); if (i.complete && !i.naturalWidth) off(); }); }
+  function stockBadge(sym) {
+    let hsh = 0; for (const ch of String(sym)) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+    return `<span class="pf-badge" style="--h:${hsh % 360}" aria-hidden="true">${esc(String(sym).replace(/[^A-Z0-9]/gi, '').slice(0, 4))}</span>`;
+  }
+
+  // ---------- market data from the main page ----------
+  function quotes() {
+    const rows = S.data?.sections?.equities?.rows || [];
+    return new Map(rows.map((r) => [r.s, r]));
+  }
+  function hist() {
+    const E = S.data?.sections?.equities; const dates = E?.histDates || []; const m = new Map();
+    for (const r of E?.rows || []) if (Array.isArray(r.h) && r.h.length === dates.length) m.set(r.s, new Map(dates.map((d, i) => [String(d).slice(0, 10), r.h[i]])));
+    return m;
+  }
+  const liveSymbols = () => new Set((S.data?.sections?.equities?.rows || []).map((r) => r.s));
+  window.addEventListener('mp:data', (e) => { S.data = e.detail; if (S.open && S.user) draw(); });
+
+  // ---------- storage: Supabase (accounts) or this device only ----------
+  function loadScript(src) { return new Promise((res, rej) => { if (window.supabase) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the sign-in library.')); document.head.append(s); }); }
+  const toDb = (t, uid) => ({ user_id: uid, broker: t.broker, trade_date: t.date, kind: t.kind, symbol: t.symbol || null, name: t.name || null, quantity: t.qty || null, price: t.price || null, amount: Math.abs(+t.amount || 0), fees: +t.fees || 0, ref: t.ref || null, note: t.note || null, source: t.source || 'manual', seq: t.seq || 0 });
+  const fromDb = (r) => ({ id: r.id, broker: r.broker, date: r.trade_date, kind: r.kind, symbol: r.symbol || '', name: r.name || '', qty: +r.quantity || 0, price: +r.price || 0, amount: +r.amount || 0, fees: +r.fees || 0, ref: r.ref, note: r.note || '', source: r.source, seq: r.seq || 0 });
+
+  async function cloudStore() {
+    await loadScript(SB_SRC);
+    const sb = window.supabase.createClient(SB.url, SB.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+    const redirect = `${location.origin}${location.pathname}?pf=1`;
+    const store = {
+      kind: 'cloud', sb,
+      async session() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
+      async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; return data.user; },
+      async signUp(email, password, name) { const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name }, emailRedirectTo: redirect } }); if (error) throw error; return data; },
+      async reset(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect }); if (error) throw error; },
+      async setPassword(password) { const { error } = await sb.auth.updateUser({ password }); if (error) throw error; },
+      async signOut() { await sb.auth.signOut(); },
+      async load() {
+        const uid = S.user.id; const all = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await sb.from('pf_transactions').select('*').order('trade_date').order('seq').range(from, from + 999);
+          if (error) throw error; all.push(...data); if (data.length < 1000) break;
+        }
+        const { data: p } = await sb.from('pf_profiles').select('*').eq('user_id', uid).maybeSingle();
+        return { txns: all.map(fromDb), profile: p || { display_name: S.user.user_metadata?.display_name || '', brokers: [], aliases: {} } };
+      },
+      async add(rows) {
+        const uid = S.user.id; let added = 0;
+        for (let i = 0; i < rows.length; i += 500) {
+          const chunk = rows.slice(i, i + 500).map((t) => toDb(t, uid));
+          const { data, error } = await sb.from('pf_transactions').upsert(chunk, { onConflict: 'user_id,broker,kind,ref', ignoreDuplicates: true }).select('id');
+          if (error) throw error; added += data.length;
+        }
+        return added;
+      },
+      async remove(ids) { for (let i = 0; i < ids.length; i += 200) { const { error } = await sb.from('pf_transactions').delete().in('id', ids.slice(i, i + 200)); if (error) throw error; } },
+      async update(ids, patch) { const { error } = await sb.from('pf_transactions').update(patch).in('id', ids); if (error) throw error; },
+      async saveProfile(p) { const { error } = await sb.from('pf_profiles').upsert({ user_id: S.user.id, display_name: p.display_name || null, brokers: p.brokers || [], aliases: p.aliases || {}, updated_at: new Date().toISOString() }); if (error) throw error; },
+    };
+    sb.auth.onAuthStateChange((evt, session) => {
+      if (evt === 'PASSWORD_RECOVERY') { openPortfolio(); newPasswordModal(); }
+      if (evt === 'SIGNED_OUT') { S.user = null; S.txns = []; if (S.open) { draw(); authModal(); } }
+      if (evt === 'SIGNED_IN' && session && !S.user) { S.user = session.user; afterLogin(); }
+    });
+    return store;
+  }
+  function localStore() {
+    const read = () => { try { return JSON.parse(localStorage.getItem(LOCAL_KEY)) || { txns: [], profile: { brokers: [], aliases: {} } }; } catch { return { txns: [], profile: { brokers: [], aliases: {} } }; } };
+    const write = (d) => localStorage.setItem(LOCAL_KEY, JSON.stringify(d));
+    const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+    return {
+      kind: 'local',
+      async session() { return localStorage.getItem(LOCAL_KEY + '-on') ? { id: 'local', email: 'This device only' } : null; },
+      async signIn() { localStorage.setItem(LOCAL_KEY + '-on', '1'); return { id: 'local', email: 'This device only' }; },
+      async signOut() { localStorage.removeItem(LOCAL_KEY + '-on'); S.user = null; S.txns = []; },
+      async load() { const d = read(); return { txns: d.txns, profile: d.profile }; },
+      async add(rows) {
+        const d = read(); const keys = new Set(d.txns.filter((t) => t.ref).map((t) => `${t.broker}|${t.kind}|${t.ref}`)); let n = 0;
+        for (const t of rows) { const k = `${t.broker}|${t.kind}|${t.ref}`; if (t.ref && keys.has(k)) continue; keys.add(k); d.txns.push({ ...t, id: uid() }); n++; }
+        write(d); return n;
+      },
+      async remove(ids) { const d = read(); const s = new Set(ids); d.txns = d.txns.filter((t) => !s.has(t.id)); write(d); },
+      async update(ids, patch) { const d = read(); const s = new Set(ids); d.txns.forEach((t) => { if (s.has(t.id)) Object.assign(t, patch.symbol !== undefined ? { symbol: patch.symbol } : patch); }); write(d); },
+      async saveProfile(p) { const d = read(); d.profile = p; write(d); },
+      wipe() { localStorage.removeItem(LOCAL_KEY); localStorage.removeItem(LOCAL_KEY + '-on'); },
+    };
+  }
+
+  async function ensureStore() {
+    if (S.store) return S.store;
+    if (SB.url && SB.key) { try { S.store = await cloudStore(); return S.store; } catch (e) { console.error(e); toast('Could not reach the sign-in service. Check your connection.'); } }
+    return null;
+  }
+
+  // ---------- shell ----------
+  let root;
+  function buildRoot() {
+    root = document.getElementById('pf');
+    root.innerHTML = `
+      <div class="pf-top">
+        <button class="pf-back" data-act="close" aria-label="Back to markets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Markets</span></button>
+        <h2 class="pf-title">My <em>Portfolio</em> <span class="pf-verified" title="Private to your account" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 2.1 3.2-.4.9 3.1 2.8 1.6-1 3 1 3-2.8 1.6-.9 3.1-3.2-.4L12 22l-2.4-2.1-3.2.4-.9-3.1L2.7 15.6l1-3-1-3 2.8-1.6.9-3.1 3.2.4z"/><path class="tick" d="M8 12.5l2.6 2.5L16 9.5"/></svg></span></h2>
+        <div class="pf-actions">
+          <div class="pf-bpick" id="pfBrokerFilter"></div>
+          <button class="pill-btn" data-act="add">＋ Transaction</button>
+          <button class="pill-btn" data-act="import">Import statement</button>
+          <button class="icon-btn" data-act="hide" aria-label="Hide or show amounts" title="Hide or show amounts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11a4 4 0 110-8 4 4 0 010 8z"/></svg></button>
+          <div class="pf-acct"><button class="icon-btn" data-act="acct" aria-label="Account" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-4.4 0-9 2.2-9 5v3h18v-3c0-2.8-4.6-5-9-5z"/></svg></button><div class="pf-acct-menu" role="menu"></div></div>
+        </div>
+      </div>
+      <div class="pf-body" id="pfBody"><div class="empty">Loading your portfolio…</div></div>`;
+    root.addEventListener('click', onClick);
+  }
+  function onClick(e) {
+    const b = e.target.closest('[data-act]'); if (!b || !root.contains(b)) return;
+    const a = b.dataset.act;
+    if (a === 'close') closePortfolio();
+    else if (a === 'add') { if (S.user) txModal(); else authModal(); }
+    else if (a === 'import') { if (S.user) importModal(); else authModal(); }
+    else if (a === 'hide') { S.hide = !S.hide; localStorage.setItem('mp-pf-hide', S.hide ? '1' : '0'); draw(); }
+    else if (a === 'acct') { e.stopPropagation(); acctMenu(); }
+    else if (a === 'range') { S.range = b.dataset.v; draw(); }
+    else if (a === 'alloc') { S.alloc = b.dataset.v; draw(); }
+    else if (a === 'signin') authModal();
+    else if (a === 'del') delTx(b.dataset.id);
+    else if (a === 'link') linkModal(b.dataset.name);
+    else if (a === 'export') exportCsv();
+    else if (a === 'brokers') brokersModal();
+    else if (a === 'rl') { const tr = b.closest('tr'); const open = tr.classList.toggle('open'); $$(`tr[data-parent="${CSS.escape(tr.dataset.sym)}"]`, root).forEach((r) => (r.hidden = !open)); }
+  }
+
+  function openPortfolio() {
+    if (!root) buildRoot();
+    $('#navDropdown')?.classList.remove('open');
+    if (!S.open) { S.open = true; root.hidden = false; document.body.classList.add('pf-on'); requestAnimationFrame(() => root.classList.add('show')); if (location.hash !== '#portfolio') history.pushState(null, '', '#portfolio'); }
+    start();
+  }
+  function closePortfolio() {
+    S.open = false; root.classList.remove('show'); document.body.classList.remove('pf-on');
+    closeModal(); setTimeout(() => { if (!S.open) root.hidden = true; }, reduceMotion ? 0 : 320);
+    if (location.hash === '#portfolio') history.pushState(null, '', location.pathname + location.search.replace(/([?&])pf=1&?/, '$1').replace(/\?$/, ''));
+  }
+
+  async function start() {
+    if (S.user) { draw(); return; }
+    const store = await ensureStore();
+    let user = store ? await store.session() : null;
+    if (!user && localStorage.getItem(LOCAL_KEY + '-on')) { S.store = localStore(); user = await S.store.session(); }
+    if (user) { S.user = user; await afterLogin(); return; }
+    draw(); authModal();
+  }
+  async function afterLogin() {
+    closeModal();
+    try {
+      const { txns, profile } = await S.store.load();
+      S.txns = txns; S.profile = { display_name: '', brokers: [], aliases: {}, ...profile };
+    } catch (e) { console.error(e); toast(friendly(e)); }
+    if (!S.data) { try { S.data = await (await fetch(`data/latest.json?t=${Date.now()}`, { cache: 'no-store' })).json(); } catch {} }
+    draw();
+    if (!S.txns.length) onboardModal();
+  }
+
+  // ---------- account menu ----------
+  function acctMenu() {
+    const m = $('.pf-acct-menu', root); const open = !m.classList.contains('open');
+    m.innerHTML = S.user ? `<p class="small"><b>${esc(S.profile.display_name || S.user.user_metadata?.display_name || '')}</b><br><span class="muted">${esc(S.user.email || '')}</span></p>
+      <button data-m="brokers">My brokers</button><button data-m="export">Export transactions (CSV)</button>${S.store?.kind === 'local' ? '<button data-m="wipe" class="danger">Delete all data on this device</button>' : ''}<button data-m="out">Sign out</button>`
+      : `<button data-m="in">Sign in</button>`;
+    m.classList.toggle('open', open);
+    m.onclick = async (e) => {
+      const k = e.target.closest('button')?.dataset.m; if (!k) return; m.classList.remove('open');
+      if (k === 'out') { await S.store.signOut(); S.user = null; S.txns = []; S.store = null; draw(); authModal(); toast('Signed out'); }
+      if (k === 'in') authModal();
+      if (k === 'brokers') brokersModal();
+      if (k === 'export') exportCsv();
+      if (k === 'wipe') confirmModal('Delete everything saved on this device?', 'This removes the transactions stored in this browser. It cannot be undone.', 'Delete', () => { S.store.wipe(); S.user = null; S.txns = []; S.store = null; draw(); authModal(); });
+    };
+    const off = (e) => { if (!m.contains(e.target)) { m.classList.remove('open'); document.removeEventListener('click', off); } };
+    if (open) setTimeout(() => document.addEventListener('click', off), 0);
+  }
+
+  // ---------- modals ----------
+  let modalEl = null; let lastFocus = null;
+  function modal(html, { wide = false, locked = false, cls: extra = '' } = {}) {
+    closeModal(); lastFocus = document.activeElement;
+    modalEl = el('div', 'pf-modal-wrap');
+    modalEl.innerHTML = `<div class="pf-modal ${wide ? 'wide' : ''} ${extra}" role="dialog" aria-modal="true">${locked ? '' : '<button class="pf-x" aria-label="Close">×</button>'}${html}</div>`;
+    root.append(modalEl); wireLogos(modalEl);
+    requestAnimationFrame(() => modalEl.classList.add('show'));
+    if (!locked) { modalEl.querySelector('.pf-x').addEventListener('click', closeModal); modalEl.addEventListener('mousedown', (e) => { if (e.target === modalEl) closeModal(); }); }
+    modalEl.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !locked) closeModal(); if (e.key === 'Tab') trap(e); });
+    setTimeout(() => modalEl?.querySelector('input:not([type=hidden]),select,button:not(.pf-x)')?.focus(), 60);
+    return modalEl.querySelector('.pf-modal');
+  }
+  function trap(e) { const f = $$('button,input,select,textarea,a[href]', modalEl).filter((x) => !x.disabled && x.offsetParent); if (!f.length) return; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } }
+  function closeModal() { if (!modalEl) return; const m = modalEl; modalEl = null; m.classList.remove('show'); setTimeout(() => m.remove(), 200); lastFocus?.focus?.({ preventScroll: true }); }
+  function confirmModal(title, text, ok, fn) {
+    const m = modal(`<h3>${esc(title)}</h3><p class="muted">${esc(text)}</p><div class="pf-row end"><button class="pill-btn" data-c="no">Cancel</button><button class="pf-btn danger" data-c="yes">${esc(ok)}</button></div>`);
+    m.querySelector('[data-c=no]').onclick = closeModal; m.querySelector('[data-c=yes]').onclick = async () => { closeModal(); await fn(); };
+  }
+
+  // Landing pop-up: sign in / create account
+  function authModal(tab = 'in') {
+    const cloud = !!(SB.url && SB.key);
+    const m = modal(`
+      <div class="pf-auth">
+        <div class="pf-auth-art" aria-hidden="true"><span class="brand-mark"></span><p class="kicker">Market Pulse · Private</p><h3>Your portfolio,<br><em>kept private.</em></h3><p class="muted small">Track every deposit, trade and withdrawal across your brokers, with live NSE prices. Only you can see your account.</p></div>
+        <div class="pf-auth-form">
+          ${cloud ? `<div class="seg pf-tabs" role="tablist"><button data-t="in" class="${tab === 'in' ? 'on' : ''}">Sign in</button><button data-t="up" class="${tab === 'up' ? 'on' : ''}">Create account</button></div>
+          <form novalidate>
+            <label class="pf-f up-only"><span>Your name</span><input class="input" name="name" autocomplete="name" maxlength="80"></label>
+            <label class="pf-f"><span>Email</span><input class="input" name="email" type="email" autocomplete="email" required></label>
+            <label class="pf-f"><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+            <label class="pf-f up-only"><span>Confirm password</span><input class="input" name="password2" type="password" autocomplete="new-password" minlength="8"></label>
+            <p class="pf-err" role="alert"></p>
+            <button class="pf-btn" type="submit">${tab === 'in' ? 'Sign in' : 'Create account'}</button>
+            <button class="pf-link in-only" type="button" data-forgot>Forgot password?</button>
+          </form>` : `<p class="kicker">Accounts</p><p class="muted small">Online accounts are not switched on for this site yet. You can still use the tracker: your data stays in this browser on this device.</p>`}
+          <div class="pf-or"><span>or</span></div>
+          <button class="pill-btn pf-local" type="button">Use on this device only (no account)</button>
+          <p class="muted tiny">Statements are read in your browser. Only the transactions are saved, never the file.</p>
+        </div>
+      </div>`, { wide: true, cls: 'auth' });
+    const setTab = (t) => { tab = t; m.classList.toggle('mode-up', t === 'up'); $$('.pf-tabs button', m).forEach((b) => b.classList.toggle('on', b.dataset.t === t)); const sb = m.querySelector('[type=submit]'); if (sb) sb.textContent = t === 'in' ? 'Sign in' : 'Create account'; const pw = m.querySelector('[name=password]'); if (pw) pw.autocomplete = t === 'in' ? 'current-password' : 'new-password'; const er = m.querySelector('.pf-err'); if (er) { er.className = 'pf-err'; er.textContent = ''; } };
+    setTab(tab);
+    $$('.pf-tabs button', m).forEach((b) => b.addEventListener('click', () => setTab(b.dataset.t)));
+    m.querySelector('.pf-local').addEventListener('click', async () => { S.store = localStore(); S.user = await S.store.signIn(); await afterLogin(); });
+    const f = m.querySelector('form'); if (!f) return;
+    const err = m.querySelector('.pf-err');
+    m.querySelector('[data-forgot]').addEventListener('click', async () => {
+      const email = f.email.value.trim(); if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Type your email above first, then tap “Forgot password?”.'; return; }
+      try { const st = await ensureStore(); await st.reset(email); err.className = 'pf-err ok'; err.textContent = 'Check your email for a link to set a new password.'; } catch (e2) { err.className = 'pf-err'; err.textContent = friendly(e2); }
+    });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); err.className = 'pf-err'; err.textContent = '';
+      const email = f.email.value.trim(); const pw = f.password.value;
+      if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
+      if (pw.length < 8) { err.textContent = 'Use at least 8 characters for the password.'; return; }
+      if (tab === 'up' && pw !== f.password2.value) { err.textContent = 'The two passwords do not match.'; return; }
+      const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Please wait…';
+      try {
+        const st = await ensureStore(); if (!st) throw new Error('Sign-in service unavailable.');
+        if (tab === 'in') { S.user = await st.signIn(email, pw); await afterLogin(); }
+        else {
+          const r = await st.signUp(email, pw, f.name.value.trim());
+          if (r.session) { S.user = r.user; S.profile.display_name = f.name.value.trim(); await afterLogin(); try { await st.saveProfile(S.profile); } catch {} }
+          else { err.className = 'pf-err ok'; err.textContent = `Almost there. We sent a confirmation link to ${email}. Open it on this device to finish.`; }
+        }
+      } catch (e2) { err.textContent = friendly(e2); }
+      finally { btn.disabled = false; btn.textContent = tab === 'in' ? 'Sign in' : 'Create account'; }
+    });
+  }
+  function newPasswordModal() {
+    const m = modal(`<h3>Set a new password</h3><form novalidate><label class="pf-f"><span>New password</span><input class="input" name="p" type="password" autocomplete="new-password" minlength="8"></label><p class="pf-err" role="alert"></p><button class="pf-btn" type="submit">Save password</button></form>`);
+    m.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault(); const p = e.target.p.value; const er = m.querySelector('.pf-err'); if (p.length < 8) { er.textContent = 'Use at least 8 characters.'; return; } try { await S.store.setPassword(p); closeModal(); toast('Password updated'); } catch (x) { er.textContent = friendly(x); } });
+  }
+  function friendly(e) {
+    const m = String(e?.message || e || 'Something went wrong');
+    if (/invalid login/i.test(m)) return 'Wrong email or password.';
+    if (/email not confirmed/i.test(m)) return 'Please confirm your email first (check your inbox).';
+    if (/already registered|already been registered/i.test(m)) return 'That email already has an account. Sign in instead.';
+    if (/rate limit/i.test(m)) return 'Too many attempts. Wait a minute and try again.';
+    if (/failed to fetch|network/i.test(m)) return 'No connection to the server. Check your internet.';
+    if (/relation .* does not exist|schema cache/i.test(m)) return 'The portfolio database tables are not set up yet (run supabase/schema.sql).';
+    return m;
+  }
+
+  // Broker picker: a dropdown that shows each broker's logo.
+  function brokerPicker(host, { value, all = false, mine = false, onChange }) {
+    const ids = mine ? [...new Set([...(S.profile.brokers || []), ...S.txns.map((t) => t.broker)])] : C.BROKERS.map((b) => b.id);
+    const used = [...new Set([...(S.profile.brokers || []), ...S.txns.map((t) => t.broker)])];
+    let list = mine ? ids : [...used.filter((id) => !C.BROKERS.some((b) => b.id === id)), ...C.BROKERS.map((b) => b.id)];
+    if (!mine) list.sort((a, b) => (used.includes(b) - used.includes(a)));
+    const opts = [...(all ? ['all'] : []), ...list];
+    const label = (id) => (id === 'all' ? `<span class="pf-logo all" aria-hidden="true"><i>★</i></span><span>All brokers</span>` : `${logo(id)}<span>${esc(C.brokerById(id).name)}</span>`);
+    host.classList.add('pf-dd'); host.innerHTML = `<button type="button" class="pf-dd-btn" aria-haspopup="listbox" aria-expanded="false">${value ? label(value) : '<span class="muted">Choose broker…</span>'}<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <ul class="pf-dd-menu" role="listbox">${opts.map((id) => `<li role="option" tabindex="-1" data-id="${esc(id)}" aria-selected="${id === value}">${label(id)}</li>`).join('')}${all ? '' : '<li role="option" tabindex="-1" data-id="__other"><span class="pf-logo" aria-hidden="true"><i>＋</i></span><span>Other broker…</span></li>'}</ul>`;
+    wireLogos(host);
+    const btn = host.querySelector('.pf-dd-btn'); const menu = host.querySelector('.pf-dd-menu');
+    const close = () => { host.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside); };
+    const outside = (e) => { if (!host.contains(e.target)) close(); };
+    btn.addEventListener('click', () => { const o = host.classList.toggle('open'); btn.setAttribute('aria-expanded', String(o)); if (o) { setTimeout(() => document.addEventListener('click', outside), 0); (menu.querySelector('[aria-selected=true]') || menu.firstElementChild).focus(); } else close(); });
+    menu.addEventListener('keydown', (e) => { const items = [...menu.children]; const i = items.indexOf(document.activeElement); if (e.key === 'ArrowDown') { e.preventDefault(); items[Math.min(items.length - 1, i + 1)].focus(); } if (e.key === 'ArrowUp') { e.preventDefault(); items[Math.max(0, i - 1)].focus(); } if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); document.activeElement.click(); } if (e.key === 'Escape') { e.stopPropagation(); close(); btn.focus(); } });
+    menu.addEventListener('click', (e) => {
+      const li = e.target.closest('li'); if (!li) return; let id = li.dataset.id;
+      if (id === '__other') { const n = (prompt('Broker name') || '').trim().slice(0, 60); if (!n) return; id = `custom:${n}`; }
+      close(); host.dataset.value = id; btn.innerHTML = `${label(id)}<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`; wireLogos(btn); onChange?.(id);
+    });
+    if (value) host.dataset.value = value;
+  }
+
+  function onboardModal() {
+    const sel = new Set(S.profile.brokers || []);
+    const m = modal(`<p class="kicker">Welcome${S.profile.display_name ? ', ' + esc(S.profile.display_name.split(' ')[0]) : ''}</p><h3>Which brokers do you trade with?</h3><p class="muted small">Pick all that apply. You can add more later.</p>
+      <div class="pf-bgrid">${C.BROKERS.map((b) => `<button type="button" class="pf-bcard ${sel.has(b.id) ? 'on' : ''}" data-id="${b.id}" aria-pressed="${sel.has(b.id)}">${logo(b.id, 28)}<span>${esc(b.name)}</span></button>`).join('')}</div>
+      <h3 class="mt">How would you like to add your history?</h3>
+      <div class="pf-row"><button class="pf-btn" data-go="import">Upload a client statement</button><button class="pill-btn" data-go="manual">Enter transactions manually</button></div>`, { wide: true });
+    $$('.pf-bcard', m).forEach((b) => b.addEventListener('click', () => { const id = b.dataset.id; sel.has(id) ? sel.delete(id) : sel.add(id); b.classList.toggle('on', sel.has(id)); b.setAttribute('aria-pressed', sel.has(id)); }));
+    $$('[data-go]', m).forEach((b) => b.addEventListener('click', async () => {
+      S.profile.brokers = [...sel]; try { await S.store.saveProfile(S.profile); } catch (e) { console.warn(e); }
+      draw(); b.dataset.go === 'import' ? importModal() : txModal();
+    }));
+  }
+  function brokersModal() {
+    const sel = new Set(S.profile.brokers || []);
+    const m = modal(`<h3>My brokers</h3><div class="pf-bgrid">${C.BROKERS.map((b) => `<button type="button" class="pf-bcard ${sel.has(b.id) ? 'on' : ''}" data-id="${b.id}" aria-pressed="${sel.has(b.id)}">${logo(b.id, 28)}<span>${esc(b.name)}</span></button>`).join('')}</div><div class="pf-row end"><button class="pf-btn" data-save>Save</button></div>`, { wide: true });
+    $$('.pf-bcard', m).forEach((b) => b.addEventListener('click', () => { const id = b.dataset.id; sel.has(id) ? sel.delete(id) : sel.add(id); b.classList.toggle('on', sel.has(id)); }));
+    m.querySelector('[data-save]').addEventListener('click', async () => { S.profile.brokers = [...new Set([...sel, ...(S.profile.brokers || []).filter((x) => x.startsWith('custom:'))])]; try { await S.store.saveProfile(S.profile); } catch (e) { toast(friendly(e)); } closeModal(); draw(); });
+  }
+
+  // Manual entry
+  function txModal() {
+    const syms = [...liveSymbols()].sort();
+    const defBroker = S.broker !== 'all' ? S.broker : (S.profile.brokers?.[0] || S.txns.at(-1)?.broker || '');
+    const m = modal(`<h3>Add a transaction</h3>
+      <form class="pf-form" novalidate>
+        <div class="pf-f"><span>Broker</span><div class="pf-bsel"></div></div>
+        <div class="pf-f"><span>Type</span><div class="seg pf-kinds">${['deposit', 'buy', 'sell', 'withdrawal', 'dividend', 'fee'].map((k, i) => `<button type="button" data-k="${k}" class="${i === 1 ? 'on' : ''}">${KIND_LABEL[k].replace(' / charge', '')}</button>`).join('')}</div></div>
+        <div class="pf-grid2">
+          <label class="pf-f"><span>Date</span><input class="input" name="date" type="date" required value="${C.isoToday()}" max="${C.isoToday()}"></label>
+          <label class="pf-f trade div"><span>Stock (ticker)</span><input class="input" name="symbol" list="pfSyms" autocomplete="off" placeholder="e.g. SCOM" maxlength="40"></label>
+          <label class="pf-f trade"><span>Shares</span><input class="input" name="qty" type="number" min="0" step="any" inputmode="decimal"></label>
+          <label class="pf-f trade"><span>Price per share (KES)</span><input class="input" name="price" type="number" min="0" step="any" inputmode="decimal"></label>
+          <label class="pf-f trade"><span>Fees &amp; levies (KES)</span><input class="input" name="fees" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00"></label>
+          <label class="pf-f"><span class="amt-l">Total paid (KES)</span><input class="input" name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
+          <label class="pf-f full"><span>Note (optional)</span><input class="input" name="note" maxlength="120"></label>
+        </div>
+        <datalist id="pfSyms">${syms.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
+        <p class="muted tiny pf-hint"></p>
+        <p class="pf-err" role="alert"></p>
+        <div class="pf-row end"><button type="button" class="pill-btn" data-more>Save &amp; add another</button><button class="pf-btn" type="submit">Save</button></div>
+      </form>`, { wide: true });
+    let kind = 'buy'; let broker = defBroker;
+    brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => (broker = id) });
+    const f = m.querySelector('form'); const hint = m.querySelector('.pf-hint');
+    const sync = () => {
+      const trade = kind === 'buy' || kind === 'sell';
+      $$('.trade', m).forEach((x) => (x.hidden = !trade)); m.querySelector('.div').hidden = !(trade || kind === 'dividend');
+      m.querySelector('.amt-l').textContent = { buy: 'Total paid (KES)', sell: 'Net received (KES)', deposit: 'Amount deposited (KES)', withdrawal: 'Amount withdrawn (KES)', dividend: 'Dividend received (KES)', fee: 'Charge (KES)' }[kind];
+      if (trade) { const q = +f.qty.value, p = +f.price.value, fe = +f.fees.value || 0; if (q && p) { f.amount.value = (kind === 'buy' ? q * p + fe : q * p - fe).toFixed(2); hint.textContent = `${nq(q)} × ${n2(p)} = KES ${n2(q * p)} ${kind === 'buy' ? '+' : '−'} fees KES ${n2(fe)}`; } else hint.textContent = 'Total fills in from shares × price ± fees. Your contract note shows the exact fees.'; }
+      else hint.textContent = '';
+    };
+    $$('.pf-kinds button', m).forEach((b) => b.addEventListener('click', () => { kind = b.dataset.k; $$('.pf-kinds button', m).forEach((x) => x.classList.toggle('on', x === b)); sync(); }));
+    ['qty', 'price', 'fees'].forEach((k) => f[k].addEventListener('input', sync)); sync();
+    const save = async (again) => {
+      const er = m.querySelector('.pf-err'); er.textContent = '';
+      const t = { broker, kind, date: f.date.value, amount: +f.amount.value, note: f.note.value.trim(), source: 'manual' };
+      if (!broker) return (er.textContent = 'Choose the broker.');
+      if (!t.date || t.date > C.isoToday()) return (er.textContent = 'Enter a valid date (not in the future).');
+      if (kind === 'buy' || kind === 'sell' || kind === 'dividend') {
+        const raw = f.symbol.value.trim(); if (!raw) return (er.textContent = 'Enter the stock ticker or name.');
+        t.symbol = alias(raw); t.name = raw.toUpperCase() === t.symbol ? t.symbol : C.titleCase(raw);
+      }
+      if (kind === 'buy' || kind === 'sell') {
+        t.qty = +f.qty.value; t.price = +f.price.value; t.fees = +f.fees.value || 0;
+        if (!(t.qty > 0) || !(t.price > 0)) return (er.textContent = 'Enter the number of shares and the price.');
+        if (kind === 'sell') { const held = C.compute(S.txns.filter((x) => x.broker === broker && x.date <= t.date)).holdings.find((h) => h.symbol === t.symbol)?.qty || 0; if (held + 1e-9 < t.qty) return (er.textContent = `You only hold ${nq(held)} ${t.symbol} at ${C.brokerById(broker).name} on that date.`); }
+      }
+      if (!(t.amount > 0)) return (er.textContent = 'Enter the amount.');
+      try { await S.store.add([t]); await reload(); toast(`${KIND_LABEL[kind]} saved`); if (again) { f.qty.value = f.price.value = f.fees.value = f.amount.value = f.note.value = ''; f.symbol.value = ''; sync(); } else closeModal(); }
+      catch (x) { er.textContent = friendly(x); }
+    };
+    f.addEventListener('submit', (e) => { e.preventDefault(); save(false); });
+    m.querySelector('[data-more]').addEventListener('click', () => save(true));
+  }
+  const alias = (raw) => { const k = C.cleanName(raw); return (S.profile.aliases || {})[k] || C.resolveTicker(raw, liveSymbols()); };
+
+  // Statement import
+  function importModal() {
+    const m = modal(`<h3>Import a client statement</h3>
+      <p class="muted small">Works with the AIB-AXYS equity statement (CSV export). For other brokers such as Ziidi, fill in the <button type="button" class="pf-link" data-tpl>Market Pulse template</button> and upload it. The file is read on this device only.</p>
+      <div class="pf-f"><span>Broker for this statement</span><div class="pf-bsel"></div></div>
+      <label class="pf-drop"><input type="file" accept=".csv,text/csv" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12l-4 4m4-4l4 4M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg><b>Drop the statement here</b><span class="muted small">or tap to choose a .csv file</span></label>
+      <div class="pf-preview"></div>`, { wide: true });
+    let broker = S.broker !== 'all' ? S.broker : (S.profile.brokers?.includes('aib-axys') ? 'aib-axys' : S.profile.brokers?.[0] || 'aib-axys');
+    let parsed = null;
+    brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; if (parsed) preview(); } });
+    m.querySelector('[data-tpl]').addEventListener('click', () => download('market-pulse-transactions-template.csv', C.TEMPLATE_CSV, 'text/csv'));
+    const drop = m.querySelector('.pf-drop'); const inp = drop.querySelector('input');
+    inp.addEventListener('change', () => inp.files[0] && readFile(inp.files[0]));
+    ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', (e) => e.dataTransfer.files[0] && readFile(e.dataTransfer.files[0]));
+    async function readFile(file) {
+      const pv = m.querySelector('.pf-preview');
+      if (file.size > 5e6) { pv.innerHTML = '<p class="pf-err">That file is too large for a statement (over 5 MB).</p>'; return; }
+      if (/\.(pdf|xlsx?)$/i.test(file.name)) { pv.innerHTML = '<p class="pf-err">Please export the statement as CSV (AIB-AXYS: Statement → Download → CSV). PDF and Excel are not read yet.</p>'; return; }
+      parsed = C.parseStatement(await file.text(), liveSymbols());
+      if (parsed.error) { pv.innerHTML = `<p class="pf-err">${esc(parsed.error)}</p>`; parsed = null; return; }
+      parsed.txns.forEach((t) => { if (t.rawName && (S.profile.aliases || {})[C.cleanName(t.rawName)]) t.symbol = S.profile.aliases[C.cleanName(t.rawName)]; });
+      parsed.file = file.name; preview();
+    }
+    function preview() {
+      const pv = m.querySelector('.pf-preview'); const tx = parsed.txns.map((t) => ({ ...t, broker }));
+      const c = C.compute(tx, quotes());
+      const counts = {}; tx.forEach((t) => (counts[t.kind] = (counts[t.kind] || 0) + 1));
+      const live = liveSymbols();
+      const unknown = [...new Set(tx.filter((t) => t.symbol && !live.has(t.symbol)).map((t) => t.symbol))];
+      const dates = tx.map((t) => t.date).sort();
+      const ck = parsed.check;
+      pv.innerHTML = `
+        <div class="pf-prev-head"><b>${esc(parsed.file)}</b><span class="chip">${esc(parsed.format)}</span><span class="chip">${dShort(dates[0])} → ${dShort(dates.at(-1))}</span>${ck.ok === true ? `<span class="chip ok">✓ Balance matches statement (KES ${n2(ck.closing)})</span>` : ck.ok === false ? `<span class="chip warn">Rebuilt balance KES ${n2(ck.cash)} vs statement KES ${n2(ck.closing)}</span>` : ''}</div>
+        <div class="pf-mini">${Object.entries(counts).map(([k, v]) => `<div><span>${esc(KIND_LABEL[k])}</span><b>${v}</b></div>`).join('')}</div>
+        <div class="pf-mini">
+          <div><span>Deposited</span><b>${money(c.deposits)}</b></div><div><span>Withdrawn</span><b>${money(c.withdrawals)}</b></div>
+          <div><span>Trading fees</span><b>${money(c.fees.trading)}</b></div><div><span>Other charges</span><b>${money(c.fees.other)}</b></div>
+          <div><span>Realised profit</span><b class="${cls(c.realisedTotal)}">${money(c.realisedTotal, { sign: true })}</b></div><div><span>Cash left</span><b>${money(c.cash)}</b></div>
+        </div>
+        ${unknown.length ? `<p class="muted small">No live NSE price found for: ${unknown.map((u) => `<b>${esc(u)}</b>`).join(', ')}. They will use their last traded price. You can link a ticker later from Holdings.</p>` : ''}
+        ${[...parsed.warnings, ...c.warnings].map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}
+        <p class="pf-err" role="alert"></p>
+        <div class="pf-row end"><button class="pf-btn" data-save>Save ${tx.length} transactions to ${esc(C.brokerById(broker).name)}</button></div>`;
+      pv.querySelector('[data-save]').addEventListener('click', async (e) => {
+        e.target.disabled = true; e.target.textContent = 'Saving…';
+        try {
+          const n = await S.store.add(tx.map((t) => ({ broker, date: t.date, kind: t.kind, symbol: t.symbol, name: t.name, qty: t.qty, price: t.price, amount: t.amount, fees: t.fees, ref: t.ref, note: t.note, source: 'statement', seq: t.seq })));
+          if (!S.profile.brokers?.includes(broker)) { S.profile.brokers = [...(S.profile.brokers || []), broker]; try { await S.store.saveProfile(S.profile); } catch {} }
+          await reload(); closeModal();
+          toast(n === tx.length ? `Imported ${n} transactions` : `Imported ${n} new transactions (${tx.length - n} were already saved)`);
+        } catch (x) { pv.querySelector('.pf-err').textContent = friendly(x); e.target.disabled = false; e.target.textContent = 'Try again'; }
+      });
+    }
+  }
+
+  function linkModal(name) {
+    const syms = [...liveSymbols()].sort();
+    const m = modal(`<h3>Link “${esc(name)}” to a ticker</h3><p class="muted small">Pick the NSE ticker so this stock uses live prices.</p><form><label class="pf-f"><span>Ticker</span><input class="input" name="t" list="pfSyms2" autocomplete="off" required></label><datalist id="pfSyms2">${syms.map((s) => `<option value="${esc(s)}">`).join('')}</datalist><div class="pf-row end"><button class="pf-btn">Link</button></div></form>`);
+    m.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault(); const t = e.target.t.value.trim().toUpperCase(); if (!t) return;
+      const ids = S.txns.filter((x) => x.symbol === name).map((x) => x.id);
+      const keys = new Set(S.txns.filter((x) => x.symbol === name).map((x) => C.cleanName(x.name)));
+      S.profile.aliases = { ...(S.profile.aliases || {}) }; keys.forEach((k) => (S.profile.aliases[k] = t));
+      try { await S.store.update(ids, { symbol: t }); await S.store.saveProfile(S.profile); await reload(); closeModal(); toast(`Linked to ${t}`); } catch (x) { toast(friendly(x)); }
+    });
+  }
+
+  async function delTx(id) {
+    const t = S.txns.find((x) => x.id === id); if (!t) return;
+    confirmModal('Delete this transaction?', `${KIND_LABEL[t.kind]} on ${dShort(t.date)}${t.symbol ? ' · ' + t.symbol : ''} · KES ${n2(t.amount)}`, 'Delete', async () => { try { await S.store.remove([id]); await reload(); toast('Deleted'); } catch (e) { toast(friendly(e)); } });
+  }
+  async function reload() { const { txns } = await S.store.load(); S.txns = txns; draw(); }
+
+  function exportCsv() {
+    const q = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
+    const rows = C.sortTx(filtered()).map((t) => [t.date, t.kind, t.symbol || '', t.qty || '', t.price || '', t.fees || '', t.amount, t.ref || '', `${C.brokerById(t.broker).name}${t.note ? ' · ' + t.note : ''}`].map(q).join(','));
+    download(`portfolio-transactions-${C.isoToday()}.csv`, `${C.TEMPLATE_HEAD.join(',')}\n${rows.join('\n')}\n`, 'text/csv');
+  }
+  function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+  function toast(msg) { const t = document.getElementById('toast'); if (!t) return; t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3400); }
+
+  // ---------- dashboard ----------
+  const filtered = () => (S.broker === 'all' ? S.txns : S.txns.filter((t) => t.broker === S.broker));
+  function draw() {
+    if (!root) return;
+    const body = $('#pfBody', root);
+    const fh = $('#pfBrokerFilter', root);
+    root.classList.toggle('signed-out', !S.user);
+    if (!S.user) { fh.innerHTML = ''; body.innerHTML = `<div class="pf-locked"><span class="brand-mark" aria-hidden="true"></span><h3>Sign in to see your portfolio</h3><p class="muted">Your holdings, profit and loss and transaction history are private to your account.</p><button class="pf-btn" data-act="signin">Sign in or create account</button></div>`; return; }
+    const brokersUsed = [...new Set([...(S.profile.brokers || []), ...S.txns.map((t) => t.broker)])];
+    if (S.broker !== 'all' && !brokersUsed.includes(S.broker)) S.broker = 'all';
+    brokerPicker(fh, { value: S.broker, all: true, mine: true, onChange: (id) => { S.broker = id; draw(); } });
+
+    const tx = filtered(); const Q = quotes();
+    if (!tx.length) { body.innerHTML = `<div class="pf-locked"><h3>No transactions yet</h3><p class="muted">Upload a client statement or add your deposits and trades one by one.</p><div class="pf-row center"><button class="pf-btn" data-act="import">Upload statement</button><button class="pill-btn" data-act="add">Add manually</button></div></div>`; return; }
+    const c = C.compute(tx, Q);
+    const ser = C.series(tx, Q, hist());
+    const asOf = S.data?.sections?.equities?.asOf;
+    const alloc = allocation(c);
+
+    body.innerHTML = `
+      <div class="pf-grid top">
+        <div class="pf-card hero">
+          <p class="kicker">Overall portfolio value</p>
+          <div class="pf-big">${money(c.accountValue)}</div>
+          <p class="pf-gain ${cls(c.gain)}">${money(c.gain, { sign: true })} <span>(${pctTxt(c.gainPct)})</span> <em class="muted">All time</em></p>
+          <p class="muted tiny">Shares at market value plus cash at the broker, minus what you put in (deposits − withdrawals = ${money(c.netContrib)}).${asOf ? ` Prices as of ${esc(asOf)}.` : ''}</p>
+        </div>
+        <div class="pf-card today"><p class="kicker">Today's gain</p><div class="pf-mid ${cls(c.today)}">${money(c.today, { sign: true })}</div><p class="${cls(c.today)} small">${c.holdings.length ? `(${pctTxt(c.todayPct)})` : 'No open positions'}</p></div>
+        <div class="pf-card axys">
+          <div><span class="muted small">Invested value</span><b>${money(c.invested)}</b></div>
+          <div><span class="muted small">Current value</span><b>${money(c.marketValue)}</b></div>
+          <div class="full"><span class="muted small">Net gain / loss on holdings</span><b class="${cls(c.unrealised)}">${money(c.unrealised, { sign: true, cur: false })} <small>(${pctTxt(c.openPct)})</small></b></div>
+        </div>
+      </div>
+
+      <div class="pf-grid mid">
+        <div class="pf-card chart"><div class="pf-card-h"><h4>Portfolio performance</h4><div class="pf-legend"><span class="l1">Value</span><span class="l2">Net invested</span></div></div>
+          <div class="pf-chart">${chart(ser)}</div>
+          <div class="seg pf-ranges">${['1M', '3M', '6M', '1Y', 'ALL'].map((r) => `<button data-act="range" data-v="${r}" class="${S.range === r ? 'on' : ''}">${r === 'ALL' ? 'All' : r}</button>`).join('')}</div>
+        </div>
+        <div class="pf-card alloc"><div class="pf-card-h"><h4>Asset allocation</h4><div class="seg small">${[['stock', 'Stocks'], ['sector', 'Sectors'], ['broker', 'Brokers']].map(([k, t]) => `<button data-act="alloc" data-v="${k}" class="${S.alloc === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>${donut(alloc)}</div>
+      </div>
+
+      <div class="pf-card"><div class="pf-card-h"><h4>Holdings</h4><span class="muted small">${c.holdings.length} open position${c.holdings.length === 1 ? '' : 's'}</span></div>${holdingsTable(c)}</div>
+
+      <div class="pf-card"><div class="pf-card-h"><h4>Realised profit &amp; loss</h4><span class="small ${cls(c.realisedTotal)}">${money(c.realisedTotal, { sign: true })} from ${c.realised.length} sale${c.realised.length === 1 ? '' : 's'}</span></div>${realisedTable(c)}</div>
+
+      <div class="pf-grid two">
+        <div class="pf-card"><div class="pf-card-h"><h4>Cash &amp; costs</h4></div>${cashBlock(c)}</div>
+        <div class="pf-card"><div class="pf-card-h"><h4>Where the gain came from</h4></div>${bridge(c)}</div>
+      </div>
+
+      ${c.warnings.length ? `<div class="pf-card warnbox">${c.warnings.map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}</div>` : ''}
+
+      <div class="pf-card"><div class="pf-card-h"><h4>Transactions</h4><div class="pf-row"><select class="select" id="pfKind" aria-label="Filter by type"><option value="all">All types</option>${C.KINDS.map((k) => `<option value="${k}" ${S.txKind === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select><button class="pill-btn" data-act="export">Export CSV</button></div></div>${txTable(tx)}</div>
+
+      <div class="pf-totals"><div><span>Total invested</span><b>${money(c.netContrib)}</b></div><div><span>Total current value</span><b>${money(c.accountValue)}</b></div><div><span>Total gain</span><b class="${cls(c.gain)}">${money(c.gain, { sign: true })} <small>(${pctTxt(c.gainPct)})</small></b></div></div>
+      <p class="muted tiny pf-foot">Average-cost method: buying fees are added to the cost of the shares and selling fees are taken off the proceeds, the way broker apps show “invested value”. Performance before the sheet's daily price history uses the prices of your own trades. Not investment advice.</p>`;
+    wireLogos(body);
+    $('#pfKind', body)?.addEventListener('change', (e) => { S.txKind = e.target.value; draw(); });
+    wireChart(body.querySelector('.pf-chart'), ser);
+    body.querySelectorAll('.pf-card').forEach((x, i) => { x.style.setProperty('--i', i); });
+  }
+
+  function allocation(c) {
+    const items = new Map();
+    for (const hh of c.holdings) {
+      const k = S.alloc === 'sector' ? (hh.sec || 'Other') : S.alloc === 'broker' ? null : hh.symbol;
+      if (S.alloc === 'broker') { const tx = filtered(); for (const b of hh.brokers) { const q = C.compute(tx.filter((t) => t.broker === b), quotes()).holdings.find((x) => x.symbol === hh.symbol); if (q) items.set(b, (items.get(b) || 0) + q.value); } }
+      else items.set(k, (items.get(k) || 0) + hh.value);
+    }
+    if (S.alloc === 'broker') { for (const b of new Set(filtered().map((t) => t.broker))) { const cb = C.compute(filtered().filter((t) => t.broker === b)).cash; if (cb > 0.5) items.set(b, (items.get(b) || 0) + cb); } }
+    else if (c.cash > 0.5) items.set('Cash', c.cash);
+    const total = [...items.values()].reduce((a, b) => a + b, 0);
+    return [...items.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, label: S.alloc === 'broker' ? C.brokerById(k).name : k, v, p: total ? v / total * 100 : 0 }));
+  }
+  const PAL = ['#FF6B1A', '#C8A96A', '#3FB68B', '#4F8EF7', '#E5534B', '#A78BFA', '#2DD4BF', '#F472B6', '#FACC15', '#94A3B8'];
+  function donut(items) {
+    if (!items.length) return '<div class="empty">Nothing to show</div>';
+    const R = 54, L = 2 * Math.PI * R; let off = 0;
+    const top = items.slice(0, 9); if (items.length > 9) top.push({ label: 'Other', v: items.slice(9).reduce((a, b) => a + b.v, 0), p: items.slice(9).reduce((a, b) => a + b.p, 0) });
+    const arcs = top.map((it, i) => { const len = (it.p / 100) * L; const s = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${it.label === 'Cash' ? '#6B6459' : PAL[i % PAL.length]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5).toFixed(2)} ${L.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" style="--d:${i * 80}ms"><title>${esc(it.label)} ${it.p.toFixed(1)}%</title></circle>`; off += len; return s; }).join('');
+    return `<div class="pf-donut"><svg viewBox="0 0 140 140" role="img" aria-label="Allocation chart"><g transform="rotate(-90 70 70)">${arcs}</g></svg>
+      <ul>${top.map((it, i) => `<li><i style="background:${it.label === 'Cash' ? '#6B6459' : PAL[i % PAL.length]}"></i><span>${esc(it.label)}</span><b>${it.p.toFixed(1)}%</b></li>`).join('')}</ul></div>`;
+  }
+
+  function rangeSlice(ser) {
+    if (S.range === 'ALL' || !ser.length) return ser;
+    const days = { '1M': 31, '3M': 92, '6M': 183, '1Y': 366 }[S.range];
+    const from = new Date(Date.parse(ser.at(-1).date) - days * 864e5).toISOString().slice(0, 10);
+    const s = ser.filter((p) => p.date >= from); return s.length > 1 ? s : ser.slice(-2);
+  }
+  function chart(full) {
+    const ser = rangeSlice(full);
+    if (ser.length < 2) return '<div class="empty">Add more history to see the chart.</div>';
+    const W = 760, H = 260, Lp = 56, Rp = 12, T = 14, B = 28;
+    const vals = ser.flatMap((p) => [p.value, p.contrib]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad; if (lo > 0 && lo < (hi - lo) * 0.25) lo = 0;
+    const x = (i) => Lp + (i / (ser.length - 1)) * (W - Lp - Rp); const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const line = (k) => ser.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+    const up = ser.at(-1).value >= ser[0].value; const col = up ? 'var(--up)' : 'var(--down)';
+    const ticks = 4; let grid = '';
+    for (let i = 0; i <= ticks; i++) { const v = lo + (i / ticks) * (hi - lo); grid += `<line x1="${Lp}" x2="${W - Rp}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text x="${Lp - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${S.hide ? '•••' : kfmt(v)}</text>`; }
+    const nx = Math.min(6, ser.length - 1); let xt = '';
+    for (let i = 0; i <= nx; i++) { const j = Math.round((i / nx) * (ser.length - 1)); const d = ser[j].date; xt += `<text x="${x(j).toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === nx ? 'end' : 'middle'}">${+d.slice(8, 10)} ${MONTHS[+d.slice(5, 7) - 1]}${S.range === 'ALL' || S.range === '1Y' ? " '" + d.slice(2, 4) : ''}</text>`; }
+    return `<svg class="pf-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Portfolio value over time">
+      <defs><linearGradient id="pfg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${up ? '#3FB68B' : '#E5534B'}" stop-opacity=".38"/><stop offset="1" stop-color="${up ? '#3FB68B' : '#E5534B'}" stop-opacity="0"/></linearGradient></defs>
+      <g class="grid">${grid}</g><g class="xt">${xt}</g>
+      <path d="${line('value')}L${x(ser.length - 1)},${H - B}L${Lp},${H - B}Z" fill="url(#pfg)" class="area"/>
+      <path d="${line('contrib')}" class="contrib"/>
+      <path d="${line('value')}" class="val" stroke="${col}"/>
+      <circle cx="${x(ser.length - 1)}" cy="${y(ser.at(-1).value)}" r="4" fill="${col}" class="end"/>
+      <g class="hover" style="display:none"><line y1="${T}" y2="${H - B}"/><circle r="5"/></g>
+    </svg><div class="pf-tip" hidden></div>`;
+  }
+  const kfmt = (v) => { const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'k' : v.toFixed(0); };
+  function wireChart(box, full) {
+    const svg = box?.querySelector('svg'); if (!svg) return; const ser = rangeSlice(full); const tip = box.querySelector('.pf-tip'); const g = svg.querySelector('.hover');
+    const W = 760, H = 260, Lp = 56, Rp = 12, T = 14, B = 28;
+    const vals = ser.flatMap((p) => [p.value, p.contrib]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad; if (lo > 0 && lo < (hi - lo) * 0.25) lo = 0;
+    const move = (ev) => {
+      const r = svg.getBoundingClientRect(); const px = ((ev.touches?.[0]?.clientX ?? ev.clientX) - r.left) / r.width * W;
+      const i = Math.max(0, Math.min(ser.length - 1, Math.round((px - Lp) / (W - Lp - Rp) * (ser.length - 1)))); const p = ser[i];
+      const cx = Lp + (i / (ser.length - 1)) * (W - Lp - Rp); const cy = T + (1 - (p.value - lo) / (hi - lo)) * (H - T - B);
+      g.style.display = ''; g.querySelector('line').setAttribute('x1', cx); g.querySelector('line').setAttribute('x2', cx); g.querySelector('circle').setAttribute('cx', cx); g.querySelector('circle').setAttribute('cy', cy);
+      const gain = p.value - p.contrib;
+      tip.hidden = false; tip.innerHTML = `<span class="muted">${dShort(p.date)}</span><b>${money(p.value)}</b><span class="${cls(gain)}">${money(gain, { sign: true })} vs invested</span>`;
+      const left = (cx / W) * r.width; tip.style.left = `${Math.min(Math.max(left, 70), r.width - 70)}px`; tip.style.top = `${(cy / H) * r.height}px`;
+    };
+    svg.addEventListener('mousemove', move); svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', () => { g.style.display = 'none'; tip.hidden = true; });
+  }
+
+  function holdingsTable(c) {
+    if (!c.holdings.length) return `<div class="empty">No shares held right now${c.cash > 0.5 ? `. Cash at the broker: ${money(c.cash)}` : ''}.</div>`;
+    const tot = c.marketValue + Math.max(0, c.cash);
+    return `<div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Stock</th><th>Shares</th><th class="hide-sm">Avg cost</th><th>Price</th><th>Invested</th><th>Current value</th><th>Gain</th><th class="hide-sm">Today</th><th class="hide-sm">Weight</th></tr></thead><tbody>
+      ${c.holdings.map((hh) => `<tr><td class="l"><div class="pf-stock">${stockBadge(hh.symbol)}<span><b>${esc(hh.symbol)}</b><small class="muted">${esc(hh.name)}${hh.brokers.length ? ' · ' + hh.brokers.map((b) => esc(C.brokerById(b).name)).join(', ') : ''}</small>${hh.priceSrc !== 'live' ? `<small class="warn-t">${/\s/.test(hh.symbol) ? `<button class="pf-link" data-act="link" data-name="${esc(hh.symbol)}">Link ticker</button>` : ''} Price: ${esc(hh.priceSrc)}</small>` : ''}</span></div></td>
+        <td>${nq(hh.qty)}</td><td class="hide-sm">${S.hide ? '•••' : n2(hh.avg)}</td><td>${n2(hh.price)}</td><td>${money(hh.cost, { cur: false })}</td><td>${money(hh.value, { cur: false })}</td>
+        <td><span class="${cls(hh.upl)}">${money(hh.upl, { sign: true, cur: false })}</span><br><span class="pct-pill ${cls(hh.uplPct)}">${pctTxt(hh.uplPct)}</span></td>
+        <td class="hide-sm ${cls(hh.day)}">${isNum(hh.dayPct) ? pctTxt(hh.dayPct) : '—'}</td><td class="hide-sm">${tot ? (hh.value / tot * 100).toFixed(1) + '%' : '—'}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td class="l"><b>Total</b></td><td></td><td class="hide-sm"></td><td></td><td><b>${money(c.invested, { cur: false })}</b></td><td><b>${money(c.marketValue, { cur: false })}</b></td><td><b class="${cls(c.unrealised)}">${money(c.unrealised, { sign: true, cur: false })}</b><br><span class="pct-pill ${cls(c.openPct)}">${pctTxt(c.openPct)}</span></td><td class="hide-sm ${cls(c.today)}">${money(c.today, { sign: true, cur: false })}</td><td class="hide-sm"></td></tr></tfoot></table></div>`;
+  }
+  function realisedTable(c) {
+    if (!c.realised.length) return '<div class="empty">No sales yet.</div>';
+    const by = new Map();
+    for (const r of c.realised) { const g = by.get(r.symbol) || { symbol: r.symbol, name: r.name, qty: 0, proceeds: 0, cost: 0, pl: 0, fees: 0, rows: [] }; g.qty += r.qty; g.proceeds += r.proceeds; g.cost += r.cost; g.pl += r.pl; g.fees += r.fees; g.rows.push(r); by.set(r.symbol, g); }
+    const groups = [...by.values()].sort((a, b) => b.pl - a.pl);
+    return `<div class="table-wrap"><table class="data pf-t pf-real"><thead><tr><th class="l">Stock</th><th>Shares sold</th><th class="hide-sm">Sell fees</th><th>Net proceeds</th><th>Cost</th><th>Profit / loss</th></tr></thead><tbody>
+      ${groups.map((g) => `<tr class="grp" data-sym="${esc(g.symbol)}"><td class="l"><button class="pf-exp" data-act="rl" aria-label="Show each sale">▸</button><div class="pf-stock">${stockBadge(g.symbol)}<span><b>${esc(g.symbol)}</b><small class="muted">${g.rows.length} sale${g.rows.length > 1 ? 's' : ''}</small></span></div></td><td>${nq(g.qty)}</td><td class="hide-sm">${money(g.fees, { cur: false })}</td><td>${money(g.proceeds, { cur: false })}</td><td>${money(g.cost, { cur: false })}</td><td><span class="${cls(g.pl)}">${money(g.pl, { sign: true, cur: false })}</span><br><span class="pct-pill ${cls(g.pl)}">${pctTxt(g.cost ? g.pl / g.cost * 100 : null)}</span></td></tr>
+        ${g.rows.map((r) => `<tr class="sub" data-parent="${esc(g.symbol)}" hidden><td class="l"><span class="muted small">${dShort(r.date)} · ${esc(C.brokerById(r.broker).name)}${isNum(r.held) ? ` · held ${r.held} d` : ''}</span></td><td>${nq(r.qty)} @ ${n2(r.price)}</td><td class="hide-sm">${money(r.fees, { cur: false })}</td><td>${money(r.proceeds, { cur: false })}</td><td>${money(r.cost, { cur: false })}</td><td class="${cls(r.pl)}">${money(r.pl, { sign: true, cur: false })} <small>(${pctTxt(r.plPct)})</small></td></tr>`).join('')}`).join('')}
+      </tbody><tfoot><tr><td class="l"><b>Total</b></td><td></td><td class="hide-sm"><b>${money(c.realised.reduce((a, r) => a + r.fees, 0), { cur: false })}</b></td><td><b>${money(c.realised.reduce((a, r) => a + r.proceeds, 0), { cur: false })}</b></td><td><b>${money(c.realised.reduce((a, r) => a + r.cost, 0), { cur: false })}</b></td><td><b class="${cls(c.realisedTotal)}">${money(c.realisedTotal, { sign: true, cur: false })}</b></td></tr></tfoot></table></div>`;
+  }
+  function cashBlock(c) {
+    const row = (l, v, k = '', note = '') => `<div class="pf-line"><span>${l}${note ? `<small class="muted">${note}</small>` : ''}</span><b class="${k}">${v}</b></div>`;
+    const turn = c.bought + c.sold;
+    return `<div class="pf-lines">
+      ${row('Deposits', money(c.deposits))}${row('Withdrawals', money(-c.withdrawals))}
+      ${row('Bought (gross)', money(c.bought), '', 'shares × price')}${row('Sold (gross)', money(c.sold))}
+      ${row('Trading fees', money(-c.fees.trading), 'down', turn ? `${(c.fees.trading / turn * 100).toFixed(2)}% of KES ${n2(turn)} traded` : '')}
+      ${row('Other charges', money(-c.fees.other), 'down', 'account maintenance, withdrawal charges')}
+      ${c.dividends ? row('Dividends', money(c.dividends), 'up') : ''}${c.income ? row('Other income', money(c.income), 'up', 'e.g. referral credits') : ''}
+      ${row('<b>Cash at broker</b>', `<b>${money(c.cash)}</b>`)}</div>`;
+  }
+  function bridge(c) {
+    const items = [['Realised P/L (after fees)', c.realisedTotal], ['Unrealised P/L', c.unrealised], ['Dividends', c.dividends], ['Other income', c.income], ['Other charges', -c.fees.other]].filter(([, v]) => Math.abs(v) > 0.004);
+    const max = Math.max(1, ...items.map(([, v]) => Math.abs(v)));
+    return `<div class="pf-bridge">${items.map(([l, v]) => `<div class="pf-br"><span>${l}</span><div class="trk"><i class="${v >= 0 ? 'pos' : 'neg'}" style="--w:${(Math.abs(v) / max * 100).toFixed(1)}%"></i></div><b class="${cls(v)}">${money(v, { sign: true, cur: false })}</b></div>`).join('')}
+      <div class="pf-br total"><span>All-time gain</span><div></div><b class="${cls(c.gain)}">${money(c.gain, { sign: true })}</b></div>
+      <p class="muted tiny">Trading fees are already inside realised and unrealised P/L (total ${money(c.fees.trading)}).</p></div>`;
+  }
+  function txTable(tx) {
+    const list = C.sortTx(tx).reverse().filter((t) => S.txKind === 'all' || t.kind === S.txKind);
+    if (!list.length) return '<div class="empty">No transactions of this type.</div>';
+    return `<div class="table-wrap tall"><table class="data pf-t"><thead><tr><th class="l">Date</th><th class="l">Type</th><th class="l">Stock / detail</th><th class="hide-sm">Shares</th><th class="hide-sm">Price</th><th class="hide-sm">Fees</th><th>Amount</th><th class="l hide-sm">Broker</th><th></th></tr></thead><tbody>
+      ${list.map((t) => { const sg = C.cashEffect(t); return `<tr><td class="l">${dShort(t.date)}</td><td class="l"><span class="pf-kind k-${t.kind}">${KIND_LABEL[t.kind]}</span></td><td class="l">${t.symbol ? `<b>${esc(t.symbol)}</b> ` : ''}<span class="muted small">${esc(t.note || (t.symbol && t.name !== t.symbol ? t.name : ''))}</span></td><td class="hide-sm">${t.qty ? nq(t.qty) : ''}</td><td class="hide-sm">${t.price ? n2(t.price) : ''}</td><td class="hide-sm">${t.fees ? n2(t.fees) : ''}</td><td class="${sg >= 0 ? 'up' : 'down'}">${money(sg, { sign: true, cur: false })}</td><td class="l hide-sm"><span class="pf-bname">${logo(t.broker, 18)}${esc(C.brokerById(t.broker).name)}</span></td><td><button class="pf-del" data-act="del" data-id="${esc(t.id)}" aria-label="Delete transaction">×</button></td></tr>`; }).join('')}
+      </tbody></table></div>`;
+  }
+
+  // ---------- entry points ----------
+  document.addEventListener('click', (e) => { const a = e.target.closest('a[href="#portfolio"],[data-open-portfolio]'); if (a) { e.preventDefault(); openPortfolio(); } });
+  window.addEventListener('popstate', () => { if (location.hash === '#portfolio') openPortfolio(); else if (S.open) closePortfolio(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.open && !modalEl && !document.querySelector('.pf-dd.open')) closePortfolio(); });
+  const fromEmail = /[?&]pf=1/.test(location.search) || /access_token=|type=recovery|error_description=/.test(location.hash);
+  if (location.hash === '#portfolio' || fromEmail) openPortfolio();
+})();

@@ -120,6 +120,11 @@
       observe(sec);
     }
 
+    // personal portfolio (opens its own private view, see portfolio.js)
+    const pli = h('li', { role: 'none' });
+    pli.innerHTML = `<a role="menuitem" href="#portfolio" class="mi-pf"><span class="mi-icon pf-mi" aria-hidden="true"></span><span><span class="mi-title">My portfolio</span><span class="mi-sub">Private: sign in to track your holdings &amp; P/L</span></span><span class="mi-chg"></span></a>`;
+    menu.prepend(pli);
+
     const dd = $('#navDropdown'); const btn = dd.querySelector('.dropdown-btn');
     const close = () => { dd.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); };
     btn.addEventListener('click', (e) => { e.stopPropagation(); const o = dd.classList.toggle('open'); btn.setAttribute('aria-expanded', String(o)); if (o) menu.querySelector('a')?.focus({ preventScroll: true }); });
@@ -635,6 +640,8 @@
       try { s.render(body, d); } catch (e) { console.error(s.id, e); body.innerHTML = `<div class="empty">Could not draw this section.</div>`; }
     }
     tickClock();
+    window.MP_LAST = d;
+    try { window.dispatchEvent(new CustomEvent('mp:data', { detail: d })); } catch (e) { console.error(e); }
   }
   async function load(first) {
     let d;

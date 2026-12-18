@@ -577,9 +577,12 @@ async function main() {
 
   // config.js: the Apps Script live feed URL (repo secret FEED_URL), read by the page
   const feedUrl = /^https:\/\/script\.google(usercontent)?\.com\//.test(process.env.FEED_URL || '') ? process.env.FEED_URL : '';
-  await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl })};\n`);
+  // Portfolio sign-in: Supabase project URL + public anon/publishable key (safe to publish; Row Level Security protects the data)
+  const supabaseUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test((process.env.SUPABASE_URL || '').trim()) ? process.env.SUPABASE_URL.trim().replace(/\/$/, '') : '';
+  const supabaseKey = /^(eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_publishable_[\w-]+)$/.test((process.env.SUPABASE_ANON_KEY || '').trim()) ? process.env.SUPABASE_ANON_KEY.trim() : '';
+  await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | live feed ${feedUrl ? 'on' : 'off'} | errors=${out.errors.length}`);
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : 'off'} | errors=${out.errors.length}`);
 }
 
 export { main };

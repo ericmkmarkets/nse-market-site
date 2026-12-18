@@ -65,3 +65,17 @@ The page then refreshes NSE prices every 30 s. `SiteFeed` only exposes Dashboard
 News: `data/news.json` is rebuilt by the Action every 5 hours from the feeds listed in `SiteFeed.gs`. The Refresh button asks the Apps Script feed for newer stories (when `FEED_URL` is set).
 
 World map outlines: `node tools/build-world-map.mjs` (see the header for the npm packages) regenerates `site/assets/data/world.json`; countries and stocks live in `sources.json` → `world`.
+
+## Personal portfolio (added Dec 2026)
+
+"My portfolio" (top bar and menu) opens a private view: sign in or create an account, then
+upload a broker client statement (AIB-AXYS CSV, or the Market Pulse template for any other
+broker such as Ziidi) or enter deposits, buys, sells, dividends, fees and withdrawals by hand.
+It shows overall value, all-time and today's gain, invested vs current value, holdings with
+P/L in KES and %, realised P/L per sale, fees, allocation and a value-over-time chart.
+
+- Code: `site/assets/js/pf-core.js` (parsing + average-cost maths, tested by
+  `node test/portfolio-test.mjs`), `site/assets/js/portfolio.js` (UI), `site/assets/css/portfolio.css`.
+- Accounts: Supabase, see `supabase/README.md` for the one-time setup. Without it the page
+  runs in "this device only" mode.
+- Never commit a real client statement: the test uses the made-up `test/fixtures/sample-axys-statement.csv`.

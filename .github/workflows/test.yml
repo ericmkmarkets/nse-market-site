@@ -18,4 +18,6 @@ jobs:
         with:
           node-version: 22
       - run: node --check site/assets/js/app.js
+      - run: node --check site/assets/js/portfolio.js
+      - run: node test/portfolio-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json

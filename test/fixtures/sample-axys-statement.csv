@@ -1,0 +1,12 @@
+﻿Date,Type,"Cheque / Deposit No.","Voucher Ref. No.",Particulars,Quantity,Price,Debit,Credit,Balance
+,,,,"Opening Balance As On 01-01-2026",,,0.00,0.00,
+05-Jan-2026,Receipt,QX1TEST001,QX1TEST001,"Mpesa Received from 0; Acc. 10000001; Ref No. QX1TEST001",0,0.00,0.00,"10,000.00","10,000.00 Cr"
+05-Jan-2026,Journal,,9001,"Annual Client Account Maintenance Fee from Client: 100001 For the Period 05-01-2026 to 31-12-2026",0,0.00,200.00,0.00,"9,800.00 Cr"
+06-Jan-2026,Purchase,,T0001#01,"SAFARICOM LTD",100,25.00,"2,544.10",0.00,"7,255.90 Cr"
+06-Jan-2026,Purchase,,T0002#01,"KENYA COMMERCIAL BANK LTD",50,40.00,"2,035.30",0.00,"5,220.60 Cr"
+12-Feb-2026,Sale,,T0003#01,"SAFARICOM LTD",40,30.00,0.00,"1,179.20","6,399.80 Cr"
+13-Feb-2026,Sale,,T0004#01,"SAFARICOM LTD",60,31.00,0.00,"1,827.60","8,227.40 Cr"
+02-Mar-2026,Journal,,9002,"Refrral Fee Payment of KShs12.50 for client 100001 -  Ref. No: REFCLPAY0001",0,0.00,0.00,12.50,"8,239.90 Cr"
+10-Mar-2026,Purchase,,T0005#01,"ACME WIDGETS LTD ORD 1.00",10,5.00,52.00,0.00,"8,187.90 Cr"
+16-Mar-2026,Payment,NA,PR0001,"gross Transaction Charges for Payment of KShs 1,000.00 for client 100001 - Ref. No : PR0001",0,0.00,9.00,0.00,"8,178.90 Cr"
+16-Mar-2026,Payment,NA,PR0001,"Payment of KShs 1,000.00 for client 100001 - Ref. No : PR0001; gross Transaction Charges - 9.00 KShs",0,0.00,"1,000.00",0.00,"7,178.90 Cr"
