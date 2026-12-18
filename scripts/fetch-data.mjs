@@ -29,8 +29,12 @@ async function getText(url, opts = {}) {
   const t = setTimeout(() => ctl.abort(), opts.timeout || 25000);
   try {
     const r = await fetch(url, { headers: { 'user-agent': UA, accept: '*/*', ...(opts.headers || {}) }, signal: ctl.signal });
-    if (!r.ok) throw new Error(`HTTP ${r.status} for ${String(url).replace(SHEET_ID, '<sheet>')}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}${r.headers.get('location') ? ` -> ${r.headers.get('location')}` : ''} for ${String(url).replace(SHEET_ID, '<sheet>')}`);
     return await r.text();
+  } catch (e) {
+    // undici hides the real reason (TLS, DNS, reset) in e.cause
+    if (e?.cause) e.message = `${e.message}: ${e.cause.code || ''} ${e.cause.message || ''}`.trim();
+    throw e;
   } finally { clearTimeout(t); }
 }
 const getJSON = async (url, opts) => JSON.parse(await getText(url, opts));
@@ -269,7 +273,7 @@ async function sheetFundamentals() {
 }
 
 async function sheetIndices() {
-  const t = await readTable('Ref_Indices', { match: 'Index', lastCol: 'F' });
+  const t = await readTable('Ref_Indices', { match: /^index\b/i, lastCol: 'F' });
   const ix = (re, d) => { const i = t.headers.findIndex((h) => re.test(h)); return i < 0 ? d : i; };
   const L = ix(/level|last|close$/i, 2), C = ix(/change/i, 3), D = ix(/date|as-?of|time/i, 4);
   return t.rows.map((r) => ({ name: cellText(r[0]), ric: cellText(r[1]), level: cellNum(r[L]), pct: cellNum(r[C]), asOf: cellText(r[D]).replace(/ 0:00$/, '') }))
@@ -389,6 +393,21 @@ export function mergeCbk(rows, cbk) {
   return out;
 }
 
+// Last resort: index rows kept in Hist_Price (one column per day), so the cards never go blank.
+function histIndexRows(hist) {
+  if (!hist?.series) return [];
+  const out = []; const order = numericDateOrder(hist.dates);
+  for (const [k, v] of Object.entries(hist.series)) {
+    if (!/^(NASI|NSE\s?(10|20|25))$/i.test(k.trim())) continue;
+    let i = v.length - 1; while (i >= 0 && v[i] === null) i--;
+    if (i < 0) continue;
+    let j = i - 1; while (j >= 0 && v[j] === null) j--;
+    const asOf = normDate(hist.dates[i], order);
+    out.push({ name: k.trim(), level: v[i], chg: j >= 0 ? +(v[i] - v[j]).toFixed(2) : null, pct: j >= 0 && v[j] ? +((v[i] / v[j] - 1) * 100).toFixed(4) : null, asOf: /^\d{4}-\d{2}-\d{2}/.test(asOf) ? asOf : '', src: 'sheet history' });
+  }
+  return out;
+}
+
 // One row per index, from whichever source has the latest close date.
 export function mergeIndices(cands) {
   const key = (n) => { const s = String(n).toUpperCase().replace(/\s+/g, ''); return /ALLSHARE|^NASI/.test(s) ? 'NASI' : s.replace(/SHAREINDEX$/, ''); };
@@ -478,10 +497,13 @@ async function main() {
     const ref = (await step('indices (Refinitiv tab)', sheetIndices)) || [];
     const nseTab = (await tabExists('NSE_Indices')) ? ((await step('indices (NSE_Indices tab)', sheetNseIndices)) || []) : [];
     const web = await step('indices (nse.co.ke)', nseHome);
+    log(`index sources: Refinitiv ${ref.length}, NSE_Indices tab ${nseTab.length}, nse.co.ke ${web?.rows?.length ?? 'failed'}`);
+    out.indexSources = { refinitiv: ref.length, nseTab: nseTab.length, web: web?.rows?.length ?? null };
     const idx = mergeIndices([
       ...ref.map((r) => ({ ...r, src: 'Refinitiv' })),
       ...nseTab.map((r) => ({ ...r, src: 'nse.co.ke' })),
       ...(web?.rows || []).map((r) => ({ ...r, asOf: web.asOf, src: 'nse.co.ke' })),
+      ...histIndexRows(hist),
     ]);
     if (idx.length) {
       if (hist) for (const r of idx) { const key = Object.keys(hist.series).find((k) => k.replace(/\s/g, '').toUpperCase() === r.name.replace(/\s/g, '').toUpperCase()); if (key) r.h = hist.series[key]; }
@@ -579,7 +601,7 @@ async function main() {
   const feedUrl = /^https:\/\/script\.google(usercontent)?\.com\//.test(process.env.FEED_URL || '') ? process.env.FEED_URL : '';
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | live feed ${feedUrl ? 'on' : 'off'} | errors=${out.errors.length}`);
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | live feed ${feedUrl ? 'on' : 'off'} | errors=${out.errors.length}`);
 }
 
 export { main };
