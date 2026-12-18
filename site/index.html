@@ -54,6 +54,10 @@
           <span class="stamp-time" id="stampTime">—</span>
           <span class="stamp-sub" id="stampSub">Fetching the latest snapshot…</span>
         </div>
+        <div class="mclock reveal" id="mclock" aria-live="off">
+          <svg class="mc-ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="bg" cx="18" cy="18" r="15"/><circle class="fg" cx="18" cy="18" r="15" stroke-dasharray="94.25" stroke-dashoffset="94.25"/></svg>
+          <span><span class="mc-label" id="mcLabel">NSE session</span><span class="mc-time" id="mcTime">--:--:--</span><span class="mc-sub" id="mcSub">&nbsp;</span></span>
+        </div>
         <div class="kpis" id="kpis"></div>
       </div>
       <div class="tape" aria-label="NSE price ticker"><div class="tape-track" id="tape"></div></div>
@@ -69,10 +73,6 @@
         <p class="muted small">A personal markets dashboard. Data is shown as received and may be delayed or incomplete. Nothing here is investment advice.</p>
       </div>
       <div>
-        <p class="kicker">Sources</p>
-        <p class="muted small" id="sourcesList">—</p>
-      </div>
-      <div>
         <p class="kicker">Snapshot</p>
         <p class="muted small" id="footStamp">—</p>
         <p class="muted small">Photos: <a href="https://www.pexels.com" rel="noopener">Pexels</a> (free licence).</p>
@@ -81,6 +81,7 @@
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="config.js"></script>
   <script src="assets/js/app.js" defer></script>
 </body>
 </html>

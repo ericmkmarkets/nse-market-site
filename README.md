@@ -51,3 +51,17 @@ On a phone, open the link and choose "Add to Home Screen" to get an app-style ic
 ```
 node test/mock-run.mjs /tmp/mock.json   # offline parser test against a simulated sheet
 ```
+
+## Live feed and news (added Dec 2026)
+
+GitHub's scheduler can run 30-40 minutes late, so the page can also read NSE prices straight from the sheet:
+
+1. In the sheet: Extensions > Apps Script > **+ > Script**, name it `SiteFeed`, paste `apps-script/SiteFeed.gs`, save. Keep every other file (RefBridge.gs keeps its doPost; SiteFeed only adds doGet).
+2. Deploy > **New deployment** > type *Web app*, execute as *Me*, access *Anyone* > Deploy > authorise. Copy the web app URL (ends in `/exec`).
+3. Repo Settings > Secrets and variables > Actions > New secret `FEED_URL` = that URL. Run the workflow once.
+
+The page then refreshes NSE prices every 30 s. `SiteFeed` only exposes Dashboard status, Raw_Tables ticker prices, Sectors, CBK macro and NSE_Indices; never Portfolio or Watchlist.
+
+News: `data/news.json` is rebuilt by the Action every 5 hours from the feeds listed in `SiteFeed.gs`. The Refresh button asks the Apps Script feed for newer stories (when `FEED_URL` is set).
+
+World map outlines: `node tools/build-world-map.mjs` (see the header for the npm packages) regenerates `site/assets/data/world.json`; countries and stocks live in `sources.json` → `world`.

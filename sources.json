@@ -1,43 +1,699 @@
 {
   "_comment": "Sheet tabs are preferred; fallbacks are used only when a section's tabs are missing. Edit names here without touching code.",
   "sheetTabs": {
-    "global": ["Global_Indices", "Global_Countries", "Global_Exchanges"],
-    "commodities": ["Mkt_Commodities"],
-    "crypto": ["Mkt_Crypto"]
+    "global": [
+      "Global_Indices",
+      "Global_Countries",
+      "Global_Exchanges"
+    ],
+    "commodities": [
+      "Mkt_Commodities"
+    ],
+    "crypto": [
+      "Mkt_Crypto"
+    ]
   },
   "fallback": {
     "global": [
-      { "symbol": "^GSPC", "name": "S&P 500", "group": "United States" },
-      { "symbol": "^DJI", "name": "Dow Jones", "group": "United States" },
-      { "symbol": "^IXIC", "name": "Nasdaq Composite", "group": "United States" },
-      { "symbol": "000001.SS", "name": "Shanghai Composite", "group": "Greater China" },
-      { "symbol": "^HSI", "name": "Hang Seng", "group": "Greater China" },
-      { "symbol": "^TWII", "name": "Taiwan Weighted", "group": "Greater China" },
-      { "symbol": "^N225", "name": "Nikkei 225", "group": "Japan" },
-      { "symbol": "^NSEI", "name": "Nifty 50", "group": "India" },
-      { "symbol": "^FTSE", "name": "FTSE 100", "group": "Europe" },
-      { "symbol": "^GDAXI", "name": "DAX", "group": "Europe" },
-      { "symbol": "^J203.JO", "name": "JSE All Share", "group": "Africa" }
+      {
+        "symbol": "^GSPC",
+        "name": "S&P 500",
+        "group": "United States"
+      },
+      {
+        "symbol": "^DJI",
+        "name": "Dow Jones",
+        "group": "United States"
+      },
+      {
+        "symbol": "^IXIC",
+        "name": "Nasdaq Composite",
+        "group": "United States"
+      },
+      {
+        "symbol": "000001.SS",
+        "name": "Shanghai Composite",
+        "group": "Greater China"
+      },
+      {
+        "symbol": "^HSI",
+        "name": "Hang Seng",
+        "group": "Greater China"
+      },
+      {
+        "symbol": "^TWII",
+        "name": "Taiwan Weighted",
+        "group": "Greater China"
+      },
+      {
+        "symbol": "^N225",
+        "name": "Nikkei 225",
+        "group": "Japan"
+      },
+      {
+        "symbol": "^NSEI",
+        "name": "Nifty 50",
+        "group": "India"
+      },
+      {
+        "symbol": "^FTSE",
+        "name": "FTSE 100",
+        "group": "Europe"
+      },
+      {
+        "symbol": "^GDAXI",
+        "name": "DAX",
+        "group": "Europe"
+      },
+      {
+        "symbol": "^J203.JO",
+        "name": "JSE All Share",
+        "group": "Africa"
+      }
     ],
     "commodities": [
-      { "symbol": "BZ=F", "name": "Brent crude", "group": "Energy", "unit": "USD/bbl" },
-      { "symbol": "CL=F", "name": "WTI crude", "group": "Energy", "unit": "USD/bbl" },
-      { "symbol": "NG=F", "name": "Natural gas", "group": "Energy", "unit": "USD/MMBtu" },
-      { "symbol": "GC=F", "name": "Gold", "group": "Metals", "unit": "USD/oz" },
-      { "symbol": "SI=F", "name": "Silver", "group": "Metals", "unit": "USD/oz" },
-      { "symbol": "HG=F", "name": "Copper", "group": "Metals", "unit": "USD/lb" },
-      { "symbol": "PL=F", "name": "Platinum", "group": "Metals", "unit": "USD/oz" },
-      { "symbol": "KC=F", "name": "Coffee (Arabica)", "group": "Agriculture", "unit": "USc/lb" },
-      { "symbol": "ZW=F", "name": "Wheat", "group": "Agriculture", "unit": "USc/bu" },
-      { "symbol": "ZC=F", "name": "Corn", "group": "Agriculture", "unit": "USc/bu" },
-      { "symbol": "SB=F", "name": "Sugar", "group": "Agriculture", "unit": "USc/lb" }
+      {
+        "symbol": "BZ=F",
+        "name": "Brent crude",
+        "group": "Energy",
+        "unit": "USD/bbl"
+      },
+      {
+        "symbol": "CL=F",
+        "name": "WTI crude",
+        "group": "Energy",
+        "unit": "USD/bbl"
+      },
+      {
+        "symbol": "NG=F",
+        "name": "Natural gas",
+        "group": "Energy",
+        "unit": "USD/MMBtu"
+      },
+      {
+        "symbol": "GC=F",
+        "name": "Gold",
+        "group": "Metals",
+        "unit": "USD/oz"
+      },
+      {
+        "symbol": "SI=F",
+        "name": "Silver",
+        "group": "Metals",
+        "unit": "USD/oz"
+      },
+      {
+        "symbol": "HG=F",
+        "name": "Copper",
+        "group": "Metals",
+        "unit": "USD/lb"
+      },
+      {
+        "symbol": "PL=F",
+        "name": "Platinum",
+        "group": "Metals",
+        "unit": "USD/oz"
+      },
+      {
+        "symbol": "KC=F",
+        "name": "Coffee (Arabica)",
+        "group": "Agriculture",
+        "unit": "USc/lb"
+      },
+      {
+        "symbol": "ZW=F",
+        "name": "Wheat",
+        "group": "Agriculture",
+        "unit": "USc/bu"
+      },
+      {
+        "symbol": "ZC=F",
+        "name": "Corn",
+        "group": "Agriculture",
+        "unit": "USc/bu"
+      },
+      {
+        "symbol": "SB=F",
+        "name": "Sugar",
+        "group": "Agriculture",
+        "unit": "USc/lb"
+      }
     ],
-    "crypto": ["bitcoin", "ethereum", "tether", "binancecoin", "solana", "ripple", "usd-coin", "cardano", "dogecoin", "tron"],
+    "crypto": [
+      "bitcoin",
+      "ethereum",
+      "tether",
+      "binancecoin",
+      "solana",
+      "ripple",
+      "usd-coin",
+      "cardano",
+      "dogecoin",
+      "tron"
+    ],
     "fx": [
-      { "symbol": "EURUSD=X", "name": "EUR/USD", "group": "Majors" },
-      { "symbol": "GBPUSD=X", "name": "GBP/USD", "group": "Majors" },
-      { "symbol": "USDJPY=X", "name": "USD/JPY", "group": "Majors" },
-      { "symbol": "DX-Y.NYB", "name": "US Dollar Index", "group": "Majors" }
+      {
+        "symbol": "EURUSD=X",
+        "name": "EUR/USD",
+        "group": "Majors"
+      },
+      {
+        "symbol": "GBPUSD=X",
+        "name": "GBP/USD",
+        "group": "Majors"
+      },
+      {
+        "symbol": "USDJPY=X",
+        "name": "USD/JPY",
+        "group": "Majors"
+      },
+      {
+        "symbol": "DX-Y.NYB",
+        "name": "US Dollar Index",
+        "group": "Majors"
+      }
+    ]
+  },
+  "world": {
+    "_comment": "Countries on the Global markets map. inSheet = also in the sheet's Global_* tabs. Hours are local exchange time; the page converts them to EAT. Kenya links to the NSE sections.",
+    "countries": [
+      {
+        "id": "US",
+        "iso": "840",
+        "name": "United States",
+        "exchange": "NYSE · Nasdaq",
+        "currency": "USD",
+        "tz": "America/New_York",
+        "open": "09:30",
+        "close": "16:00",
+        "inSheet": true,
+        "indices": [
+          {
+            "symbol": "^GSPC",
+            "name": "S&P 500"
+          },
+          {
+            "symbol": "^DJI",
+            "name": "Dow Jones"
+          },
+          {
+            "symbol": "^IXIC",
+            "name": "Nasdaq Composite"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "AAPL",
+            "name": "Apple"
+          },
+          {
+            "symbol": "MSFT",
+            "name": "Microsoft"
+          },
+          {
+            "symbol": "NVDA",
+            "name": "Nvidia"
+          },
+          {
+            "symbol": "AMZN",
+            "name": "Amazon"
+          },
+          {
+            "symbol": "GOOGL",
+            "name": "Alphabet"
+          },
+          {
+            "symbol": "META",
+            "name": "Meta Platforms"
+          },
+          {
+            "symbol": "TSLA",
+            "name": "Tesla"
+          },
+          {
+            "symbol": "JPM",
+            "name": "JPMorgan Chase"
+          }
+        ]
+      },
+      {
+        "id": "CN",
+        "iso": "156",
+        "name": "China",
+        "exchange": "Shanghai · Shenzhen",
+        "currency": "CNY",
+        "tz": "Asia/Shanghai",
+        "open": "09:30",
+        "close": "15:00",
+        "lunch": [
+          "11:30",
+          "13:00"
+        ],
+        "inSheet": true,
+        "indices": [
+          {
+            "symbol": "000001.SS",
+            "name": "Shanghai Composite"
+          },
+          {
+            "symbol": "399001.SZ",
+            "name": "Shenzhen Component"
+          },
+          {
+            "symbol": "000300.SS",
+            "name": "CSI 300"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "600519.SS",
+            "name": "Kweichow Moutai"
+          },
+          {
+            "symbol": "601398.SS",
+            "name": "ICBC"
+          },
+          {
+            "symbol": "601318.SS",
+            "name": "Ping An Insurance"
+          },
+          {
+            "symbol": "600036.SS",
+            "name": "China Merchants Bank"
+          },
+          {
+            "symbol": "300750.SZ",
+            "name": "CATL"
+          },
+          {
+            "symbol": "601857.SS",
+            "name": "PetroChina"
+          },
+          {
+            "symbol": "000858.SZ",
+            "name": "Wuliangye Yibin"
+          },
+          {
+            "symbol": "002594.SZ",
+            "name": "BYD"
+          }
+        ]
+      },
+      {
+        "id": "HK",
+        "iso": "344",
+        "name": "Hong Kong",
+        "exchange": "HKEX",
+        "currency": "HKD",
+        "tz": "Asia/Hong_Kong",
+        "open": "09:30",
+        "close": "16:00",
+        "lunch": [
+          "12:00",
+          "13:00"
+        ],
+        "inSheet": true,
+        "marker": [
+          114.17,
+          22.32
+        ],
+        "indices": [
+          {
+            "symbol": "^HSI",
+            "name": "Hang Seng"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "0700.HK",
+            "name": "Tencent"
+          },
+          {
+            "symbol": "9988.HK",
+            "name": "Alibaba"
+          },
+          {
+            "symbol": "0939.HK",
+            "name": "China Construction Bank"
+          },
+          {
+            "symbol": "1299.HK",
+            "name": "AIA Group"
+          },
+          {
+            "symbol": "0005.HK",
+            "name": "HSBC Holdings"
+          },
+          {
+            "symbol": "3690.HK",
+            "name": "Meituan"
+          },
+          {
+            "symbol": "0941.HK",
+            "name": "China Mobile"
+          },
+          {
+            "symbol": "1810.HK",
+            "name": "Xiaomi"
+          }
+        ]
+      },
+      {
+        "id": "JP",
+        "iso": "392",
+        "name": "Japan",
+        "exchange": "Tokyo Stock Exchange",
+        "currency": "JPY",
+        "tz": "Asia/Tokyo",
+        "open": "09:00",
+        "close": "15:30",
+        "lunch": [
+          "11:30",
+          "12:30"
+        ],
+        "inSheet": true,
+        "indices": [
+          {
+            "symbol": "^N225",
+            "name": "Nikkei 225"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "7203.T",
+            "name": "Toyota Motor"
+          },
+          {
+            "symbol": "6758.T",
+            "name": "Sony Group"
+          },
+          {
+            "symbol": "8306.T",
+            "name": "Mitsubishi UFJ"
+          },
+          {
+            "symbol": "6861.T",
+            "name": "Keyence"
+          },
+          {
+            "symbol": "9984.T",
+            "name": "SoftBank Group"
+          },
+          {
+            "symbol": "6501.T",
+            "name": "Hitachi"
+          },
+          {
+            "symbol": "9983.T",
+            "name": "Fast Retailing"
+          },
+          {
+            "symbol": "8035.T",
+            "name": "Tokyo Electron"
+          }
+        ]
+      },
+      {
+        "id": "IN",
+        "iso": "356",
+        "name": "India",
+        "exchange": "NSE India · BSE",
+        "currency": "INR",
+        "tz": "Asia/Kolkata",
+        "open": "09:15",
+        "close": "15:30",
+        "inSheet": true,
+        "indices": [
+          {
+            "symbol": "^NSEI",
+            "name": "Nifty 50"
+          },
+          {
+            "symbol": "^BSESN",
+            "name": "BSE Sensex"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "RELIANCE.NS",
+            "name": "Reliance Industries"
+          },
+          {
+            "symbol": "HDFCBANK.NS",
+            "name": "HDFC Bank"
+          },
+          {
+            "symbol": "TCS.NS",
+            "name": "Tata Consultancy"
+          },
+          {
+            "symbol": "BHARTIARTL.NS",
+            "name": "Bharti Airtel"
+          },
+          {
+            "symbol": "ICICIBANK.NS",
+            "name": "ICICI Bank"
+          },
+          {
+            "symbol": "INFY.NS",
+            "name": "Infosys"
+          },
+          {
+            "symbol": "SBIN.NS",
+            "name": "State Bank of India"
+          },
+          {
+            "symbol": "HINDUNILVR.NS",
+            "name": "Hindustan Unilever"
+          }
+        ]
+      },
+      {
+        "id": "TW",
+        "iso": "158",
+        "name": "Taiwan",
+        "exchange": "Taiwan Stock Exchange",
+        "currency": "TWD",
+        "tz": "Asia/Taipei",
+        "open": "09:00",
+        "close": "13:30",
+        "inSheet": true,
+        "indices": [
+          {
+            "symbol": "^TWII",
+            "name": "Taiwan Weighted"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "2330.TW",
+            "name": "TSMC"
+          },
+          {
+            "symbol": "2317.TW",
+            "name": "Hon Hai (Foxconn)"
+          },
+          {
+            "symbol": "2454.TW",
+            "name": "MediaTek"
+          },
+          {
+            "symbol": "2308.TW",
+            "name": "Delta Electronics"
+          },
+          {
+            "symbol": "2382.TW",
+            "name": "Quanta Computer"
+          },
+          {
+            "symbol": "2881.TW",
+            "name": "Fubon Financial"
+          },
+          {
+            "symbol": "2412.TW",
+            "name": "Chunghwa Telecom"
+          },
+          {
+            "symbol": "2891.TW",
+            "name": "CTBC Financial"
+          }
+        ]
+      },
+      {
+        "id": "GB",
+        "iso": "826",
+        "name": "United Kingdom",
+        "exchange": "London Stock Exchange",
+        "currency": "GBp",
+        "tz": "Europe/London",
+        "open": "08:00",
+        "close": "16:30",
+        "inSheet": false,
+        "indices": [
+          {
+            "symbol": "^FTSE",
+            "name": "FTSE 100"
+          },
+          {
+            "symbol": "^FTMC",
+            "name": "FTSE 250"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "AZN.L",
+            "name": "AstraZeneca"
+          },
+          {
+            "symbol": "SHEL.L",
+            "name": "Shell"
+          },
+          {
+            "symbol": "HSBA.L",
+            "name": "HSBC"
+          },
+          {
+            "symbol": "ULVR.L",
+            "name": "Unilever"
+          },
+          {
+            "symbol": "RIO.L",
+            "name": "Rio Tinto"
+          },
+          {
+            "symbol": "BP.L",
+            "name": "BP"
+          },
+          {
+            "symbol": "GSK.L",
+            "name": "GSK"
+          },
+          {
+            "symbol": "REL.L",
+            "name": "RELX"
+          }
+        ]
+      },
+      {
+        "id": "DE",
+        "iso": "276",
+        "name": "Germany",
+        "exchange": "Xetra (Frankfurt)",
+        "currency": "EUR",
+        "tz": "Europe/Berlin",
+        "open": "09:00",
+        "close": "17:30",
+        "inSheet": false,
+        "indices": [
+          {
+            "symbol": "^GDAXI",
+            "name": "DAX"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "SAP.DE",
+            "name": "SAP"
+          },
+          {
+            "symbol": "SIE.DE",
+            "name": "Siemens"
+          },
+          {
+            "symbol": "ALV.DE",
+            "name": "Allianz"
+          },
+          {
+            "symbol": "DTE.DE",
+            "name": "Deutsche Telekom"
+          },
+          {
+            "symbol": "MBG.DE",
+            "name": "Mercedes-Benz"
+          },
+          {
+            "symbol": "AIR.DE",
+            "name": "Airbus"
+          },
+          {
+            "symbol": "BAS.DE",
+            "name": "BASF"
+          },
+          {
+            "symbol": "MUV2.DE",
+            "name": "Munich Re"
+          }
+        ]
+      },
+      {
+        "id": "ZA",
+        "iso": "710",
+        "name": "South Africa",
+        "exchange": "JSE (Johannesburg)",
+        "currency": "ZAc",
+        "tz": "Africa/Johannesburg",
+        "open": "09:00",
+        "close": "17:00",
+        "inSheet": false,
+        "indices": [
+          {
+            "symbol": "^J203.JO",
+            "name": "JSE All Share"
+          }
+        ],
+        "stocks": [
+          {
+            "symbol": "NPN.JO",
+            "name": "Naspers"
+          },
+          {
+            "symbol": "FSR.JO",
+            "name": "FirstRand"
+          },
+          {
+            "symbol": "SBK.JO",
+            "name": "Standard Bank"
+          },
+          {
+            "symbol": "CFR.JO",
+            "name": "Richemont"
+          },
+          {
+            "symbol": "AGL.JO",
+            "name": "Anglo American"
+          },
+          {
+            "symbol": "MTN.JO",
+            "name": "MTN Group"
+          },
+          {
+            "symbol": "BTI.JO",
+            "name": "British American Tobacco"
+          },
+          {
+            "symbol": "SOL.JO",
+            "name": "Sasol"
+          }
+        ]
+      },
+      {
+        "id": "KE",
+        "iso": "404",
+        "name": "Kenya",
+        "exchange": "Nairobi Securities Exchange",
+        "currency": "KES",
+        "tz": "Africa/Nairobi",
+        "open": "09:30",
+        "close": "15:00",
+        "closeFrom": [
+          [
+            "2027-01-04",
+            "16:00"
+          ]
+        ],
+        "local": true,
+        "inSheet": true
+      }
     ]
   }
 }

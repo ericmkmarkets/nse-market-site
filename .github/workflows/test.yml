@@ -16,6 +16,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: node --check site/assets/js/app.js
       - run: node test/mock-run.mjs /tmp/mock.json
