@@ -329,3 +329,31 @@ svg.worldmap .mk text { font: 500 9px var(--mono); fill: var(--text); paint-orde
   svg path.line { stroke-dashoffset: 0 !important; }
   .tape-track { animation: none; }
 }
+
+/* ---------- historical prices ---------- */
+.hist-panel { padding: 16px; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--line); }
+.hist-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 4px 0 8px; font: 500 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.hist-label + .hist-chips { margin-bottom: 14px; }
+.hist-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hist-syms { max-height: 168px; overflow: auto; padding: 2px; }
+.hist-ctl { margin: 10px 0; }
+.hchip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 500 12px var(--mono); cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+.hchip small { color: var(--muted); font-size: 10px; }
+.hchip:hover { border-color: var(--accent); }
+.hchip.on { background: var(--accent); border-color: var(--accent); color: #111; }
+.hchip.on small { color: #3a1d0c; }
+.hchip.part { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.hist-date { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.hist-date .input { flex: 0 0 auto; min-width: 150px; color-scheme: dark; }
+[data-theme="light"] .hist-date .input { color-scheme: light; }
+.hist-dl { margin: 14px 0 10px; }
+.hist-dl .grow { flex: 1; }
+.hist-dl .pill-btn.busy { opacity: .6; cursor: progress; }
+.hist-chart.busy { opacity: .55; transition: opacity .2s; }
+svg.hist-svg { max-height: 300px; }
+svg.hist-svg path.hl { fill: none; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.hlegend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; }
+.hleg { display: inline-flex; align-items: center; gap: 6px; }
+.hleg i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.hleg b { font: 600 12px var(--mono); }
+@media (max-width: 640px) { .hist-date { flex: 1 1 100%; } .hist-date .input { flex: 1; } .hist-dl .pill-btn { flex: 1 1 30%; } }

@@ -18,4 +18,5 @@ jobs:
         with:
           node-version: 22
       - run: node --check site/assets/js/app.js
+      - run: node --check site/assets/js/history.js
       - run: node test/mock-run.mjs /tmp/mock.json

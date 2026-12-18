@@ -31,6 +31,10 @@ const sheets = {
     [S('NSE 20'), S('.NSE20'), N(4097.26, '4,097.26'), N(0.74), { v: 'Date(2026,11,11,0,0,0)', f: '2026-12-11 0:00' }]],
   Hist_Price: [[], [S('Closing price (VWAP) / index level'), null, null, D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
     [S('ABSA'), N(30), S('▲ 0.33%'), N(30), N(31), N(30.5), N(30)], [S('SCOM'), N(32.6), S('▲'), N(31.9), N(32.2), N(32.4), N(32.65)], [S('KCB'), N(70), S('▲'), N(68), N(69), N(69.5), N(69.75)], [S('NASI'), N(234), S(''), N(233.1), N(234.52), N(235.2), N(236)]],
+  Hist_Volume: [[S('Volume traded'), S('Latest historical value'), S('Change vs latest history'), D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
+    [S('SCOM'), N(900), null, N(1000), N(2000), N(3000), N(4000)], [S('ABSA'), N(5), null, N(10), N(20), N(30), N(40)]],
+  Hist_ChangePct: [[S('Change % vs previous close'), S('Latest historical value'), S('Change vs latest history'), D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
+    [S('ABSA'), N(0), null, N(0.01), N(0.0333), N(-0.0161), N(-0.0164)], [S('SCOM'), N(0), null, N(0.002), N(0.0094), N(0.0062), N(0.0077)]],
   Mkt_Crypto: [[S('Rank'), S('Name'), S('Symbol'), S('Price (USD)'), S('Change % 24h'), S('7D %'), S('Market Cap (USD)'), S('Price (KES)'), S('Market Time (EAT)'), S('Status'), S('Source'), S('Spark 7D')],
     [N(1), S('Bitcoin'), S('BTC'), N(98250.5), N(1.8), N(-2.1), N(1.94e12), N(12812000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('95000,96000,97100,98250.5')],
     [N(2), S('Ethereum'), S('ETH'), N(3720.1), N(-0.6), N(3.3), N(4.48e11), N(485000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('3600,3650,3700,3720.1')]],
@@ -124,4 +128,19 @@ const gnItem = news.items.find((x) => /news\.google/.test(x.link));
 assert.equal(gnItem.source, 'Business Daily'); assert.ok(!/Business Daily$/.test(gnItem.title));
 assert.ok(news.items.filter((x) => !/news\.google/.test(x.link)).every((x) => x.image), 'direct links get media or og:image');
 assert.ok(readFileSync(process.env.CONFIG_OUT, 'utf8').includes('"feedUrl":""'));
+// historical prices files (site/data/history)
+const hdir = process.env.OUT.replace(/[^/]+$/, 'history/');
+const hidx = JSON.parse(readFileSync(hdir + 'index.json', 'utf8'));
+assert.deepEqual([hidx.first, hidx.last, hidx.days], ['2026-12-11', '2026-12-16', 4]);
+assert.deepEqual(hidx.symbols.map((x) => x.s), ['ABSA', 'KCB', 'NASI', 'SCOM']);
+assert.ok(hidx.sectors.includes('Banking') && hidx.sectors.includes('Index'));
+const hs = JSON.parse(readFileSync(hdir + 'SCOM.json', 'utf8'));
+assert.deepEqual(hs.d, ['2026-12-11', '2026-12-14', '2026-12-15', '2026-12-16']);
+assert.deepEqual(hs.c, [31.9, 32.2, 32.4, 32.65]);
+assert.deepEqual(hs.v, [1000, 2000, 3000, 4000]);
+assert.deepEqual(hs.p, [0.2, 0.94, 0.62, 0.77]);
+assert.equal(hs.sec, 'Telecommunication');
+const hk = JSON.parse(readFileSync(hdir + 'KCB.json', 'utf8'));
+assert.deepEqual(hk.v, [null, null, null, null]); assert.equal(hk.p[0], null); assert.equal(hk.p[1], +((69 / 68 - 1) * 100).toFixed(4));
+assert.deepEqual(d.historyIndex, { first: '2026-12-11', last: '2026-12-16', symbols: 4 });
 console.log('mock test passed');

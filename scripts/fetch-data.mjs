@@ -13,6 +13,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { buildNews } from './news.mjs';
+import { buildHistory } from './history.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
 const PAGES_URL = (process.env.PAGES_URL || '').replace(/\/$/, '');
@@ -284,7 +285,7 @@ async function sheetHistory(keep = 60) {
   const colA = await readColA('Hist_Price', 400);
   const h = colA.findIndex((s) => /closing price/i.test(s));
   if (h < 0) return null;
-  const hdr = (await gviz('Hist_Price', `A${h + 1}:ZZ${h + 1}`))[0] || [];
+  const hdr = (await gviz('Hist_Price', `A${h + 1}:ZZZ${h + 1}`))[0] || [];
   const dateCols = [];
   hdr.forEach((c, i) => { if (i >= 3 && cellText(c)) dateCols.push(i); });
   const cols = dateCols.slice(-keep);
@@ -485,6 +486,8 @@ async function main() {
     const sectors = (await step('sectors', sheetSectors)) || {};
     const fund = (await step('fundamentals', sheetFundamentals)) || {};
     const hist = await step('history', () => sheetHistory(60));
+    out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log }))
+      .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';

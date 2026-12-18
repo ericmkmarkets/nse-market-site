@@ -14,7 +14,7 @@
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const px = (id, w = 1600, h = 520) => `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}&h=${h}&fit=crop`;
-  const IMG = { hero: 9833516, equities: 29069329, indices: 9833513, sectors: 15496531, global: 30596237, commodities: 38938041, gold: 321452, coffee: 30837715, crypto: 29968366, macro: 9833516, news: 15496531 };
+  const IMG = { hero: 9833516, equities: 29069329, indices: 9833513, sectors: 15496531, global: 30596237, commodities: 38938041, gold: 321452, coffee: 30837715, crypto: 29968366, macro: 9833516, news: 15496531, history: 9833513 };
   // fallback pictures for headlines that arrive without one (Google News items)
   const NEWS_IMG = { 'Kenya markets': [29069329, 9833513], 'Kenya business': [9833516, 15496531], 'Fixed income': [9833513], 'Global markets': [30596237], 'Commodities': [38938041, 321452, 30837715], 'Crypto': [29968366] };
 
@@ -22,6 +22,7 @@
     { id: 'equities', title: 'NSE <em>equities</em>', menu: 'NSE equities', sub: 'Every counter, live prices, heatmap', img: IMG.equities, fb: 'linear-gradient(120deg,#3a1d0c,#141416)', render: renderEquities, open: true },
     { id: 'indices', title: 'NSE <em>indices</em> & breadth', menu: 'Indices & breadth', sub: 'NASI, NSE 20/25/10, intraday breadth', img: IMG.indices, fb: 'linear-gradient(120deg,#2b2013,#141416)', render: renderIndices },
     { id: 'sectors', title: 'Sector <em>performance</em>', menu: 'Sectors', sub: 'Equal-weighted moves by sector', img: IMG.sectors, fb: 'linear-gradient(120deg,#1f2a22,#141416)', render: renderSectors },
+    { id: 'history', title: 'Historical <em>prices</em>', menu: 'Historical prices', sub: 'Daily closes since 2010 · filter and download', img: IMG.history, fb: 'linear-gradient(120deg,#22180e,#141416)', render: (el) => window.MPHistory?.render(el, { setMeta, toast }) },
     { id: 'news', title: 'Market <em>news</em>', menu: 'News', sub: 'Kenya, fixed income, global, commodities, crypto', img: IMG.news, fb: 'linear-gradient(120deg,#2a1a10,#141416)', render: renderNews },
     { id: 'global', title: 'Global <em>markets</em>', menu: 'Global markets', sub: 'World map: tap a country for its market', img: IMG.global, fb: 'linear-gradient(120deg,#0e1a2e,#141416)', render: renderGlobal },
     { id: 'commodities', title: 'Oil & <em>commodities</em>', menu: 'Oil & commodities', sub: 'Brent, WTI, gold, coffee and more', img: IMG.commodities, fb: 'linear-gradient(120deg,#3b1d08,#141416)', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },

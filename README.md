@@ -65,3 +65,10 @@ The page then refreshes NSE prices every 30 s. `SiteFeed` only exposes Dashboard
 News: `data/news.json` is rebuilt by the Action every 5 hours from the feeds listed in `SiteFeed.gs`. The Refresh button asks the Apps Script feed for newer stories (when `FEED_URL` is set).
 
 World map outlines: `node tools/build-world-map.mjs` (see the header for the npm packages) regenerates `site/assets/data/world.json`; countries and stocks live in `sources.json` → `world`.
+
+## Historical prices (added Dec 2026)
+
+The **Historical prices** section shows daily closes, change % and volume for every NSE counter from 4 Jan 2010, with a multi-select filter by industry and stock, a date range, daily/weekly/monthly frequency, and downloads as CSV, Excel (Prices, Summary and About sheets) or PDF. Downloads are sorted by symbol, then date (oldest first).
+
+- Data: the sheet's `Hist_Price`, `Hist_Volume` and `Hist_ChangePct` tabs (LSEG Refinitiv backfill from 2010, then the sheet's daily archive). `scripts/history.mjs` turns them into `site/data/history/index.json` plus one `<SYMBOL>.json` per counter; they are re-read only when the sheet has a new day, otherwise copied from the live site. `HISTORY_FORCE=1` forces a rebuild.
+- The page loads a stock's file only when it is selected. The Excel and PDF libraries (SheetJS, jsPDF) load from their CDNs only when those buttons are pressed. PDFs are capped at 20,000 rows (use weekly or monthly for long ranges).
