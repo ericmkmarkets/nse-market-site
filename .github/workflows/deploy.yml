@@ -38,6 +38,8 @@ jobs:
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           FEED_URL: ${{ secrets.FEED_URL }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
           OUT: site/data/latest.json
         run: node scripts/fetch-data.mjs

@@ -72,3 +72,17 @@ The **Historical prices** section shows daily closes, change % and volume for ev
 
 - Data: the sheet's `Hist_Price`, `Hist_Volume` and `Hist_ChangePct` tabs (LSEG Refinitiv backfill from 2010, then the sheet's daily archive). `scripts/history.mjs` turns them into `site/data/history/index.json` plus one `<SYMBOL>.json` per counter; they are re-read only when the sheet has a new day, otherwise copied from the live site. `HISTORY_FORCE=1` forces a rebuild.
 - The page loads a stock's file only when it is selected. The Excel and PDF libraries (SheetJS, jsPDF) load from their CDNs only when those buttons are pressed. PDFs are capped at 20,000 rows (use weekly or monthly for long ranges).
+
+## Personal portfolio (added Dec 2026)
+
+"My portfolio" (top bar and menu) opens a private view: sign in or create an account, then
+upload a broker client statement (AIB-AXYS CSV, or the Market Pulse template for any other
+broker such as Ziidi) or enter deposits, buys, sells, dividends, fees and withdrawals by hand.
+It shows overall value, all-time and today's gain, invested vs current value, holdings with
+P/L in KES and %, realised P/L per sale, fees, allocation and a value-over-time chart.
+
+- Code: `site/assets/js/pf-core.js` (parsing + average-cost maths, tested by
+  `node test/portfolio-test.mjs`), `site/assets/js/portfolio.js` (UI), `site/assets/css/portfolio.css`.
+- Accounts: Supabase, see `supabase/README.md` for the one-time setup. Without it the page
+  runs in "this device only" mode.
+- Never commit a real client statement: the test uses the made-up `test/fixtures/sample-axys-statement.csv`.

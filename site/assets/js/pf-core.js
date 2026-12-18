@@ -1,0 +1,288 @@
+/* Market Pulse portfolio engine: statement parsing, ticker matching and P/L maths.
+   Pure functions, no DOM. Used by portfolio.js in the browser and by test/portfolio-test.mjs in Node. */
+(function (root) {
+  'use strict';
+
+  // ---------- brokers (NSE trading participants + Ziidi) ----------
+  // Logos are the firms' own site icons, loaded at view time from Google's favicon service.
+  const BROKERS = [
+    { id: 'aib-axys', name: 'AIB-AXYS Africa', domain: 'aib-axysafrica.com', color: '#0B2D6B' },
+    { id: 'ziidi', name: 'Ziidi Trader (M-PESA)', domain: 'safaricom.co.ke', color: '#3BB54A' },
+    { id: 'abc', name: 'ABC Capital', domain: 'abccapital.co.ke', color: '#B5121B' },
+    { id: 'absa', name: 'Absa Securities', domain: 'absabank.co.ke', color: '#DC0032' },
+    { id: 'capital-a', name: 'Capital A Investment Bank', domain: 'caib.co.ke', color: '#1C3F94' },
+    { id: 'cinemark', name: 'Cinemark Investment Bank', domain: 'cinemarkinvestmentbank.com', color: '#5B2C83' },
+    { id: 'dry', name: 'Dry Associates', domain: 'dryassociates.com', color: '#0E6E5C' },
+    { id: 'dyer', name: 'Dyer & Blair Investment Bank', domain: 'dyerandblair.com', color: '#0C2340' },
+    { id: 'efg', name: 'EFG Hermes Kenya', domain: 'efg-hermes.com', color: '#002855' },
+    { id: 'equity', name: 'Equity Investment Bank', domain: 'equitybankgroup.com', color: '#A32A29' },
+    { id: 'faida', name: 'Faida Investment Bank', domain: 'fib.co.ke', color: '#E87722' },
+    { id: 'drummond', name: 'Francis Drummond & Co', domain: 'drummond.co.ke', color: '#2E3B4E' },
+    { id: 'genghis', name: 'Genghis Capital', domain: 'genghis-capital.com', color: '#C8102E' },
+    { id: 'green-margin', name: 'Green Margin Capital', domain: 'greenmargincapital.com', color: '#2E7D32' },
+    { id: 'investcent', name: 'Investcent Investment Bank', domain: 'investcent.co', color: '#283593' },
+    { id: 'kcb', name: 'KCB Investment Bank', domain: 'kcbgroup.com', color: '#00A651' },
+    { id: 'kestrel', name: 'Kestrel Capital', domain: 'kestrelcapital.com', color: '#13294B' },
+    { id: 'kingdom', name: 'Kingdom Securities', domain: 'kingdomsecurities.co.ke', color: '#00843D' },
+    { id: 'ncba', name: 'NCBA Investment Bank', domain: 'ncbagroup.com', color: '#7A2E8E' },
+    { id: 'oms', name: 'OMS Africa', domain: 'omsafrica.co.ke', color: '#004B87' },
+    { id: 'pergamon', name: 'Pergamon Investment Bank', domain: 'pib.africa', color: '#0D3B66' },
+    { id: 'rencap', name: 'Renaissance Capital', domain: 'rencap.com', color: '#1D1D1B' },
+    { id: 'rock', name: 'Rock Investment Bank', domain: 'rib.co.ke', color: '#37474F' },
+    { id: 'sbg', name: 'SBG Securities (Stanbic)', domain: 'sbgsecurities.co.ke', color: '#0033A1' },
+    { id: 'sib', name: 'Standard Investment Bank', domain: 'sib.co.ke', color: '#003A70' },
+    { id: 'sterling', name: 'Sterling Capital', domain: 'sterlingib.com', color: '#8B6D2F' },
+    { id: 'suntra', name: 'Suntra Investment Bank', domain: 'suntra.co.ke', color: '#F2A900' },
+    { id: 'victoria', name: 'Victoria Wealth Management', domain: 'victoriabank.co.ke', color: '#6A1B9A' },
+  ];
+  const brokerById = (id) => BROKERS.find((b) => b.id === id) || { id, name: String(id || 'Unknown broker').replace(/^custom:/, ''), domain: '', color: '#5A544B' };
+
+  // ---------- NSE company name -> ticker (order matters: specific before generic) ----------
+  const NAME_TO_TICKER = [
+    [/KENYA\s*RE(\b|-)|KENYA REINSURANCE/, 'KNRE'], [/KENYA POWER|KENYA POWER & LIGHTING|KPLC/, 'KPLC'],
+    [/KENGEN|KENYA ELECTRICITY GENERATING/, 'KEGN'], [/KENYA AIRWAYS/, 'KQ'], [/KENYA ORCHARDS/, 'ORCH'],
+    [/KENYA COMMERCIAL BANK|KCB GROUP|^KCB\b/, 'KCB'], [/SAFARICOM/, 'SCOM'], [/EQUITY (BANK|GROUP)/, 'EQTY'],
+    [/BRITISH AMERICAN TOBACCO|^BAT\b/, 'BAT'], [/NCBA/, 'NCBA'], [/HOME AFRIKA/, 'HAFR'],
+    [/FTG HOLDINGS|FLAME TREE/, 'FTGH'], [/CIC INSURANCE/, 'CIC'], [/WILLIAMSON TEA/, 'WTK'],
+    [/ABSA BANK|BARCLAYS BANK OF KENYA/, 'ABSA'], [/CO-?OPERATIVE BANK/, 'COOP'], [/LIBERTY KENYA/, 'LBTY'],
+    [/EAST AFRICAN BREWERIES|^EABL\b/, 'EABL'], [/STANBIC/, 'SBIC'], [/STANDARD CHARTERED/, 'SCBK'],
+    [/I\s*&\s*M (GROUP|HOLDINGS|BANK)/, 'IMH'], [/DIAMOND TRUST/, 'DTK'], [/HF GROUP|HOUSING FINANCE/, 'HFCK'],
+    [/JUBILEE/, 'JUB'], [/BRITAM/, 'BRIT'], [/SANLAM/, 'SLAM'], [/CENTUM/, 'CTUM'], [/NATION MEDIA/, 'NMG'],
+    [/KAKUZI/, 'KUKZ'], [/SASINI/, 'SASN'], [/KAPCHORUA/, 'KAPC'], [/LIMURU TEA/, 'LIMT'], [/EAAGADS/, 'EGAD'],
+    [/BAMBURI/, 'BAMB'], [/(EAST AFRICAN|E\.?A\.?) PORTLAND/, 'PORT'], [/CROWN PAINTS/, 'CRWN'], [/CARBACID/, 'CARB'],
+    [/BOC KENYA/, 'BOC'], [/EAST AFRICAN CABLES/, 'CABL'], [/TOTAL\s*ENERGIES|TOTAL KENYA/, 'TOTL'], [/UMEME/, 'UMME'],
+    [/NAIROBI SECURITIES EXCHANGE|^NSE PLC/, 'NSE'], [/TPS EASTERN|SERENA/, 'TPSE'], [/SCANGROUP/, 'SCAN'],
+    [/STANDARD GROUP/, 'SGL'], [/LONGHORN/, 'LKL'], [/UNGA GROUP/, 'UNGA'], [/EVEREADY/, 'EVRD'],
+    [/CAR (&|AND) GENERAL/, 'CGEN'], [/SAMEER/, 'SMER'], [/OLYMPIA CAPITAL/, 'OCH'], [/TRANS-?CENTURY/, 'TCL'],
+    [/HOMEBOYZ/, 'HBE'], [/EXPRESS KENYA/, 'XPRS'], [/KURWITU/, 'KURV'], [/NAIROBI BUSINESS VENTURES/, 'NBV'],
+    [/BK GROUP/, 'BKG'], [/UCHUMI/, 'UCHM'], [/DEACONS/, 'DCON'], [/SHRI KRISHANA/, 'SKL'],
+    [/AFRICA MEGA AGRICORP/, 'AMAC'], [/LAPTRUST/, 'LAPR'], [/FAHARI/, 'FAHR'], [/NEW\s*GOLD/, 'GLD'],
+  ];
+  const cleanName = (s) => String(s || '').toUpperCase().replace(/\s+ORD\.?\s+[\d.]+$/, '').replace(/\s+/g, ' ').trim();
+  // Returns a ticker, or the cleaned company name when the name is not recognised.
+  function resolveTicker(name, liveSymbols) {
+    const n = cleanName(name);
+    if (!n) return '';
+    if (liveSymbols && liveSymbols.has(n)) return n;
+    for (const [re, t] of NAME_TO_TICKER) if (re.test(n)) return t;
+    if (/^[A-Z0-9]{2,6}$/.test(n)) return n;
+    return n;
+  }
+  const titleCase = (s) => cleanName(s).toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Ltd|Plc)\b/gi, (m) => m.toUpperCase() === 'PLC' ? 'PLC' : 'Ltd').replace(/\bKcb\b/, 'KCB').replace(/\bNcba\b/, 'NCBA').replace(/\bCic\b/, 'CIC').replace(/\bFtg\b/, 'FTG').replace(/\bAbsa\b/, 'ABSA');
+
+  // ---------- CSV ----------
+  function parseCSV(text) {
+    const s = String(text || '').replace(/^\uFEFF/, '');
+    const rows = []; let row = []; let f = ''; let q = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (q) {
+        if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows.filter((r) => r.some((x) => String(x).trim() !== ''));
+  }
+  const num = (x) => { if (x === null || x === undefined) return 0; const s = String(x).replace(/[,\s]|KES|KSH|KShs?/gi, '').replace(/(Cr|Dr)$/i, ''); if (s === '' || s === '-') return 0; const v = parseFloat(s.startsWith('.') ? '0' + s : s); return Number.isFinite(v) ? v : 0; };
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+  // "20-Jan-2026", "2026-01-20", "20/01/2026" (day first, Kenyan style) -> "2026-01-20"
+  function parseDate(x) {
+    const s = String(x || '').trim();
+    let m = /^(\d{1,2})[-\s/]([A-Za-z]{3})[A-Za-z]*[-\s/](\d{2,4})$/.exec(s);
+    if (m && MON[m[2].toUpperCase()]) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${String(MON[m[2].toUpperCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(s);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return '';
+  }
+
+  // ---------- statement parsers ----------
+  // AIB-AXYS "statement-equity" CSV: Date, Type, Cheque/Deposit No., Voucher Ref. No., Particulars, Quantity, Price, Debit, Credit, Balance
+  function parseAxys(rows) {
+    const hi = rows.findIndex((r) => r.some((c) => /particulars/i.test(c)) && r.some((c) => /voucher/i.test(c)));
+    if (hi < 0) return null;
+    const H = rows[hi].map((c) => c.trim().toLowerCase());
+    const col = (re) => H.findIndex((c) => re.test(c));
+    const C = { date: col(/^date/), type: col(/^type/), chq: col(/cheque|deposit no/), ref: col(/voucher/), part: col(/particulars/), qty: col(/quantity|qty/), price: col(/price/), dr: col(/debit/), cr: col(/credit/), bal: col(/balance/) };
+    const txns = []; const warnings = []; let opening = null; let closing = null; let seq = 0;
+    for (const r of rows.slice(hi + 1)) {
+      const part = (r[C.part] || '').trim(); const type = (r[C.type] || '').trim().toLowerCase();
+      const dr = num(r[C.dr]); const cr = num(r[C.cr]); const qty = num(r[C.qty]); const price = num(r[C.price]);
+      const ref = (r[C.ref] || r[C.chq] || '').trim() || null; const date = parseDate(r[C.date]);
+      if (/opening balance/i.test(part)) {
+        const m = /(\d{2}-\d{2}-\d{4})/.exec(part); opening = { date: m ? m[1].split('-').reverse().join('-') : '', amount: cr - dr };
+        if (Math.abs(cr - dr) > 0.004) txns.push({ date: opening.date || date, kind: cr > dr ? 'deposit' : 'withdrawal', amount: r2(Math.abs(cr - dr)), ref: 'OPENING', note: 'Opening balance', seq: seq++ });
+        continue;
+      }
+      if (!date) continue;
+      if (C.bal >= 0 && r[C.bal]) closing = (/dr$/i.test(String(r[C.bal]).trim()) ? -1 : 1) * num(r[C.bal]);
+      const base = { date, ref, seq: seq++ };
+      if (type === 'purchase' || type === 'buy') {
+        const gross = qty * price; txns.push({ ...base, kind: 'buy', name: titleCase(part), rawName: part, qty, price, amount: r2(dr), fees: r2(Math.max(0, dr - gross)) });
+      } else if (type === 'sale' || type === 'sell') {
+        const gross = qty * price; txns.push({ ...base, kind: 'sell', name: titleCase(part), rawName: part, qty, price, amount: r2(cr), fees: r2(Math.max(0, gross - cr)) });
+      } else if (/dividend/i.test(type) || /dividend/i.test(part)) {
+        const m = /dividend\s+(?:from|on|for)?\s*([A-Z&.\- ]{3,})/i.exec(part);
+        txns.push({ ...base, kind: cr >= dr ? 'dividend' : 'fee', name: m ? titleCase(m[1]) : '', rawName: m ? m[1] : '', amount: r2(Math.abs(cr - dr)), note: part });
+      } else if (type === 'receipt' || type === 'deposit') {
+        txns.push({ ...base, kind: cr >= dr ? 'deposit' : 'withdrawal', amount: r2(Math.abs(cr - dr)), note: /mpesa/i.test(part) ? 'M-PESA deposit' : part.slice(0, 80) });
+      } else if (type === 'payment' || type === 'withdrawal') {
+        const charge = /^\s*gross transaction charges/i.test(part);
+        txns.push({ ...base, kind: charge ? 'fee' : (dr >= cr ? 'withdrawal' : 'deposit'), amount: r2(Math.abs(dr - cr)), ref: ref && charge ? ref + '-FEE' : ref, note: charge ? 'Withdrawal charge' : 'Withdrawal to client' });
+      } else {
+        // Journals: maintenance fees (debit), referral credits and other adjustments (credit)
+        if (dr > 0 && cr === 0) txns.push({ ...base, kind: 'fee', amount: r2(dr), note: /maintenance/i.test(part) ? 'Account maintenance fee' : part.slice(0, 80) });
+        else if (cr > 0 && dr === 0) txns.push({ ...base, kind: 'income', amount: r2(cr), note: /ref+e?r+al/i.test(part) ? 'Referral credit' : part.slice(0, 80) });
+        else if (dr || cr) warnings.push(`Skipped a ${type || 'journal'} line on ${date}: ${part.slice(0, 60)}`);
+      }
+    }
+    return { format: 'AIB-AXYS statement', txns, warnings, closing };
+  }
+
+  // Generic template: date,type,symbol,quantity,price,fees,amount,ref,note  (type = deposit|withdrawal|buy|sell|fee|dividend|income)
+  const TEMPLATE_HEAD = ['date', 'type', 'symbol', 'quantity', 'price', 'fees', 'amount', 'ref', 'note'];
+  function parseGeneric(rows) {
+    const H = rows[0].map((c) => c.trim().toLowerCase());
+    if (!H.includes('date') || !H.includes('type')) return null;
+    const g = (r, k) => { const i = H.indexOf(k); return i < 0 ? '' : (r[i] || '').trim(); };
+    const txns = []; const warnings = []; let seq = 0;
+    for (const r of rows.slice(1)) {
+      const date = parseDate(g(r, 'date')); let kind = g(r, 'type').toLowerCase();
+      kind = { purchase: 'buy', sale: 'sell', receipt: 'deposit', payment: 'withdrawal', charge: 'fee', interest: 'income' }[kind] || kind;
+      if (!date || !KINDS.includes(kind)) { warnings.push(`Skipped row ${seq + 2}: unknown date or type`); seq++; continue; }
+      const qty = num(g(r, 'quantity')); const price = num(g(r, 'price')); const fees = num(g(r, 'fees'));
+      let amount = num(g(r, 'amount'));
+      if (!amount && (kind === 'buy' || kind === 'sell')) amount = kind === 'buy' ? qty * price + fees : qty * price - fees;
+      const sym = g(r, 'symbol');
+      txns.push({ date, kind, name: sym, rawName: sym, qty, price, fees: r2(fees), amount: r2(Math.abs(amount)), ref: g(r, 'ref') || null, note: g(r, 'note'), seq: seq++ });
+    }
+    return { format: 'Market Pulse template', txns, warnings };
+  }
+
+  function parseStatement(text, liveSymbols) {
+    const rows = parseCSV(text);
+    if (!rows.length) return { error: 'The file is empty.' };
+    const out = parseAxys(rows) || parseGeneric(rows);
+    if (!out) return { error: 'This file does not look like a broker statement or the Market Pulse template. Export your statement as CSV, or use the template.' };
+    for (const t of out.txns) if (t.rawName !== undefined && (t.kind === 'buy' || t.kind === 'sell' || t.kind === 'dividend') && t.rawName) t.symbol = resolveTicker(t.rawName, liveSymbols);
+    out.check = checkStatement(out);
+    return out;
+  }
+  // Rebuild the cash balance from the parsed lines and compare with the statement's own closing balance.
+  function checkStatement(p) {
+    let cash = 0;
+    for (const t of p.txns) cash += cashEffect(t);
+    return { cash: r2(cash), closing: p.closing ?? null, ok: p.closing === undefined || p.closing === null ? null : Math.abs(cash - p.closing) < 0.06 };
+  }
+
+  // ---------- portfolio maths ----------
+  const KINDS = ['deposit', 'withdrawal', 'buy', 'sell', 'fee', 'income', 'dividend'];
+  const ORDER = { deposit: 0, income: 1, dividend: 2, buy: 3, sell: 4, fee: 5, withdrawal: 6 };
+  function cashEffect(t) {
+    const a = +t.amount || 0;
+    return t.kind === 'deposit' || t.kind === 'sell' || t.kind === 'income' || t.kind === 'dividend' ? a : -a;
+  }
+  const sortTx = (txns) => [...txns].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (ORDER[a.kind] - ORDER[b.kind]) || ((a.seq ?? 0) - (b.seq ?? 0)));
+
+  /* quotes: Map symbol -> { p, c, pc, pct, sec, h:[closes], name }
+     Average-cost method (as Kenyan broker apps report "invested value"): buy fees are added to cost,
+     sale fees are taken from proceeds, so realised P/L = net proceeds - average cost of the shares sold. */
+  function compute(txns, quotes = new Map()) {
+    const pos = new Map(); // broker|symbol -> {qty,cost,...}
+    const realised = []; const warnings = [];
+    let cash = 0, deposits = 0, withdrawals = 0, tradeFees = 0, otherFees = 0, income = 0, dividends = 0, bought = 0, sold = 0;
+    const lastPrice = new Map();
+    for (const t of sortTx(txns)) {
+      cash += cashEffect(t);
+      const a = +t.amount || 0;
+      if (t.kind === 'deposit') deposits += a; else if (t.kind === 'withdrawal') withdrawals += a;
+      else if (t.kind === 'fee') otherFees += a; else if (t.kind === 'income') income += a; else if (t.kind === 'dividend') dividends += a;
+      if (t.kind !== 'buy' && t.kind !== 'sell') continue;
+      const sym = t.symbol || cleanName(t.name); const key = `${t.broker || ''}|${sym}`;
+      const p = pos.get(key) || { symbol: sym, name: t.name || sym, broker: t.broker || '', qty: 0, cost: 0, first: t.date, lots: 0 };
+      tradeFees += +t.fees || 0; if (t.price) lastPrice.set(sym, { p: +t.price, date: t.date });
+      if (t.kind === 'buy') { if (p.qty <= 1e-9) p.first = t.date; p.qty += +t.qty; p.cost += a; p.lots++; bought += +t.qty * +t.price; }
+      else {
+        sold += +t.qty * +t.price;
+        const q = +t.qty; let cost;
+        if (p.qty + 1e-9 < q) { warnings.push(`${sym}: sold ${q} on ${t.date} but only ${fmtQ(p.qty)} were bought before that date in ${brokerById(t.broker).name}. Add the earlier purchase so the profit is right.`); cost = p.qty > 0 ? p.cost : 0; p.qty = 0; p.cost = 0; }
+        else { cost = p.qty ? (p.cost / p.qty) * q : 0; p.qty -= q; p.cost -= cost; if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; } }
+        realised.push({ date: t.date, symbol: sym, name: t.name || sym, broker: t.broker || '', qty: q, price: +t.price, proceeds: a, fees: +t.fees || 0, cost: r2(cost), pl: r2(a - cost), plPct: cost ? (a - cost) / cost * 100 : null, held: daysBetween(p.first, t.date) });
+      }
+      pos.set(key, p);
+    }
+    // aggregate open positions by symbol across brokers
+    const bySym = new Map();
+    for (const p of pos.values()) {
+      if (p.qty <= 1e-9) continue;
+      const s = bySym.get(p.symbol) || { symbol: p.symbol, name: p.name, brokers: new Set(), qty: 0, cost: 0, first: p.first };
+      s.qty += p.qty; s.cost += p.cost; s.brokers.add(p.broker); if (p.first < s.first) s.first = p.first; bySym.set(p.symbol, s);
+    }
+    let invested = 0, marketValue = 0, today = 0, todayBase = 0;
+    const holdings = [...bySym.values()].map((s) => {
+      const q = quotes.get(s.symbol); const lp = lastPrice.get(s.symbol);
+      const price = q && isNum(q.p) ? q.p : lp ? lp.p : null;
+      const value = price !== null ? s.qty * price : s.cost;
+      const day = q && isNum(q.c) ? s.qty * q.c : 0;
+      invested += s.cost; marketValue += value; today += day; if (q && isNum(q.pc)) todayBase += s.qty * q.pc;
+      return { ...s, brokers: [...s.brokers], avg: s.cost / s.qty, price, priceSrc: q && isNum(q.p) ? 'live' : lp ? `last trade ${lp.date}` : 'cost', value, upl: value - s.cost, uplPct: s.cost ? (value - s.cost) / s.cost * 100 : null, day, dayPct: q && isNum(q.pct) ? q.pct : null, sec: q?.sec || '' };
+    }).sort((a, b) => b.value - a.value);
+    const realisedTotal = realised.reduce((x, r) => x + r.pl, 0);
+    const netContrib = deposits - withdrawals;
+    const accountValue = cash + marketValue;
+    const gain = accountValue - netContrib;
+    return {
+      cash: r2(cash), deposits: r2(deposits), withdrawals: r2(withdrawals), netContrib: r2(netContrib),
+      fees: { trading: r2(tradeFees), other: r2(otherFees), total: r2(tradeFees + otherFees) }, income: r2(income), dividends: r2(dividends),
+      bought: r2(bought), sold: r2(sold),
+      holdings, realised, realisedTotal: r2(realisedTotal), invested: r2(invested), marketValue: r2(marketValue), unrealised: r2(marketValue - invested),
+      openPct: invested ? (marketValue - invested) / invested * 100 : null,
+      accountValue: r2(accountValue), gain: r2(gain), gainPct: netContrib > 0 ? gain / netContrib * 100 : (deposits ? gain / deposits * 100 : null),
+      today: r2(today), todayPct: todayBase ? today / todayBase * 100 : null, warnings,
+      first: txns.length ? sortTx(txns)[0].date : null,
+    };
+  }
+
+  /* Daily value series from the first transaction to `today`.
+     Share prices per day: the sheet's daily closes where we have them (hist: Map symbol -> Map date -> close),
+     otherwise the last traded price seen in the user's own transactions, otherwise the live price today. */
+  function series(txns, quotes = new Map(), hist = new Map(), todayIso) {
+    const tx = sortTx(txns); if (!tx.length) return [];
+    const end = todayIso || isoToday(); const start = tx[0].date;
+    const out = []; let i = 0; let cash = 0, contrib = 0; const qty = new Map(); const last = new Map();
+    for (let d = start; d <= end; d = addDay(d)) {
+      while (i < tx.length && tx[i].date <= d) {
+        const t = tx[i++]; cash += cashEffect(t);
+        if (t.kind === 'deposit') contrib += +t.amount; if (t.kind === 'withdrawal') contrib -= +t.amount;
+        if (t.kind === 'buy' || t.kind === 'sell') { const s = t.symbol || cleanName(t.name); qty.set(s, (qty.get(s) || 0) + (t.kind === 'buy' ? 1 : -1) * +t.qty); if (t.price) last.set(s, +t.price); }
+      }
+      let shares = 0;
+      for (const [s, q] of qty) {
+        if (q <= 1e-9) continue;
+        const hc = hist.get(s)?.get(d); if (isNum(hc)) last.set(s, hc);
+        const lq = quotes.get(s);
+        const p = d === end && lq && isNum(lq.p) ? lq.p : last.get(s) ?? (lq && isNum(lq.p) ? lq.p : 0);
+        shares += q * p;
+      }
+      out.push({ date: d, value: r2(cash + shares), contrib: r2(contrib), cash: r2(cash) });
+    }
+    return out;
+  }
+
+  const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+  const fmtQ = (q) => (Math.round(q * 1000) / 1000).toString();
+  const isoToday = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10); // EAT
+  const addDay = (d) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
+  const daysBetween = (a, b) => (a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) : null);
+
+  // Template CSV people can fill for brokers whose statements we don't read yet (e.g. Ziidi).
+  const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA\n`;
+
+  const API = { BROKERS, brokerById, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  if (typeof module === 'object' && module.exports) module.exports = API; else root.PFCore = API;
+})(typeof window !== 'undefined' ? window : globalThis);
