@@ -18,7 +18,8 @@
  *
  * Setup (once): paste this file into Extensions > Apps Script as a new file "CbkFeeds",
  * save, pick cbkInstallTrigger in the toolbar and press Run (allow access when asked).
- * It runs cbkRefresh now and then every 6 hours.
+ * It runs cbkRefresh now and then every 6 hours. If the (very large) workbook times out on a tab,
+ * it retries that tab, and schedules one more full try 10 minutes later.
  */
 
 var CBK = {
@@ -39,19 +40,46 @@ var CBK_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july'
 
 function cbkRefresh() {
   var ss = SpreadsheetApp.getActive();
-  var log = [];
+  var log = [], failed = 0;
+  var lock = LockService.getDocumentLock();
   CBK.tables.forEach(function (t) {
     try {
       var rows = cbkFetchTable_(t);
       if (!rows.length) throw new Error('no rows');
-      cbkWrite_(ss, t.tab, t.head, rows);
+      cbkRetry_(function () { cbkWrite_(ss, t.tab, t.head, rows); }, lock);
       log.push(t.tab + ' ' + rows.length);
-    } catch (e) { log.push(t.tab + ' FAILED: ' + e.message); }
-    Utilities.sleep(400);
+    } catch (e) { failed++; log.push(t.tab + ' FAILED: ' + e.message); }
   });
-  try { var n = cbkFx_(ss); log.push('CBK_FX ' + n); } catch (e) { log.push('CBK_FX FAILED: ' + e.message); }
+  try { var n = cbkFx_(ss, lock); log.push('CBK_FX ' + n); } catch (e) { failed++; log.push('CBK_FX FAILED: ' + e.message); }
+  // the workbook is very large and busy (the live tick writes every minute): try again soon if anything failed
+  if (failed) cbkRetryLater_(); else cbkClearRetry_();
   console.log(log.join(' | '));
   return log;
+}
+
+// Write one tab at a time: wait for the live tick's lock, flush, and retry a timeout up to 4 times.
+function cbkRetry_(fn, lock) {
+  var last;
+  for (var i = 0; i < 4; i++) {
+    var got = false;
+    try {
+      got = lock.tryLock(60000);
+      fn();
+      SpreadsheetApp.flush();
+      return;
+    } catch (e) { last = e; Utilities.sleep(4000 * (i + 1)); }
+    finally { if (got) lock.releaseLock(); }
+  }
+  throw last;
+}
+function cbkRetryLater_() {
+  cbkClearRetry_();
+  ScriptApp.newTrigger('cbkRefresh').timeBased().after(10 * 60 * 1000).create();
+}
+function cbkClearRetry_() {
+  // keep the 6-hourly trigger (its id is saved by cbkInstallTrigger); remove one-off retries
+  var keep = PropertiesService.getScriptProperties().getProperty('CBK_TRIGGER_ID');
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'cbkRefresh' && t.getUniqueId() !== keep) ScriptApp.deleteTrigger(t); });
 }
 
 function cbkPost_(payload) {
@@ -86,7 +114,7 @@ function cbkFetchTable_(t) {
   return out;
 }
 
-function cbkFx_(ss) {
+function cbkFx_(ss, lock) {
   var page = UrlFetchApp.fetch(CBK.base + '/exchange-rates/', { muteHttpExceptions: true, headers: { 'User-Agent': CBK.ua } }).getContentText();
   var m = /forexData\s*=\s*\{[^}]*"nonce":"([a-f0-9]+)"/.exec(page);
   if (!m) throw new Error('nonce not found (page did not load)');
@@ -102,22 +130,21 @@ function cbkFx_(ss) {
     var p = prev[r.code || r.name];
     return [r.date, r.code, cbkTitle_(r.name), r.rate, p || '', p ? Math.round((r.rate / p - 1) * 1e6) / 1e4 : ''];
   });
-  cbkWrite_(ss, 'CBK_FX', ['Date', 'Code', 'Currency', 'Rate', 'Previous', 'Change %'], out);
+  cbkRetry_(function () { cbkWrite_(ss, 'CBK_FX', ['Date', 'Code', 'Currency', 'Rate', 'Previous', 'Change %'], out); }, lock || LockService.getDocumentLock());
   return out.length;
 }
 
 function cbkWrite_(ss, name, head, rows) {
-  var sh = ss.getSheetByName(name) || ss.insertSheet(name);
-  sh.clearContents();
+  var sh = ss.getSheetByName(name) || ss.insertSheet(name, ss.getNumSheets());
   var width = head.length;
   var data = [head].concat(rows.map(function (r) { while (r.length < width) r.push(''); return r.slice(0, width); }));
-  // text columns stay text, so the sheet does not turn "2026-12" or "2,713" into dates/numbers
-  var textCols = [];
-  rows[0].forEach(function (v, i) { if (typeof v === 'string') textCols.push(i); });
-  textCols.forEach(function (c) { sh.getRange(1, c + 1, data.length, 1).setNumberFormat('@'); });
-  sh.getRange(1, 1, data.length, width).setValues(data);
-  sh.getRange(1, 1, 1, width).setFontWeight('bold');
-  sh.setFrozenRows(1);
+  // whole block as text-or-number in one call; text columns stay text so "2026-12" or "2,713" are not converted
+  var fmt = data.map(function (r, ri) { return r.map(function (v, c) { return ri === 0 || typeof rows[0][c] === 'string' ? '@' : 'General'; }); });
+  var rng = sh.getRange(1, 1, data.length, width);
+  rng.setNumberFormats(fmt).setValues(data);
+  var extra = sh.getLastRow() - data.length;
+  if (extra > 0) sh.getRange(data.length + 1, 1, extra, width).clearContent();
+  if (sh.getFrozenRows() !== 1) { sh.setFrozenRows(1); sh.getRange(1, 1, 1, width).setFontWeight('bold'); }
 }
 
 function cbkStrip_(s) { return String(s == null ? '' : s).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\u2014/g, '').trim(); }
@@ -127,6 +154,7 @@ function cbkTitle_(s) { return String(s).toLowerCase().replace(/\b[a-z]/g, funct
 /** Run once: refresh now and every 6 hours. Safe to run again (replaces its own trigger). */
 function cbkInstallTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'cbkRefresh') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('cbkRefresh').timeBased().everyHours(6).create();
+  var t = ScriptApp.newTrigger('cbkRefresh').timeBased().everyHours(6).create();
+  PropertiesService.getScriptProperties().setProperty('CBK_TRIGGER_ID', t.getUniqueId());
   return cbkRefresh();
 }
