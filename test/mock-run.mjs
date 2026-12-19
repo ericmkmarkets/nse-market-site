@@ -35,6 +35,7 @@ const sheets = {
     [S('SCOM'), N(900), null, N(1000), N(2000), N(3000), N(4000)], [S('ABSA'), N(5), null, N(10), N(20), N(30), N(40)]],
   Hist_ChangePct: [[S('Change % vs previous close'), S('Latest historical value'), S('Change vs latest history'), D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
     [S('ABSA'), N(0), null, N(0.01), N(0.0333), N(-0.0161), N(-0.0164)], [S('SCOM'), N(0), null, N(0.002), N(0.0094), N(0.0062), N(0.0077)]],
+  CBK_FX: [[S('Date'), S('Code'), S('Currency'), S('Rate'), S('Previous'), S('Change %')], [S('2026-12-18'), S('USD'), S('US Dollar'), N(130.49), N(130.41), N(0.0613)], [S('2026-12-18'), S('GBP'), S('Sterling Pound'), N(166.13), N(166.52), N(-0.2342)]],
   Mkt_Crypto: [[S('Rank'), S('Name'), S('Symbol'), S('Price (USD)'), S('Change % 24h'), S('7D %'), S('Market Cap (USD)'), S('Price (KES)'), S('Market Time (EAT)'), S('Status'), S('Source'), S('Spark 7D')],
     [N(1), S('Bitcoin'), S('BTC'), N(98250.5), N(1.8), N(-2.1), N(1.94e12), N(12812000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('95000,96000,97100,98250.5')],
     [N(2), S('Ethereum'), S('ETH'), N(3720.1), N(-0.6), N(3.3), N(4.48e11), N(485000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('3600,3650,3700,3720.1')]],
@@ -60,7 +61,19 @@ function gvizResponse(sheet, range) {
 }
 const yahoo = (p, prev) => JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: p, chartPreviousClose: prev * 0.98, currency: 'USD', regularMarketTime: 1797500000 }, indicators: { quote: [{ close: [prev * 0.97, prev * 0.99, prev, p] }] } }] } });
 const NSE_HOME = `<div><h4>Market Statistics Summary</h4><p>Statistics As of 16-DEC-26</p><div><h6>NSE ALL SHARE INDEX</h6><p>230.88<span>-0.69</span></p></div><div><h6>NSE 20 SHARE INDEX</h6><p>4,065.82<span>-12.63</span></p></div><div><h6>NSE 25 SHARE INDEX</h6><p>6,544.36<span>-25.42</span></p></div></div>`;
-const CBK_HOME = `<table><tr><td>Central Bank Rate (CBR)</td><td>8.75 %</td><td>08 Dec 2026</td></tr><tr><td>KESONIA</td><td>8.7500 %</td><td>16 Dec 2026</td></tr><tr><td>91-Day T-Bill</td><td>8.7490 %</td><td>14 Dec 2026</td></tr><tr><td>Inflation</td><td>7.63 %</td><td>Nov 2026</td></tr></table>`;
+// CBK statistics API (POST admin-ajax.php, action=statistics_datatable, post_id per table)
+const CBK = {
+  16267: [['21/12/2026', '2,643', '364', '8.9987'], ['21/12/2026', '2,687', '182', '8.8048'], ['21/12/2026', '2,713', '91', '8.7493'], ['14/12/2026', '2,642', '364', '8.9871'], ['14/12/2026', '2,686', '182', '8.8082'], ['14/12/2026', '2,712', '91', '8.7490']],
+  15318: [['06/04/2026', 'FXD1/2018/025', 'KE5000008549', '25', '13,219.3', '25/05/2043', '13.4', '12.9872'], ['16/02/2026', 'FXD3/2019/015', 'KE6000001328', '15', '54,294.1', '10/07/2034', '12.34', '12.1835']],
+  15360: [['08/12/2026', '8.75'], ['07/10/2026', '9.00']],
+  15329: [['2026', 'November', '5.93', '7.63'], ['2026', 'October', '5.67', '7.32']],
+  16369: [['2026', 'October', '6.94', '3.25', '14.37', '13.01'], ['2026', 'September', '6.94', '3.53', '14.4', '13.00']],
+  15312: [['2026', 'October', '195,573.99', '85,113.19', '149,777.36', '430,464.55']],
+  38909: [['2026', 'Q2', '2,998,244.00', '5.10'], ['2026', 'Q1', '2,987,852.00', '5.30']],
+  15357: [['2026', 'September', '374,419.46', '10,710.16', '385,129.61', '109,993.90', '60,508.35', '170,502.25', '-214,627.36']],
+};
+const cbkApi = (p) => (p.get('action') === 'statistics_datatable' && CBK[p.get('post_id')] ? JSON.stringify({ draw: 1, recordsTotal: CBK[p.get('post_id')].length, data: CBK[p.get('post_id')] }) : '0');
+const CBK_HOME_UNUSED = `<table><tr><td>Central Bank Rate (CBR)</td><td>8.75 %</td><td>08 Dec 2026</td></tr><tr><td>KESONIA</td><td>8.7500 %</td><td>16 Dec 2026</td></tr><tr><td>91-Day T-Bill</td><td>8.7490 %</td><td>14 Dec 2026</td></tr><tr><td>Inflation</td><td>7.63 %</td><td>Nov 2026</td></tr></table>`;
 let rssN = 0;
 const rss = (feed) => {
   const gn = /news\.google/.test(feed);
@@ -70,12 +83,12 @@ const rss = (feed) => {
   }).join('');
   return `<?xml version="1.0"?><rss><channel><title>x</title>${items}</channel></rss>`;
 };
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, opts = {}) => {
   const u = new URL(String(url));
   let body; let status = 200;
   if (u.hostname === 'docs.google.com') body = gvizResponse(u.searchParams.get('sheet'), u.searchParams.get('range'));
   else if (u.hostname === 'www.nse.co.ke') body = NSE_HOME;
-  else if (u.hostname === 'www.centralbank.go.ke') body = CBK_HOME;
+  else if (u.hostname === 'centralbank.go.ke' && u.pathname.endsWith('admin-ajax.php')) body = cbkApi(new URLSearchParams(opts.body || ''));
   else if (u.hostname.includes('yahoo') && u.pathname.includes('/spark')) {
     const syms = u.searchParams.get('symbols').split(',').filter((x) => x !== '^FTMC'); // one symbol missing -> chart fallback
     body = JSON.stringify({ spark: { result: syms.map((sym) => ({ symbol: sym, response: [{ meta: { regularMarketPrice: 101, currency: 'USD', regularMarketTime: 1797500000 }, timestamp: [1, 2, 3], indicators: { quote: [{ close: [99, 100, 101] }] } }] })) } });
@@ -114,7 +127,21 @@ assert.equal(d.sections.indices.rows.length, 3);
 const cbr = d.sections.macro.rows.find((r) => /central bank rate/i.test(r.name));
 assert.deepEqual([cbr.value, cbr.asOf], [8.75, '2026-12-08']);
 assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').asOf, '2026-12-17');
-assert.ok(d.sections.macro.rows.find((r) => /kesonia/i.test(r.name)), 'KESONIA added from CBK site');
+// CBK statistics API -> indicators + fixed income
+const ind = Object.fromEntries(d.sections.macro.indicators.map((x) => [x.key, x]));
+assert.deepEqual([ind.cbr.value, ind.cbr.asOf, ind.cbr.chg], [8.75, '2026-12-08', -0.25]);
+assert.deepEqual([ind.inflation.value, ind.inflation.asOf, ind.inflation.prev], [7.63, '2026-11', 7.32]);
+assert.deepEqual([ind.gdp.value, ind.gdp.asOf], [5.1, '2026-Q2']);
+assert.deepEqual([ind.remittances.value, ind.remittances.unit], [430.5, 'USD m']);
+assert.equal(ind.tradeBalance.value, -214.6);
+const fi = d.sections.fixedIncome;
+assert.deepEqual(fi.tbills.latest.map((t) => [t.tenor, t.rate, t.chgBp, t.date]), [[91, 8.7493, 0, '2026-12-21'], [182, 8.8048, 0, '2026-12-21'], [364, 8.9987, 1, '2026-12-21']]);
+assert.deepEqual(fi.tbills.history.dates, ['2026-12-14', '2026-12-21']);
+assert.equal(fi.bonds.recent[0].issue, 'FXD1/2018/025'); assert.equal(fi.bonds.latestAuction, '2026-04-06');
+assert.equal(fi.bonds.curve.length, 5); assert.equal(fi.bonds.curve[3].years, 8.4);
+assert.ok(!d.sections.equities.rows.some((r) => r.s === 'Symbol'));
+assert.deepEqual([d.sections.macro.cbkFx.asOf, d.sections.macro.cbkFx.rows.length, d.sections.macro.cbkFx.rows[1].pct], ['2026-12-18', 2, -0.2342]);
+assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').pct, 0.0613);
 assert.equal(d.sections.macro.rows.find((r) => /inflation/i.test(r.name)).asOf, '2026-11');
 // world map data: spark batch + chart fallback for the missing symbol
 const us = d.sections.world.countries.find((c) => c.id === 'US');

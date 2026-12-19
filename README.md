@@ -86,3 +86,50 @@ P/L in KES and %, realised P/L per sale, fees, allocation and a value-over-time 
 - Accounts: Supabase, see `supabase/README.md` for the one-time setup. Without it the page
   runs in "this device only" mode.
 - Never commit a real client statement: the test uses the made-up `test/fixtures/sample-axys-statement.csv`.
+
+## Refresh timer (added Dec 2026)
+
+GitHub drops most scheduled runs when it is busy (gaps of up to 3 hours were seen overnight), so a
+free Cloudflare Worker (`workers/refresh-timer/`) starts the deploy workflow on a steady clock:
+every 5 minutes 09:00–15:59 EAT on weekdays, every 15 minutes otherwise. Timer runs pass
+`source=timer` and skip the Cloudflare deploy steps. The GitHub schedule stays on as a backup.
+
+The workflow deploys the Worker itself once these are in place:
+
+1. **GitHub token for the timer.** GitHub > Settings > Developer settings > Fine-grained tokens >
+   Generate new token. Repository access: only `nse-market-site`. Permissions: **Actions: Read and
+   write** (nothing else). Expiry: up to 1 year (set a reminder). Copy it.
+2. Repo > Settings > Secrets and variables > Actions > New repository secret:
+   `GH_DISPATCH_TOKEN` = the token.
+3. **Cloudflare token permission.** The existing `CLOUDFLARE_API_TOKEN` must also allow
+   *Account > Workers Scripts > Edit* (Cloudflare > My Profile > API Tokens > edit the token,
+   add that permission, or make a new token with *Cloudflare Pages: Edit* + *Workers Scripts:
+   Edit* and replace the secret).
+4. Actions > Build data and deploy site > Run workflow. The run's annotations say
+   "Refresh timer: Worker nse-market-refresh deployed" (or what is missing).
+
+Check: Cloudflare > Workers & Pages > nse-market-refresh > Settings > Triggers shows three cron
+triggers, and the Actions list fills with `workflow_dispatch` runs every 5–15 minutes.
+
+## Fixed income and CBK macro (added Dec 2026)
+
+`scripts/cbk.mjs` reads the Central Bank of Kenya's statistics tables (T-bill auctions, Treasury
+bond auctions, CBR, inflation, commercial bank rates, remittances, quarterly GDP, trade) through
+the public endpoint the CBK site itself uses. The CBK *pages* answer cloud servers with a firewall
+challenge (HTTP 307), which is why the old home-page scrape failed on every build; the endpoint
+does not. The site shows them in the **Fixed income** section (T-bills, yield curve, bond
+auctions) and **Macro & FX** (grouped cards with history).
+
+Backup and FX list: `apps-script/CbkFeeds.gs` writes the same data into the sheet (tabs
+`CBK_TBills`, `CBK_Bonds`, `CBK_CBR`, `CBK_Inflation`, `CBK_BankRates`, `CBK_Remittances`,
+`CBK_GDP`, `CBK_Trade`, `CBK_FX`) from Google's servers every 6 hours. The build reads `CBK_FX`
+(all CBK indicative rates) always, and the other tabs only if its own CBK request fails.
+Setup: Extensions > Apps Script > + > Script, name it `CbkFeeds`, paste the file, save, choose
+`cbkInstallTrigger` and press Run once (allow access).
+
+## Tables and logos
+
+`site/assets/js/tables.js` makes every `table.data` sortable (click a header: dates oldest first,
+names A–Z, numbers largest first; click again to reverse) and collapses tables longer than 10
+rows behind a "Show all" button. `site/assets/js/logos.js` maps NSE tickers to company websites
+for logos (initials when there is none); fix a company there.
