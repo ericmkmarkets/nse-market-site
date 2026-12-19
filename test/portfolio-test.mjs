@@ -24,6 +24,7 @@ assert.equal(P.parseDate('20-Jan-2026'), '2026-01-20');
 assert.equal(P.resolveTicker('KENYA RE INSURANCE CORPORATION LTD'), 'KNRE');
 assert.equal(P.resolveTicker('KENYA POWER & LIGHTING  CO LTD'), 'KPLC');
 assert.equal(P.resolveTicker('HOME AFRIKA LTD ORD 1.00'), 'HAFR');
+assert.equal(P.resolveTicker('FAMILY BANK LIMITED'), 'FMLY');
 
 const tx = p.txns.map((t) => ({ ...t, broker: 'aib-axys' }));
 const quotes = new Map([['KCB', { p: 45, c: 1, pc: 44, pct: 2.27 }]]);
