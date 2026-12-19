@@ -16,7 +16,7 @@ window.MPHistory = (() => {
   const PREVIEW_ROWS = 400;
   const COLORS = ['#FF6B1A', '#3FB68B', '#C8A96A', '#5B8DEF', '#E5534B', '#B07CE8', '#2EC4C9', '#F2C14E', '#8C857B', '#E87CA8'];
 
-  const S = { idx: null, sel: new Set(), from: '', to: '', freq: 'D', q: '', cache: new Map(), busy: false, rows: [], series: [] };
+  const S = { idx: null, sel: new Set(), from: '', to: '', freq: 'D', mode: 'price', q: '', cache: new Map(), busy: false, rows: [], series: [] };
   let H = null; let root = null;
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -123,20 +123,48 @@ window.MPHistory = (() => {
     root.querySelector('[data-count]').textContent = `${S.sel.size} of ${I.symbols.length} selected`;
   }
 
+  /** "Nice" axis ticks inside [lo, hi] (steps of 1, 2, 2.5 or 5 x 10^n): the step giving 4 to 6 ticks, closest to n. */
+  function niceTicks(lo, hi, n = 5) {
+    const p0 = 10 ** Math.floor(Math.log10((hi - lo) / n)); let best = null;
+    for (const p of [p0 / 10, p0, p0 * 10]) for (const f of [1, 2, 2.5, 5]) {
+      const step = f * p; const ticks = [];
+      for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) ticks.push(+v.toFixed(10));
+      const score = Math.abs(ticks.length - n) + (ticks.length < 4 || ticks.length > 6 ? 10 : 0);
+      if (!best || score < best.score) best = { score, ticks, step, f };
+    }
+    const dec = Math.max(0, Math.min(4, -Math.floor(Math.log10(best.step) + 1e-9) + (best.f === 2.5 ? 1 : 0)));
+    return { ticks: best.ticks, dec };
+  }
+  /** last row of a series on or before date d (rows are oldest first); null before its first row */
+  function rowAt(rows, d) {
+    let a = 0, b = rows.length - 1, hit = -1;
+    while (a <= b) { const m = (a + b) >> 1; if (rows[m].date <= d) { hit = m; a = m + 1; } else b = m - 1; }
+    return hit < 0 ? null : rows[hit];
+  }
+
   function chart() {
     const el = root.querySelector('[data-chart]');
     const ser = S.series.filter((x) => x.rows.length > 1);
     if (!ser.length) { el.innerHTML = `<div class="empty">${S.sel.size ? 'No prices in this date range.' : 'Pick at least one stock or industry.'}</div>`; return; }
     const one = ser.length === 1; const shown = ser.slice(0, COLORS.length);
-    const W = 760, Hh = 260, L = 50, R = 12, T = 12, B = 26;
+    const pct = !one && S.mode === 'pct';
     const allDates = [...new Set(shown.flatMap((x) => x.rows.map((r) => r.date)))].sort();
     const xi = new Map(allDates.map((d, i) => [d, i]));
-    const xs = (d) => L + (xi.get(d) / Math.max(1, allDates.length - 1)) * (W - L - R);
-    const val = (x, r) => (one ? r.close : (r.close / x.rows[0].close) * 100);
+    // value plotted: the real close in KES (default) or, in % mode, the change since each stock's first close in the range
+    const val = (x, r) => (pct ? (r.close / x.rows[0].close - 1) * 100 : r.close);
     const vals = shown.flatMap((x) => x.rows.map((r) => val(x, r))).filter(isNum);
-    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+    const vMin = Math.min(...vals), vMax = Math.max(...vals);
+    // y-axis fitted to the actual lowest and highest values, with a 4% margin so the line never touches the frame
+    const pad = (vMax - vMin) * 0.04 || Math.abs(vMax) * 0.02 || 1; const lo = vMin - pad, hi = vMax + pad;
+    const { ticks, dec } = niceTicks(lo, hi, 5);
+    const fmtY = (v) => (pct ? `${v > 0 ? '+' : ''}${nf(v, dec)}%` : nf(v, dec));
+    // drawn at the card's real width (760 max) so labels stay readable on phones instead of shrinking with the SVG
+    const W = Math.round(Math.max(320, Math.min(760, (el.clientWidth || 760) - 32))), Hh = W < 520 ? 240 : 260, R = 12, T = 12, B = 26;
+    chartW = W;
+    const L = Math.max(40, Math.max(...ticks.map((v) => fmtY(v).length)) * 6.2 + 12);
+    const xs = (d) => L + (xi.get(d) / Math.max(1, allDates.length - 1)) * (W - L - R);
     const ys = (v) => T + (1 - (v - lo) / (hi - lo)) * (Hh - T - B);
-    const grid = [0, 0.25, 0.5, 0.75, 1].map((k) => { const v = lo + (hi - lo) * k; return `<line class="grid" x1="${L}" x2="${W - R}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${L - 6}" y="${ys(v) + 3}" text-anchor="end">${nf(v, v >= 100 ? 0 : 2)}</text>`; }).join('');
+    const grid = ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${ys(v).toFixed(1)}" y2="${ys(v).toFixed(1)}"/><text x="${L - 6}" y="${(ys(v) + 3).toFixed(1)}" text-anchor="end">${fmtY(v)}</text>`).join('');
     const lab = [0, Math.floor((allDates.length - 1) / 2), allDates.length - 1].filter((v, i, a) => a.indexOf(v) === i).map((i) => `<text x="${xs(allDates[i])}" y="${Hh - 8}" text-anchor="${i === 0 ? 'start' : i === allDates.length - 1 ? 'end' : 'middle'}">${esc(pretty(allDates[i]))}</text>`).join('');
     const paths = shown.map((x, k) => {
       const step = Math.max(1, Math.floor(x.rows.length / 900)); // keep the SVG light on long ranges
@@ -144,12 +172,64 @@ window.MPHistory = (() => {
       const d = pts.map((r, i) => `${i ? 'L' : 'M'}${xs(r.date).toFixed(1)},${ys(val(x, r)).toFixed(1)}`).join('');
       return `<path class="hl" d="${d}" stroke="${COLORS[k]}"/>`;
     }).join('');
-    const base = one ? '' : `<line class="zero" x1="${L}" x2="${W - R}" y1="${ys(100)}" y2="${ys(100)}"/>`;
+    const base = pct && lo < 0 && hi > 0 ? `<line class="zero" x1="${L}" x2="${W - R}" y1="${ys(0)}" y2="${ys(0)}"/>` : '';
     const legend = shown.map((x, k) => { const a = x.rows[0].close, b = x.rows[x.rows.length - 1].close; const ch = (b / a - 1) * 100; return `<span class="hleg"><i style="background:${COLORS[k]}"></i><b>${esc(x.s)}</b> ${nf(b)} <span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${pctS(ch)}</span></span>`; }).join('');
-    const title = one ? `${esc(shown[0].s)} closing price (KES)` : `Rebased to 100 on ${esc(pretty(allDates[0]))}`;
-    el.innerHTML = `<h4>${title}</h4><p class="muted small">${esc(pretty(S.from))} to ${esc(pretty(S.to))} · ${{ D: 'daily', W: 'weekly', M: 'monthly' }[S.freq]} closes${ser.length > shown.length ? ` · chart shows the first ${shown.length} of ${ser.length}; downloads include all` : ''}</p>
-      <svg class="chart hist-svg" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${title}">${grid}${base}${paths}${lab}</svg><div class="hlegend">${legend}</div>`;
+    const title = one ? `${esc(shown[0].s)} closing price (KES)` : pct ? `% change since ${esc(pretty(allDates[0]))}` : 'Closing prices (KES)';
+    const modeSeg = one ? '' : `<div class="seg hist-mode" role="group" aria-label="Chart values"><button data-mode="price" class="${pct ? '' : 'on'}" aria-pressed="${!pct}">Price (KES)</button><button data-mode="pct" class="${pct ? 'on' : ''}" aria-pressed="${pct}">% change</button></div>`;
+    el.innerHTML = `<div class="hist-chart-head"><div><h4>${title}</h4><p class="muted small">${esc(pretty(S.from))} to ${esc(pretty(S.to))} · ${{ D: 'daily', W: 'weekly', M: 'monthly' }[S.freq]} closes · low ${pct ? pctS(vMin) : `KES ${nf(vMin)}`}, high ${pct ? pctS(vMax) : `KES ${nf(vMax)}`}${ser.length > shown.length ? ` · chart shows the first ${shown.length} of ${ser.length}; downloads include all` : ''}</p></div>${modeSeg}</div>
+      <div class="hist-plot"><svg class="chart hist-svg" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${title}" tabindex="0">${grid}${base}${paths}${lab}<g class="hx" style="display:none"><line class="hx-line" y1="${T}" y2="${Hh - B}"/>${shown.map((_, k) => `<circle class="hx-dot" r="3.5" fill="${COLORS[k]}"/>`).join('')}</g></svg><div class="htip" role="status" aria-live="polite" hidden></div></div><div class="hlegend">${legend}</div>`;
+    hover(el, { shown, allDates, xs, ys, val, pct, L, Wp: W - L - R, T, Hh, B });
   }
+
+  /** Crosshair + tooltip: mouse hover on laptops, touch-and-drag on phones, arrow keys when the chart has focus.
+   *  Shows the date and, for every line, ticker and price; the line nearest the pointer is highlighted. */
+  function hover(el, G) {
+    const svg = el.querySelector('svg'); const tip = el.querySelector('.htip'); const plot = el.querySelector('.hist-plot');
+    const gx = svg.querySelector('.hx'); const line = gx.querySelector('.hx-line'); const dots = [...gx.querySelectorAll('.hx-dot')];
+    let cur = -1;
+    const toSvg = (cx, cy) => { const m = svg.getScreenCTM(); if (!m) return null; const p = new DOMPoint(cx, cy).matrixTransform(m.inverse()); return p; };
+    function show(i, py) {
+      i = Math.max(0, Math.min(G.allDates.length - 1, i)); cur = i;
+      const d = G.allDates[i]; const x = G.xs(d);
+      const pts = G.shown.map((s, k) => { const r = rowAt(s.rows, d); if (!r) return null; return { k, s: s.s, r, y: G.ys(G.val(s, r)), since: (r.close / s.rows[0].close - 1) * 100 }; });
+      let near = null;
+      pts.forEach((p, k) => { const dot = dots[k]; if (!p) { dot.style.display = 'none'; return; } dot.style.display = ''; dot.setAttribute('cx', G.xs(p.r.date).toFixed(1)); dot.setAttribute('cy', p.y.toFixed(1)); if (py != null && (!near || Math.abs(p.y - py) < Math.abs(near.y - py))) near = p; });
+      dots.forEach((dt, k) => dt.setAttribute('r', near && near.k === k ? 5 : 3.5));
+      line.setAttribute('x1', x.toFixed(1)); line.setAttribute('x2', x.toFixed(1)); gx.style.display = '';
+      const hot = (p) => (near && p.k === near.k ? 0 : 1);
+      const list = pts.filter(Boolean).sort((a, b) => hot(a) - hot(b) || a.y - b.y); // nearest line first, then highest price
+      tip.innerHTML = `<div class="htip-date">${esc(pretty(d))}</div>${list.map((p) => `<div class="htip-row${near && p.k === near.k ? ' hot' : ''}"><i style="background:${COLORS[p.k]}"></i><b>${esc(p.s)}</b><span class="htip-px">KES ${nf(p.r.close)}</span><span class="htip-ch ${p.since > 0 ? 'up' : p.since < 0 ? 'down' : 'flat'}">${pctS(p.since)}</span>${p.r.date !== d ? `<small class="muted">as of ${esc(pretty(p.r.date))}</small>` : ''}</div>`).join('')}<div class="htip-foot">% = change since ${esc(pretty(G.allDates[0]))}</div>`;
+      tip.hidden = false;
+      // place the box beside the crosshair, flipping to the left half when it would overflow
+      const m = svg.getScreenCTM(); const pr = plot.getBoundingClientRect(); if (!m) return;
+      const sx = new DOMPoint(x, 0).matrixTransform(m).x - pr.left; const sy = near ? new DOMPoint(0, near.y).matrixTransform(m).y - pr.top : 12;
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      let left = sx + 14; if (left + tw > pr.width - 4) left = sx - tw - 14; if (left < 4) left = Math.max(4, Math.min(pr.width - tw - 4, sx - tw / 2));
+      const top = Math.max(4, Math.min(pr.height - th - 4, sy - th / 2));
+      tip.style.transform = `translate(${left.toFixed(0)}px, ${top.toFixed(0)}px)`;
+    }
+    function hide() { cur = -1; tip.hidden = true; gx.style.display = 'none'; }
+    function at(e) {
+      const p = toSvg(e.clientX, e.clientY); if (!p) return;
+      const i = Math.round(((p.x - G.L) / G.Wp) * (G.allDates.length - 1));
+      show(i, Math.max(G.T, Math.min(G.Hh - G.B, p.y)));
+    }
+    svg.addEventListener('pointermove', at);
+    svg.addEventListener('pointerdown', at);
+    svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
+    svg.addEventListener('keydown', (e) => {
+      const n = G.allDates.length; const jump = e.shiftKey ? Math.max(1, Math.round(n / 20)) : 1;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); show((cur < 0 ? n - 1 : cur) + (e.key === 'ArrowRight' ? jump : -jump), null); }
+      else if (e.key === 'Escape') hide();
+    });
+    svg.addEventListener('blur', hide);
+    // a tap anywhere else closes the touch tooltip
+    if (hoverOff) document.removeEventListener('pointerdown', hoverOff);
+    hoverOff = (e) => { if (!plot.isConnected) { document.removeEventListener('pointerdown', hoverOff); hoverOff = null; return; } if (!plot.contains(e.target)) hide(); };
+    document.addEventListener('pointerdown', hoverOff);
+  }
+  let hoverOff = null; let chartW = 0; let resizeT = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { const el = root?.querySelector('[data-chart]'); if (el && chartW && Math.abs(Math.max(320, Math.min(760, el.clientWidth - 32)) - chartW) > 24) chart(); }, 200); });
 
   function table() {
     const el = root.querySelector('[data-table]');
@@ -171,8 +251,9 @@ window.MPHistory = (() => {
     if (my !== seq) return;
     root.querySelector('[data-chart]').classList.remove('busy');
     chart(); table();
-    try { localStorage.setItem('nmp-hist', JSON.stringify({ sel: [...S.sel], freq: S.freq })); } catch {}
+    saveState();
   }
+  function saveState() { try { localStorage.setItem('nmp-hist', JSON.stringify({ sel: [...S.sel], freq: S.freq, mode: S.mode })); } catch {} }
 
   function setRange(r) {
     const last = S.idx.last; S.to = last;
@@ -192,6 +273,7 @@ window.MPHistory = (() => {
       } else if (b.dataset.act === 'all') { S.idx.symbols.filter((x) => !S.q || x.s.includes(S.q) || x.sec.toUpperCase().includes(S.q)).forEach((x) => S.sel.add(x.s)); refresh(); }
       else if (b.dataset.act === 'clear') { S.sel.clear(); refresh(); }
       else if (b.dataset.r) { setRange(b.dataset.r); refresh(); }
+      else if (b.dataset.mode) { S.mode = b.dataset.mode === 'pct' ? 'pct' : 'price'; chart(); saveState(); }
       else if (b.dataset.dl) download(b.dataset.dl, b);
     });
     root.querySelector('[data-q]').addEventListener('input', (e) => { S.q = e.target.value.trim().toUpperCase(); drawChips(); });
@@ -307,6 +389,7 @@ window.MPHistory = (() => {
     const known = new Set(S.idx.symbols.map((x) => x.s));
     (saved?.sel?.length ? saved.sel : ['SCOM']).filter((s) => known.has(s)).forEach((s) => S.sel.add(s));
     if (!S.sel.size && S.idx.symbols[0]) S.sel.add(S.idx.symbols[0].s);
+    if (saved?.mode === 'pct') S.mode = 'pct';
     if (saved?.freq && /^[DWM]$/.test(saved.freq)) { S.freq = saved.freq; root.querySelector('[data-freq]').value = S.freq; }
     root.querySelector('[data-from]').min = root.querySelector('[data-to]').min = S.idx.first;
     root.querySelector('[data-from]').max = root.querySelector('[data-to]').max = S.idx.last;

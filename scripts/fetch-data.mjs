@@ -87,12 +87,13 @@ const colLetter = (n) => { let s = ''; n++; while (n > 0) { const m = (n - 1) % 
 
 // gviz returns a grid; headers=0 keeps every row as data. Columns of mixed
 // type lose their minority-type cells, so callers ask for narrow ranges.
-async function gviz(sheet, range) {
+async function gviz(sheet, range, tq) {
   const u = new URL(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq`);
   u.searchParams.set('tqx', 'out:json');
   u.searchParams.set('sheet', sheet);
   u.searchParams.set('headers', '0');
   if (range) u.searchParams.set('range', range);
+  if (tq) u.searchParams.set('tq', tq);
   const txt = await getText(u);
   const json = JSON.parse(txt.slice(txt.indexOf('(') + 1, txt.lastIndexOf(')')));
   if (json.status === 'error') throw new Error(`gviz ${sheet}: ${(json.errors || []).map((e) => e.detailed_message || e.message).join('; ')}`);
