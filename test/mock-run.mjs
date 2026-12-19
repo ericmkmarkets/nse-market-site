@@ -55,7 +55,10 @@ function gvizResponse(sheet, range, tq) {
     grid.forEach((row) => { const x = row[c]; if (x && x.v !== null) { const t = typeof x.v === 'string' && x.v.startsWith('Date(') ? 'date' : typeof x.v; if (t !== maj) row[c] = null; } });
   }
   if (tq) { // only "select A,D,E" is used
-    const m = /^select\s+(.+)$/i.exec(tq); const pick = m[1].split(',').map((x) => colIdx(x.trim()) - c0);
+    const m = /^select\s+(.+)$/i.exec(tq); const ids = m[1].split(',').map((x) => x.trim());
+    const bad = ids.find((x) => /^(BY|AS|OR|AND|ASC|NOT|MAX|MIN|AVG|SUM|NOW|DAY)$/.test(x)); // real gviz: PARSE_ERROR on unquoted keywords
+    if (bad) return wrap(null, `Invalid query: PARSE_ERROR: Encountered " "${bad}"`);
+    const pick = ids.map((x) => colIdx(x.replace(/`/g, '')) - c0);
     for (let i = 0; i < grid.length; i++) grid[i] = pick.map((c) => grid[i][c] ?? null);
     return wrap(grid.filter((row) => row.some((x) => x))); // empty rows dropped anywhere in the range
   }
@@ -64,7 +67,8 @@ function gvizResponse(sheet, range, tq) {
   if (sheet.startsWith('Hist_')) return wrap(grid.filter((row) => row.some((x) => x))); // seen live: interior empty rows dropped too
   return wrap(grid);
 }
-function wrap(grid) {
+function wrap(grid, err) {
+  if (err) return `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify({ version: '0.6', status: 'error', errors: [{ reason: 'invalid_query', message: err, detailed_message: err }] })});`;
   const body = { version: '0.6', status: 'ok', table: { cols: [], rows: grid.map((row) => ({ c: row.map((x) => (x ? { v: x.v, f: x.f ?? undefined } : null)) })) } };
   return `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify(body)});`;
 }
