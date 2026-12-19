@@ -37,9 +37,10 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
       const a = part[0], z = part[part.length - 1];
       // gviz silently drops rows that are empty in the requested range (e.g. a counter listed after this chunk's
       // dates), so rows cannot be matched by position. Select column A with the dates and match by symbol.
+      // Column ids are back-quoted: some are query keywords (BY, AS, OR, AND, MAX, ...).
       let rows = null;
       try {
-        const g = await gviz(sheet, `A${meta.start}:${colLetter(z)}${meta.end}`, `select A,${part.map(colLetter).join(',')}`);
+        const g = await gviz(sheet, `A${meta.start}:${colLetter(z)}${meta.end}`, `select A,${part.map((ci) => `\`${colLetter(ci)}\``).join(',')}`);
         rows = new Map(g.map((r) => [cellText(r[0]), r.slice(1)]));
       } catch (e) {
         const g = await gviz(sheet, `${colLetter(a)}${meta.start}:${colLetter(z)}${meta.end}`);
@@ -56,24 +57,33 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
   if (!P.cols.length) throw new Error('Hist_Price has no date columns');
   const first = P.hdr[P.cols[0]], last = P.hdr[P.cols[P.cols.length - 1]];
 
-  // unchanged since the last build? copy the deployed files instead of re-reading ~1M cells
-  if (pagesUrl && getJSON && !process.env.HISTORY_FORCE) {
+  // copy the deployed files forward instead of re-reading ~1M cells: when nothing changed, or when the rebuild fails
+  const carry = async (why, accept) => {
+    if (!pagesUrl || !getJSON) return null;
     try {
       const prev = await getJSON(`${pagesUrl}/data/history/index.json?ts=${Date.now()}`, { timeout: 15000 });
-      if (prev?.schema === SCHEMA && prev?.last === last && prev?.first === first && prev?.days === P.cols.length && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3) {
-        await mkdir(outDir, { recursive: true });
-        await writeFile(join(outDir, 'index.json'), JSON.stringify(prev));
-        for (const x of prev.symbols) {
-          const f = await getJSON(`${pagesUrl}/data/history/${encodeURIComponent(x.s)}.json?v=${prev.last}`, { timeout: 15000 });
-          await writeFile(join(outDir, `${x.s}.json`), JSON.stringify(f));
-        }
-        log(`history unchanged (${first}..${last}); carried forward ${prev.symbols.length} files`);
-        return prev;
+      if (!prev?.symbols?.length || !accept(prev)) return null;
+      await mkdir(outDir, { recursive: true });
+      await writeFile(join(outDir, 'index.json'), JSON.stringify(prev));
+      for (const x of prev.symbols) {
+        const f = await getJSON(`${pagesUrl}/data/history/${encodeURIComponent(x.s)}.json?v=${prev.last}`, { timeout: 15000 });
+        await writeFile(join(outDir, `${x.s}.json`), JSON.stringify(f));
       }
-    } catch { /* rebuild below */ }
+      log(`history ${why} (${prev.first}..${prev.last}); carried forward ${prev.symbols.length} files`);
+      return prev;
+    } catch { return null; }
+  };
+  if (!process.env.HISTORY_FORCE) {
+    const kept = await carry('unchanged', (prev) => prev.schema === SCHEMA && prev.last === last && prev.first === first && prev.days === P.cols.length && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3);
+    if (kept) return kept;
   }
 
-  const close = await block(tabs.c, P);
+  let close;
+  try { close = await block(tabs.c, P); } catch (e) {
+    // keep the section online with the last published files; the error still shows in the run's notices
+    if (await carry('rebuild failed, kept previous', () => true)) throw new Error(`${e.message} (previous files kept)`);
+    throw e;
+  }
   let vol = {}, chg = {};
   try { vol = await block(tabs.v, await read(tabs.v)); } catch (e) { log(`history: volume skipped (${e.message})`); }
   try { chg = await block(tabs.p, await read(tabs.p)); } catch (e) { log(`history: change % skipped (${e.message})`); }
