@@ -30,7 +30,7 @@ const sheets = {
     [S('NASI'), S('.NASI'), N(234.52), N(0.32), { v: 'Date(2026,11,11,0,0,0)', f: '2026-12-11 0:00' }],
     [S('NSE 20'), S('.NSE20'), N(4097.26, '4,097.26'), N(0.74), { v: 'Date(2026,11,11,0,0,0)', f: '2026-12-11 0:00' }]],
   Hist_Price: [[], [S('Closing price (VWAP) / index level'), null, null, D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
-    [S('ABSA'), N(30), S('▲ 0.33%'), N(30), N(31), N(30.5), N(30)], [S('SCOM'), N(32.6), S('▲'), N(31.9), N(32.2), N(32.4), N(32.65)], [S('KCB'), N(70), S('▲'), N(68), N(69), N(69.5), N(69.75)], [S('NASI'), N(234), S(''), N(233.1), N(234.52), N(235.2), N(236)]],
+    [S('ABSA'), N(30), S('▲ 0.33%'), N(30), N(31), N(30.5), N(30)], [S('NEWL'), N(9), S(''), null, null, null, N(9)], [S('SCOM'), N(32.6), S('▲'), N(31.9), N(32.2), N(32.4), N(32.65)], [S('KCB'), N(70), S('▲'), N(68), N(69), N(69.5), N(69.75)], [S('NASI'), N(234), S(''), N(233.1), N(234.52), N(235.2), N(236)]],
   Hist_Volume: [[S('Volume traded'), S('Latest historical value'), S('Change vs latest history'), D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
     [S('SCOM'), N(900), null, N(1000), N(2000), N(3000), N(4000)], [S('ABSA'), N(5), null, N(10), N(20), N(30), N(40)]],
   Hist_ChangePct: [[S('Change % vs previous close'), S('Latest historical value'), S('Change vs latest history'), D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
@@ -41,7 +41,7 @@ const sheets = {
     [N(2), S('Ethereum'), S('ETH'), N(3720.1), N(-0.6), N(3.3), N(4.48e11), N(485000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('3600,3650,3700,3720.1')]],
 };
 function colIdx(L) { let n = 0; for (const ch of L) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
-function gvizResponse(sheet, range) {
+function gvizResponse(sheet, range, tq) {
   let g = sheets[sheet] || sheets.Dashboard; // gviz falls back to first tab
   let r0 = 0, r1 = 2000, c0 = 0, c1 = 25;
   if (range) { const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(range); c0 = colIdx(m[1]); r0 = +m[2] - 1; c1 = colIdx(m[3]); r1 = +m[4] - 1; }
@@ -54,8 +54,17 @@ function gvizResponse(sheet, range) {
     const maj = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0];
     grid.forEach((row) => { const x = row[c]; if (x && x.v !== null) { const t = typeof x.v === 'string' && x.v.startsWith('Date(') ? 'date' : typeof x.v; if (t !== maj) row[c] = null; } });
   }
+  if (tq) { // only "select A,D,E" is used
+    const m = /^select\s+(.+)$/i.exec(tq); const pick = m[1].split(',').map((x) => colIdx(x.trim()) - c0);
+    for (let i = 0; i < grid.length; i++) grid[i] = pick.map((c) => grid[i][c] ?? null);
+    return wrap(grid.filter((row) => row.some((x) => x))); // empty rows dropped anywhere in the range
+  }
   while (grid.length && grid[grid.length - 1].every((x) => !x)) grid.pop(); // gviz trims trailing empty rows
   while (grid.length && grid[0].every((x) => !x)) grid.shift(); // ...and leading ones (seen on Raw_Tables)
+  if (sheet.startsWith('Hist_')) return wrap(grid.filter((row) => row.some((x) => x))); // seen live: interior empty rows dropped too
+  return wrap(grid);
+}
+function wrap(grid) {
   const body = { version: '0.6', status: 'ok', table: { cols: [], rows: grid.map((row) => ({ c: row.map((x) => (x ? { v: x.v, f: x.f ?? undefined } : null)) })) } };
   return `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify(body)});`;
 }
@@ -86,7 +95,7 @@ const rss = (feed) => {
 globalThis.fetch = async (url, opts = {}) => {
   const u = new URL(String(url));
   let body; let status = 200;
-  if (u.hostname === 'docs.google.com') body = gvizResponse(u.searchParams.get('sheet'), u.searchParams.get('range'));
+  if (u.hostname === 'docs.google.com') body = gvizResponse(u.searchParams.get('sheet'), u.searchParams.get('range'), u.searchParams.get('tq'));
   else if (u.hostname === 'www.nse.co.ke') body = NSE_HOME;
   else if (u.hostname === 'centralbank.go.ke' && u.pathname.endsWith('admin-ajax.php')) body = cbkApi(new URLSearchParams(opts.body || ''));
   else if (u.hostname.includes('yahoo') && u.pathname.includes('/spark')) {
@@ -100,7 +109,8 @@ globalThis.fetch = async (url, opts = {}) => {
   else { status = 404; body = 'nf'; }
   return { ok: status === 200, status, text: async () => body, json: async () => JSON.parse(body) };
 };
-process.env.SHEET_ID = 'TESTSHEET'; process.env.OUT = process.argv[2] || '/tmp/nmp-test.json';
+process.env.SHEET_ID = 'TESTSHEET'; process.env.HISTORY_CHUNK = '2'; // several chunks, so a row empty in one chunk is exercised
+process.env.OUT = process.argv[2] || '/tmp/nmp-test.json';
 process.env.CONFIG_OUT = process.env.OUT.replace(/[^/]+$/, 'mock-config.js');
 const mod = await import('../scripts/fetch-data.mjs');
 await mod.main();
@@ -159,7 +169,9 @@ assert.ok(readFileSync(process.env.CONFIG_OUT, 'utf8').includes('"feedUrl":""'))
 const hdir = process.env.OUT.replace(/[^/]+$/, 'history/');
 const hidx = JSON.parse(readFileSync(hdir + 'index.json', 'utf8'));
 assert.deepEqual([hidx.first, hidx.last, hidx.days], ['2026-12-11', '2026-12-16', 4]);
-assert.deepEqual(hidx.symbols.map((x) => x.s), ['ABSA', 'KCB', 'NASI', 'SCOM']);
+assert.deepEqual(hidx.symbols.map((x) => x.s), ['ABSA', 'KCB', 'NASI', 'NEWL', 'SCOM']);
+assert.equal(hidx.schema, 2);
+assert.deepEqual(JSON.parse(readFileSync(hdir + 'NEWL.json', 'utf8')).c, [9]);
 assert.ok(hidx.sectors.includes('Banking') && hidx.sectors.includes('Index'));
 const hs = JSON.parse(readFileSync(hdir + 'SCOM.json', 'utf8'));
 assert.deepEqual(hs.d, ['2026-12-11', '2026-12-14', '2026-12-15', '2026-12-16']);
@@ -169,5 +181,5 @@ assert.deepEqual(hs.p, [0.2, 0.94, 0.62, 0.77]);
 assert.equal(hs.sec, 'Telecommunication');
 const hk = JSON.parse(readFileSync(hdir + 'KCB.json', 'utf8'));
 assert.deepEqual(hk.v, [null, null, null, null]); assert.equal(hk.p[0], null); assert.equal(hk.p[1], +((69 / 68 - 1) * 100).toFixed(4));
-assert.deepEqual(d.historyIndex, { first: '2026-12-11', last: '2026-12-16', symbols: 4 });
+assert.deepEqual(d.historyIndex, { first: '2026-12-11', last: '2026-12-16', symbols: 5 });
 console.log('mock test passed');

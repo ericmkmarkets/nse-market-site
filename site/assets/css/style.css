@@ -371,6 +371,27 @@ svg.worldmap .mk text { font: 500 9px var(--mono); fill: var(--text); paint-orde
 .hist-chart.busy { opacity: .55; transition: opacity .2s; }
 svg.hist-svg { max-height: 300px; }
 svg.hist-svg path.hl, svg.chart path.hl { fill: none; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.hist-chart-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.hist-mode button { padding: 5px 12px; font-size: 12px; }
+.hist-plot { position: relative; }
+svg.hist-svg { touch-action: pan-y; cursor: crosshair; -webkit-tap-highlight-color: transparent; }
+svg.hist-svg:focus { outline: none; }
+svg.hist-svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+svg.hist-svg .hx-line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
+svg.hist-svg .hx-dot { stroke: var(--panel-2); stroke-width: 2; transition: r .12s; }
+.htip { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; min-width: 150px; max-width: min(280px, 92%); padding: 8px 10px; border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); box-shadow: var(--shadow), 0 6px 18px -8px rgba(0,0,0,.5);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 12px; line-height: 1.35; transition: transform .08s linear; }
+.htip-date { font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
+.htip-row { display: grid; grid-template-columns: 10px auto 1fr auto; align-items: center; gap: 6px; padding: 2px 0; opacity: .78; }
+.htip-row.hot { opacity: 1; }
+.htip-row.hot b, .htip-row.hot .htip-px { font-weight: 700; }
+.htip-row i { width: 10px; height: 10px; border-radius: 50%; }
+.htip-row b { font: 600 12px var(--mono); }
+.htip-px { text-align: right; font: 500 12px var(--mono); white-space: nowrap; }
+.htip-ch { font: 500 11px var(--mono); white-space: nowrap; }
+.htip-row small { grid-column: 2 / -1; font-size: 10px; }
+.htip-foot { margin-top: 5px; padding-top: 4px; border-top: 1px solid var(--line); font-size: 10px; color: var(--muted); }
 .hlegend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; }
 .hleg { display: inline-flex; align-items: center; gap: 6px; }
 .hleg i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }

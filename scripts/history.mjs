@@ -10,7 +10,11 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const CHUNK = 700; // date columns per gviz request
+const CHUNK = +process.env.HISTORY_CHUNK || 700; // date columns per gviz request
+// Bump when the file contents change meaning, so the next run rebuilds instead of carrying old files forward.
+// 2: rows matched by symbol (gviz drops rows that are empty across a whole chunk, which shifted every row below
+//    a newly listed counter onto its neighbour's prices in the older chunks).
+const SCHEMA = 2;
 
 export async function buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors = {}, outDir, pagesUrl = '', log = () => {} }) {
   const tabs = { c: 'Hist_Price', v: 'Hist_Volume', p: 'Hist_ChangePct' };
@@ -27,12 +31,24 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
   };
   const block = async (sheet, meta) => {
     const out = {}; meta.syms.forEach((s) => (out[s] = {}));
+    let positional = 0;
     for (let k = 0; k < meta.cols.length; k += CHUNK) {
       const part = meta.cols.slice(k, k + CHUNK);
       const a = part[0], z = part[part.length - 1];
-      const g = await gviz(sheet, `${colLetter(a)}${meta.start}:${colLetter(z)}${meta.end}`);
-      meta.syms.forEach((s, r) => part.forEach((ci) => { const v = cellNum(g[r]?.[ci - a] ?? null); if (v !== null) out[s][meta.hdr[ci]] = v; }));
+      // gviz silently drops rows that are empty in the requested range (e.g. a counter listed after this chunk's
+      // dates), so rows cannot be matched by position. Select column A with the dates and match by symbol.
+      let rows = null;
+      try {
+        const g = await gviz(sheet, `A${meta.start}:${colLetter(z)}${meta.end}`, `select A,${part.map(colLetter).join(',')}`);
+        rows = new Map(g.map((r) => [cellText(r[0]), r.slice(1)]));
+      } catch (e) {
+        const g = await gviz(sheet, `${colLetter(a)}${meta.start}:${colLetter(z)}${meta.end}`);
+        if (g.length !== meta.syms.length) throw new Error(`${sheet}: query failed (${e.message}) and the plain read returned ${g.length} of ${meta.syms.length} rows`);
+        rows = new Map(meta.syms.map((s, r) => [s, part.map((ci) => g[r]?.[ci - a] ?? null)])); positional++;
+      }
+      meta.syms.forEach((s) => { const r = rows.get(s); if (r) part.forEach((ci, j) => { const v = cellNum(r[j] ?? null); if (v !== null) out[s][meta.hdr[ci]] = v; }); });
     }
+    if (positional) log(`history: ${sheet} read by row position in ${positional} chunk(s)`);
     return out;
   };
 
@@ -44,7 +60,7 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
   if (pagesUrl && getJSON && !process.env.HISTORY_FORCE) {
     try {
       const prev = await getJSON(`${pagesUrl}/data/history/index.json?ts=${Date.now()}`, { timeout: 15000 });
-      if (prev?.last === last && prev?.first === first && prev?.days === P.cols.length && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3) {
+      if (prev?.schema === SCHEMA && prev?.last === last && prev?.first === first && prev?.days === P.cols.length && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3) {
         await mkdir(outDir, { recursive: true });
         await writeFile(join(outDir, 'index.json'), JSON.stringify(prev));
         for (const x of prev.symbols) {
@@ -82,7 +98,7 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
   }
   symbols.sort((a, b) => a.s.localeCompare(b.s));
   const index = {
-    builtAt: new Date().toISOString(), first, last, days: P.cols.length,
+    schema: SCHEMA, builtAt: new Date().toISOString(), first, last, days: P.cols.length,
     source: 'Google Sheet Hist_Price / Hist_Volume / Hist_ChangePct (Refinitiv backfill from 2010, then the daily archive)',
     sectors: [...new Set(symbols.map((x) => x.sec))].sort(), symbols,
   };
