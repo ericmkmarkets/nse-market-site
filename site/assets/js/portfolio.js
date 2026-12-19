@@ -9,6 +9,12 @@
   const SB = { url: CFG.supabaseUrl || '', key: CFG.supabaseKey || '' };
   const SB_SRC = 'assets/vendor/supabase-2.120.1.min.js';
   const LOCAL_KEY = 'mp-pf-local-v1';
+  const IDLE_MS = 5 * 60_000;   // sign out after 5 minutes without any activity (or 5 minutes away from the page)
+  const LEAVE_MS = 30_000;      // leaving the page counts as signing out; 30 s grace so a refresh keeps you in
+  const SS = (() => { try { sessionStorage.setItem('mp-t', '1'); sessionStorage.removeItem('mp-t'); return sessionStorage; } catch { return null; } })();
+  // Sessions live in this tab only (sessionStorage), never as a remembered default account in localStorage.
+  try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k) || k === LOCAL_KEY + '-on').forEach((k) => localStorage.removeItem(k)); } catch {}
+  const tabStore = { getItem: (k) => SS?.getItem(k) ?? null, setItem: (k, v) => SS?.setItem(k, v), removeItem: (k) => SS?.removeItem(k) };
   const KIND_LABEL = { deposit: 'Deposit', withdrawal: 'Withdrawal', buy: 'Buy', sell: 'Sell', fee: 'Fee / charge', income: 'Other income', dividend: 'Dividend' };
 
   // ---------- small helpers ----------
@@ -68,7 +74,7 @@
 
   async function cloudStore() {
     await loadScript(SB_SRC);
-    const sb = window.supabase.createClient(SB.url, SB.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+    const sb = window.supabase.createClient(SB.url, SB.key, { auth: { persistSession: true, storage: tabStore, storageKey: 'mp-pf-auth', autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
     const redirect = `${location.origin}${location.pathname}?pf=1`;
     const store = {
       kind: 'cloud', sb,
@@ -77,7 +83,8 @@
       async signUp(email, password, name) { const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name }, emailRedirectTo: redirect } }); if (error) throw error; return data; },
       async reset(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect }); if (error) throw error; },
       async setPassword(password) { const { error } = await sb.auth.updateUser({ password }); if (error) throw error; },
-      async signOut() { await sb.auth.signOut(); },
+      async signOut() { try { await sb.auth.signOut({ scope: 'local' }); } catch {} tabStore.removeItem('mp-pf-auth'); },
+      async setName(name) { try { await sb.auth.updateUser({ data: { display_name: name } }); } catch {} },
       async load() {
         const uid = S.user.id; const all = [];
         for (let from = 0; ; from += 1000) {
@@ -102,7 +109,7 @@
     };
     sb.auth.onAuthStateChange((evt, session) => {
       if (evt === 'PASSWORD_RECOVERY') { openPortfolio(); newPasswordModal(); }
-      if (evt === 'SIGNED_OUT') { S.user = null; S.txns = []; if (S.open) { draw(); authModal(); } }
+      if (evt === 'SIGNED_OUT' && S.user) { S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; if (S.open) { draw(); authModal(); } }
       if (evt === 'SIGNED_IN' && session && !S.user) { S.user = session.user; afterLogin(); }
     });
     return store;
@@ -113,9 +120,10 @@
     const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
     return {
       kind: 'local',
-      async session() { return localStorage.getItem(LOCAL_KEY + '-on') ? { id: 'local', email: 'This device only' } : null; },
-      async signIn() { localStorage.setItem(LOCAL_KEY + '-on', '1'); return { id: 'local', email: 'This device only' }; },
-      async signOut() { localStorage.removeItem(LOCAL_KEY + '-on'); S.user = null; S.txns = []; },
+      async session() { return tabStore.getItem(LOCAL_KEY + '-on') ? { id: 'local', email: 'This device only' } : null; },
+      async signIn() { tabStore.setItem(LOCAL_KEY + '-on', '1'); return { id: 'local', email: 'This device only' }; },
+      async signOut() { tabStore.removeItem(LOCAL_KEY + '-on'); },
+      async setName() {},
       async load() { const d = read(); return { txns: d.txns, profile: d.profile }; },
       async add(rows) {
         const d = read(); const keys = new Set(d.txns.filter((t) => t.ref).map((t) => `${t.broker}|${t.kind}|${t.ref}`)); let n = 0;
@@ -125,7 +133,7 @@
       async remove(ids) { const d = read(); const s = new Set(ids); d.txns = d.txns.filter((t) => !s.has(t.id)); write(d); },
       async update(ids, patch) { const d = read(); const s = new Set(ids); d.txns.forEach((t) => { if (s.has(t.id)) Object.assign(t, patch.symbol !== undefined ? { symbol: patch.symbol } : patch); }); write(d); },
       async saveProfile(p) { const d = read(); d.profile = p; write(d); },
-      wipe() { localStorage.removeItem(LOCAL_KEY); localStorage.removeItem(LOCAL_KEY + '-on'); },
+      wipe() { localStorage.removeItem(LOCAL_KEY); tabStore.removeItem(LOCAL_KEY + '-on'); },
     };
   }
 
@@ -143,6 +151,7 @@
       <div class="pf-top">
         <button class="pf-back" data-act="close" aria-label="Back to markets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Markets</span></button>
         <h2 class="pf-title">My <em>Portfolio</em> <span class="pf-verified" title="Private to your account" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 2.1 3.2-.4.9 3.1 2.8 1.6-1 3 1 3-2.8 1.6-.9 3.1-3.2-.4L12 22l-2.4-2.1-3.2.4-.9-3.1L2.7 15.6l1-3-1-3 2.8-1.6.9-3.1 3.2.4z"/><path class="tick" d="M8 12.5l2.6 2.5L16 9.5"/></svg></span></h2>
+        <p class="pf-hello" id="pfHello" aria-live="polite"></p>
         <div class="pf-actions">
           <div class="pf-bpick" id="pfBrokerFilter"></div>
           <button class="pill-btn" data-act="add">＋ Transaction</button>
@@ -186,9 +195,10 @@
 
   async function start() {
     if (S.user) { draw(); return; }
+    if (awayTooLong()) await forgetSession();
     const store = await ensureStore();
     let user = store ? await store.session() : null;
-    if (!user && localStorage.getItem(LOCAL_KEY + '-on')) { S.store = localStore(); user = await S.store.session(); }
+    if (!user && tabStore.getItem(LOCAL_KEY + '-on')) { S.store = localStore(); user = await S.store.session(); }
     if (user) { S.user = user; await afterLogin(); return; }
     draw(); authModal();
   }
@@ -199,9 +209,61 @@
       S.txns = txns; S.profile = { display_name: '', brokers: [], aliases: {}, ...profile };
     } catch (e) { console.error(e); toast(friendly(e)); }
     if (!S.data) { try { S.data = await (await fetch(`data/latest.json?t=${Date.now()}`, { cache: 'no-store' })).json(); } catch {} }
-    draw();
-    if (!S.txns.length) onboardModal();
+    touch(); draw();
+    const first = firstName();
+    if (!first && S.store.kind === 'cloud') nameModal();
+    else { greetToast(); if (!S.txns.length) onboardModal(); }
   }
+
+  // ---------- greeting ----------
+  const firstName = () => String(S.profile.display_name || S.user?.user_metadata?.display_name || '').trim().split(/\s+/)[0] || '';
+  function greeting(name) {
+    const hr = +new Date().toLocaleString('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', hour12: false });
+    const part = hr < 5 ? 'Up late' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const day = new Date().toLocaleString('en-GB', { timeZone: 'Africa/Nairobi', weekday: 'long' });
+    if (!name) return hr < 5 ? 'Up late? Markets open at 9:30' : `${part}`;
+    const n = name;
+    const opts = [`${part}, ${n}`, `${part}, ${n}`, `Hello, ${n}`, `Welcome back, ${n}`, `How is the day going, ${n}?`, `Happy ${day}, ${n}`];
+    if (hr < 5) return `Up late, ${n}? Markets open at 9:30`;
+    return opts[Math.floor(Math.random() * opts.length)];
+  }
+  function greetToast() { const n = firstName(); if (n || S.store?.kind === 'local') toast(`${greeting(n)} 👋`); }
+  function nameModal() {
+    const m = modal(`<h3>What should we call you?</h3><p class="muted small">Used only to greet you when you sign in.</p><form novalidate><label class="pf-f"><span>Your name</span><input class="input" name="n" autocomplete="name" maxlength="80" required></label><p class="pf-err" role="alert"></p><div class="pf-row end"><button class="pf-btn">Save</button></div></form>`, { locked: true });
+    m.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault(); const n = e.target.n.value.trim(); if (n.length < 2) { m.querySelector('.pf-err').textContent = 'Enter your name.'; return; }
+      S.profile.display_name = n; try { await S.store.saveProfile(S.profile); await S.store.setName(n); } catch (x) { console.warn(x); }
+      closeModal(); draw(); greetToast(); if (!S.txns.length) onboardModal();
+    });
+  }
+
+  // ---------- automatic sign-out (5 min idle, or leaving the page) ----------
+  const ACT_KEY = 'mp-pf-active'; const LEFT_KEY = 'mp-pf-left';
+  let lastAct = Date.now(); let idleTimer = null;
+  function touch() { lastAct = Date.now(); try { SS?.setItem(ACT_KEY, String(lastAct)); SS?.removeItem(LEFT_KEY); } catch {} }
+  function awayTooLong() {
+    const now = Date.now(); const act = +(SS?.getItem(ACT_KEY) || 0); const left = +(SS?.getItem(LEFT_KEY) || 0);
+    return (left && now - left > LEAVE_MS) || (act && now - act > IDLE_MS);
+  }
+  async function forgetSession() {
+    try { if (!S.store) await ensureStore(); await S.store?.signOut(); } catch {}
+    tabStore.removeItem('mp-pf-auth'); tabStore.removeItem(LOCAL_KEY + '-on'); SS?.removeItem(ACT_KEY); SS?.removeItem(LEFT_KEY);
+  }
+  async function autoSignOut(reason) {
+    if (!S.user) return;
+    await forgetSession();
+    S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null;
+    closeModal(); draw(); if (S.open) authModal();
+    toast(reason);
+  }
+  function checkIdle() { if (S.user && Date.now() - lastAct > IDLE_MS) autoSignOut('Signed out after 5 minutes without activity. Sign in again to continue.'); }
+  let lastTouchWrite = 0;
+  const onAct = () => { if (!S.user || document.hidden) return; lastAct = Date.now(); if (lastAct - lastTouchWrite > 5000) { lastTouchWrite = lastAct; touch(); } };
+  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((ev) => document.addEventListener(ev, onAct, { passive: true, capture: true }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { try { SS?.setItem(ACT_KEY, String(lastAct)); } catch {} } else checkIdle(); });
+  window.addEventListener('pagehide', () => { if (S.user) { try { SS?.setItem(LEFT_KEY, String(Date.now())); SS?.setItem(ACT_KEY, String(lastAct)); } catch {} } });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && S.user && awayTooLong()) autoSignOut('Signed out because you left the page. Sign in again to continue.'); });
+  idleTimer = setInterval(checkIdle, 15_000);
 
   // ---------- account menu ----------
   function acctMenu() {
@@ -212,11 +274,11 @@
     m.classList.toggle('open', open);
     m.onclick = async (e) => {
       const k = e.target.closest('button')?.dataset.m; if (!k) return; m.classList.remove('open');
-      if (k === 'out') { await S.store.signOut(); S.user = null; S.txns = []; S.store = null; draw(); authModal(); toast('Signed out'); }
+      if (k === 'out') { await forgetSession(); S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null; draw(); authModal(); toast('Signed out'); }
       if (k === 'in') authModal();
       if (k === 'brokers') brokersModal();
       if (k === 'export') exportCsv();
-      if (k === 'wipe') confirmModal('Delete everything saved on this device?', 'This removes the transactions stored in this browser. It cannot be undone.', 'Delete', () => { S.store.wipe(); S.user = null; S.txns = []; S.store = null; draw(); authModal(); });
+      if (k === 'wipe') confirmModal('Delete everything saved on this device?', 'This removes the transactions stored in this browser. It cannot be undone.', 'Delete', () => { S.store.wipe(); S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null; draw(); authModal(); });
     };
     const off = (e) => { if (!m.contains(e.target)) { m.classList.remove('open'); document.removeEventListener('click', off); } };
     if (open) setTimeout(() => document.addEventListener('click', off), 0);
@@ -251,8 +313,8 @@
         <div class="pf-auth-form">
           ${cloud ? `<div class="seg pf-tabs" role="tablist"><button data-t="in" class="${tab === 'in' ? 'on' : ''}">Sign in</button><button data-t="up" class="${tab === 'up' ? 'on' : ''}">Create account</button></div>
           <form novalidate>
-            <label class="pf-f up-only"><span>Your name</span><input class="input" name="name" autocomplete="name" maxlength="80"></label>
-            <label class="pf-f"><span>Email</span><input class="input" name="email" type="email" autocomplete="email" required></label>
+            <label class="pf-f up-only"><span>Your name</span><input class="input" name="name" autocomplete="name" maxlength="80" placeholder="e.g. Eric"></label>
+            <label class="pf-f"><span>Email</span><input class="input" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required value=""></label>
             <label class="pf-f"><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" minlength="8" required></label>
             <label class="pf-f up-only"><span>Confirm password</span><input class="input" name="password2" type="password" autocomplete="new-password" minlength="8"></label>
             <p class="pf-err" role="alert"></p>
@@ -261,7 +323,7 @@
           </form>` : `<p class="kicker">Accounts</p><p class="muted small">Online accounts are not switched on for this site yet. You can still use the tracker: your data stays in this browser on this device.</p>`}
           <div class="pf-or"><span>or</span></div>
           <button class="pill-btn pf-local" type="button">Use on this device only (no account)</button>
-          <p class="muted tiny">Statements are read in your browser. Only the transactions are saved, never the file.</p>
+          <p class="muted tiny">Statements are read in your browser. Only the transactions are saved, never the file. For your security you are signed out when you leave the page or after 5 minutes without activity.</p>
         </div>
       </div>`, { wide: true, cls: 'auth' });
     const setTab = (t) => { tab = t; m.classList.toggle('mode-up', t === 'up'); $$('.pf-tabs button', m).forEach((b) => b.classList.toggle('on', b.dataset.t === t)); const sb = m.querySelector('[type=submit]'); if (sb) sb.textContent = t === 'in' ? 'Sign in' : 'Create account'; const pw = m.querySelector('[name=password]'); if (pw) pw.autocomplete = t === 'in' ? 'current-password' : 'new-password'; const er = m.querySelector('.pf-err'); if (er) { er.className = 'pf-err'; er.textContent = ''; } };
@@ -279,6 +341,7 @@
       const email = f.email.value.trim(); const pw = f.password.value;
       if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
       if (pw.length < 8) { err.textContent = 'Use at least 8 characters for the password.'; return; }
+      if (tab === 'up' && f.name.value.trim().length < 2) { err.textContent = 'Enter your name so we can greet you.'; return; }
       if (tab === 'up' && pw !== f.password2.value) { err.textContent = 'The two passwords do not match.'; return; }
       const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Please wait…';
       try {
@@ -498,6 +561,7 @@
     const body = $('#pfBody', root);
     const fh = $('#pfBrokerFilter', root);
     root.classList.toggle('signed-out', !S.user);
+    const hello = $('#pfHello', root); if (hello) { if (S.user) { if (!hello.dataset.u || hello.dataset.u !== S.user.id) { hello.dataset.u = S.user.id; hello.textContent = greeting(firstName()); } } else { hello.textContent = ''; hello.dataset.u = ''; } }
     if (!S.user) { fh.innerHTML = ''; body.innerHTML = `<div class="pf-locked"><span class="brand-mark" aria-hidden="true"></span><h3>Sign in to see your portfolio</h3><p class="muted">Your holdings, profit and loss and transaction history are private to your account.</p><button class="pf-btn" data-act="signin">Sign in or create account</button></div>`; return; }
     const brokersUsed = [...new Set([...(S.profile.brokers || []), ...S.txns.map((t) => t.broker)])];
     if (S.broker !== 'all' && !brokersUsed.includes(S.broker)) S.broker = 'all';

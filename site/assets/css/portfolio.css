@@ -12,7 +12,7 @@ body.pf-on { overflow: hidden; }
   radial-gradient(900px 500px at -10% 10%, color-mix(in srgb, var(--gold) 8%, transparent), transparent 60%), var(--bg);
   opacity: 0; transform: translateY(16px); transition: opacity .3s var(--ease), transform .3s var(--ease); }
 .pf.show { opacity: 1; transform: none; }
-.pf-top { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px clamp(14px, 3vw, 32px);
+.pf-top { position: sticky; top: 0; z-index: 40; isolation: isolate; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px clamp(14px, 3vw, 32px);
   background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .pf-back { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; height: 36px; padding: 0 14px 0 8px; font: 500 13px var(--sans); cursor: pointer; }
 .pf-back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
@@ -24,7 +24,7 @@ body.pf-on { overflow: hidden; }
 .pf-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pf.signed-out .pf-actions > :not(.pf-acct) { display: none; }
 .pf-acct { position: relative; }
-.pf-acct-menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 240px; padding: 10px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); display: none; z-index: 5; }
+.pf-acct-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; min-width: 240px; padding: 10px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); display: none; }
 .pf-acct-menu.open { display: block; }
 .pf-acct-menu p { margin: 4px 6px 10px; word-break: break-all; }
 .pf-acct-menu button { display: block; width: 100%; text-align: left; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 14px var(--sans); cursor: pointer; }
@@ -174,7 +174,7 @@ body.pf-on { overflow: hidden; }
 .pf-dd-btn > span:not(.pf-logo) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-dd-btn:hover, .pf-dd.open .pf-dd-btn { border-color: var(--accent); }
 .pf-dd.open .chev { transform: rotate(180deg); }
-.pf-dd-menu { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 10; margin: 0; padding: 6px; list-style: none; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); max-height: 320px; overflow: auto; display: none; min-width: 260px; }
+.pf-dd-menu { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 50; margin: 0; padding: 6px; list-style: none; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); max-height: 320px; overflow: auto; display: none; min-width: 260px; }
 .pf-dd.open .pf-dd-menu { display: block; animation: pfIn .18s var(--ease); }
 .pf-dd-menu li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; font-size: 14px; outline: none; }
 .pf-dd-menu li:hover, .pf-dd-menu li:focus { background: var(--panel-2); }
@@ -233,4 +233,11 @@ body.pf-on { overflow: hidden; }
 .pf-mini span { font-size: 11px; color: var(--muted); }
 .pf-mini b { font: 600 14px var(--mono); }
 @media (max-width: 720px) { .pf-actions { margin-left: 0; width: 100%; } .pf-top .pf-dd { flex: 1 1 100%; } .pf-title { flex: 1; } }
-@media (max-width: 720px) { .pf-top { position: static; } }
+@media (max-width: 720px) { .pf-top { position: relative; } }  /* not sticky on phones, but still above the cards */
+
+/* dropdowns inside the body (forms, cards) open above later cards */
+.pf-body { position: relative; z-index: 1; }
+.pf-dd.open, .pf-acct:has(.pf-acct-menu.open) { position: relative; z-index: 60; }
+.pf-hello { margin: 0; font: italic 500 15px var(--serif); color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; animation: pfIn .5s var(--ease) both; }
+.pf-hello:empty { display: none; }
+@media (max-width: 720px) { .pf-hello { order: 3; max-width: 100%; flex-basis: 100%; } }
