@@ -1,0 +1,25 @@
+name: Probe CBK (temporary)
+on:
+  push:
+    branches: [claude/project-thread-5ppk7d]
+    paths: ['.github/workflows/probe-cbk.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA='Mozilla/5.0 (compatible; nse-market-site/1.0)'
+          BUA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+          for u in https://www.centralbank.go.ke/ https://centralbank.go.ke/ https://centralbank.go.ke/statistics/treasury-bills-average-rates/; do
+            for a in "$UA" "$BUA"; do
+              curl -sS -D h.txt -o b.html -w '%{http_code} %{size_download} %{url_effective}' -A "$a" "$u" > w.txt || true
+              krm=$(grep -c 'krm-value' b.html || true)
+              echo "::notice title=GET $u ($(echo $a|cut -c1-20))::$(cat w.txt) krm=$krm | $(grep -iE '^(location|server|x-sucuri[a-z-]*|set-cookie):' h.txt | tr '\r\n' '  ' | cut -c1-400) | body: $(head -c 700 b.html | tr '\r\n' '  ')"
+            done
+          done
+          r=$(curl -sS -A "$UA" -X POST https://centralbank.go.ke/wp-admin/admin-ajax.php -d action=statistics_datatable -d post_id=16267 -d draw=1 -d start=0 -d length=3 -d 'order[0][column]=0' -d 'order[0][dir]=desc' -w ' HTTP%{http_code}' | head -c 600 | tr '\r\n' '  ')
+          echo "::notice title=POST admin-ajax::$r"
+          r=$(curl -sS -L -A "$UA" -X POST https://centralbank.go.ke/wp-admin/admin-ajax.php -d action=statistics_datatable -d post_id=16267 -d draw=1 -d start=0 -d length=3 -w ' HTTP%{http_code}' | head -c 600 | tr '\r\n' '  ')
+          echo "::notice title=POST admin-ajax -L::$r"
+          r=$(curl -sS -A "$UA" "https://query1.finance.yahoo.com/v8/finance/chart/KES=X?range=5d&interval=1d" -w ' HTTP%{http_code}' | head -c 300)
+          echo "::notice title=yahoo::$r"
