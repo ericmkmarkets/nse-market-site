@@ -614,14 +614,34 @@ async function main() {
   // config.js: the Apps Script live feed URL (repo secret FEED_URL), read by the page
   const feedUrl = /^https:\/\/script\.google(usercontent)?\.com\//.test(process.env.FEED_URL || '') ? process.env.FEED_URL : '';
   // Portfolio sign-in: Supabase project URL + public anon/publishable key (safe to publish; Row Level Security protects the data)
-  const supabaseUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test((process.env.SUPABASE_URL || '').trim()) ? process.env.SUPABASE_URL.trim().replace(/\/$/, '') : '';
-  const supabaseKey = /^(eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_publishable_[\w-]+)$/.test((process.env.SUPABASE_ANON_KEY || '').trim()) ? process.env.SUPABASE_ANON_KEY.trim() : '';
+  const sb = supabaseConfig(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+  const supabaseUrl = sb.url; const supabaseKey = sb.key;
+  if (sb.problem) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : 'off'} | errors=${out.errors.length}`);
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
 }
 
 export { main };
 if (import.meta.url === `file://${process.argv[1]}`) {
   main().catch((e) => { console.error(e); process.exit(1); });
+}
+
+// Reads the Supabase settings leniently (quotes, spaces, a pasted /rest/v1 path) and says exactly what is wrong.
+// Never accepts a secret/service_role key: that one bypasses Row Level Security and must not reach a public page.
+export function supabaseConfig(rawUrl, rawKey) {
+  const clean = (v) => String(v ?? '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+  const u = clean(rawUrl); const k = clean(rawKey).replace(/\s+/g, '');
+  const m = /^(?:https?:\/\/)?([a-z0-9-]+)\.supabase\.co(?:[/?#].*)?$/i.exec(u) || /supabase\.com\/dashboard\/project\/([a-z0-9]+)/i.exec(u); // also a pasted dashboard link
+  let role = '';
+  if (/^eyJ/.test(k)) { try { role = JSON.parse(Buffer.from(k.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')).role || ''; } catch { role = '?'; } }
+  const keyOk = /^sb_publishable_[\w-]+$/.test(k) || (/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(k) && role === 'anon');
+  const problems = [];
+  if (!u) problems.push('SUPABASE_URL is empty (add it under Settings > Secrets and variables > Actions, Variables or Repository secrets, not an environment)');
+  else if (!m) problems.push(`SUPABASE_URL is not a Supabase project URL (expected https://<project-ref>.supabase.co; got something starting "${u.slice(0, 12)}…", ${u.length} chars)`);
+  if (!k) problems.push('SUPABASE_ANON_KEY is empty (add it the same way)');
+  else if (/^sb_secret_/.test(k) || role === 'service_role') problems.push('SUPABASE_ANON_KEY is the SECRET/service_role key: replace it with the anon or publishable key and rotate the secret key in Supabase');
+  else if (!keyOk) problems.push(`SUPABASE_ANON_KEY is not an anon/publishable key (starts "${k.slice(0, 6)}…", ${k.length} chars)`);
+  const ok = !problems.length;
+  return { url: ok ? `https://${m[1].toLowerCase()}.supabase.co` : '', key: ok ? k : '', problem: problems.join('; '), short: !u && !k ? 'not set' : problems.length ? 'value problem, see warning' : '' };
 }
