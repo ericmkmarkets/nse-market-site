@@ -616,7 +616,7 @@ async function main() {
   // Portfolio sign-in: Supabase project URL + public anon/publishable key (safe to publish; Row Level Security protects the data)
   const sb = supabaseConfig(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
   const supabaseUrl = sb.url; const supabaseKey = sb.key;
-  if (sb.problem) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
+  if (sb.problem && !process.env.CONFIG_OUT) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
   console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
