@@ -132,7 +132,7 @@ a { color: var(--accent); }
 /* movers */
 .movers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 8px 0 18px; }
 .mover-col h4 { margin: 0 0 8px; font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.mover { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; position: relative; overflow: hidden; }
+.mover { display: grid; grid-template-columns: 104px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; position: relative; overflow: hidden; }
 .mover .bar { position: absolute; inset: 0 auto 0 0; width: 100%; z-index: 0; opacity: .5; transform-origin: left; transform: scaleX(0); transition: transform 1s var(--ease); }
 .in .mover .bar { transform: scaleX(var(--w, 0)); }
 .mover > * { position: relative; z-index: 1; }
@@ -145,8 +145,27 @@ a { color: var(--accent); }
 table.data { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 table.data th { position: sticky; top: 0; z-index: 1; background: var(--panel-2); text-align: right; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 11px 12px; white-space: nowrap; cursor: pointer; user-select: none; }
 table.data th.l, table.data td.l { text-align: left; }
-table.data th[aria-sort="ascending"]::after { content: " ▲"; color: var(--accent); }
-table.data th[aria-sort="descending"]::after { content: " ▼"; color: var(--accent); }
+table.data th { cursor: default; }
+table.data th.tx-sort { cursor: pointer; }
+table.data th.tx-sort:hover { color: var(--text); }
+table.data th .tx-ind { display: inline-block; width: 1.1em; text-align: center; opacity: .45; }
+table.data th.tx-sort .tx-ind::after { content: "↕"; }
+table.data th[aria-sort="ascending"] .tx-ind::after { content: "▲"; }
+table.data th[aria-sort="descending"] .tx-ind::after { content: "▼"; }
+table.data th.tx-on { color: var(--text); }
+table.data th.tx-on .tx-ind { opacity: 1; color: var(--accent); }
+table.data tr.tx-hide { display: none; }
+.tx-more { display: flex; justify-content: center; margin: 10px 0 4px; }
+.tx-more .pill-btn span { font-size: 10px; margin-left: 4px; }
+/* company logos (logos.js): initials underneath, website icon on top */
+.tlogo { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--s, 22px); height: var(--s, 22px); border-radius: 6px; overflow: hidden; vertical-align: middle; background: hsl(var(--h, 20) 45% 34%); color: #fff; font: 700 calc(var(--s, 22px) * .36) var(--sans); letter-spacing: -.02em; }
+.tlogo i { font-style: normal; }
+.tlogo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; padding: 2px; opacity: 0; transition: opacity .3s; }
+.tlogo img.ok { opacity: 1; }
+.symcell { display: inline-flex; align-items: center; gap: 8px; }
+.mover .symcell b { font: 600 14px var(--mono); }
+.tile .tlogo { --s: 18px; margin-bottom: 4px; }
+.tape-item .tlogo { --s: 16px; margin-right: 6px; border-radius: 4px; }
 table.data td { padding: 10px 12px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.data tr { transition: background .2s; }
 table.data tbody tr:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
@@ -351,7 +370,7 @@ svg.worldmap .mk text { font: 500 9px var(--mono); fill: var(--text); paint-orde
 .hist-dl .pill-btn.busy { opacity: .6; cursor: progress; }
 .hist-chart.busy { opacity: .55; transition: opacity .2s; }
 svg.hist-svg { max-height: 300px; }
-svg.hist-svg path.hl { fill: none; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+svg.hist-svg path.hl, svg.chart path.hl { fill: none; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .hlegend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; }
 .hleg { display: inline-flex; align-items: center; gap: 6px; }
 .hleg i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }

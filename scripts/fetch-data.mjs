@@ -14,6 +14,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { buildNews } from './news.mjs';
 import { buildHistory } from './history.mjs';
+import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
 const PAGES_URL = (process.env.PAGES_URL || '').replace(/\/$/, '');
@@ -235,6 +236,9 @@ export function numericDateOrder(list) {
 }
 export function normDate(s, order = 'mdy') {
   const str = String(s || '').trim();
+  const mm = /^(?:(\d{1,2})\s+)?([A-Za-z]{3})[A-Za-z]*,?\s+(\d{4})$/.exec(str); // "November 2026", "8 Dec 2026"
+  const MI = mm ? ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(mm[2].toLowerCase()) : -1;
+  if (MI >= 0) return `${mm[3]}-${String(MI + 1).padStart(2, '0')}${mm[1] ? `-${mm[1].padStart(2, '0')}` : ''}`;
   const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(str);
   if (!m) return str;
   const [mo, d] = order === 'dmy' ? [+m[2], +m[1]] : [+m[1], +m[2]];
@@ -256,7 +260,7 @@ async function sheetEquities() {
   const asOf = (colA.find((s) => /RAW TABLES/i.test(s)) || '').match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})? ?EAT/)?.[0] || null;
   const rows = [];
   for (const r of g) {
-    const sym = cellText(r[0]); if (!sym) continue;
+    const sym = cellText(r[0]); if (!sym || /^symbol$/i.test(sym)) continue;
     const price = cellNum(r[1]); const chg = cellNum(r[2]); const prev = cellNum(r[3]); let pct = cellNum(r[4]);
     const calc = price !== null && prev ? (price / prev - 1) * 100 : null;
     if (pct === null || (calc !== null && Math.abs(calc - pct) > 0.06)) pct = calc;
@@ -372,39 +376,6 @@ async function sheetNseIndices() {
     .filter((r) => r.name && r.level !== null);
 }
 
-/** CBK home page "Key rates" box -> [{key, value, asOf}] (lenient text match; unmatched rows are skipped). */
-export function parseCbkRates(html) {
-  const txt = htmlText(html);
-  const want = [
-    ['cbr', /(?:Central Bank Rate|\bCBR\b)/i], ['kesonia', /KESONIA/i], ['tbill91', /91[- ]?Day T-?Bill/i],
-    ['inflation', /Inflation(?: Rate)?/i], ['interbank', /Interbank(?: Rate)?/i],
-  ];
-  const out = [];
-  for (const [key, re] of want) {
-    const m = new RegExp(`${re.source}[^0-9%]{0,40}?(\\d{1,2}(?:\\.\\d{1,4})?)\\s*%\\s*((?:\\d{1,2}\\s+)?[A-Za-z]{3,9},?\\s+\\d{4})?`, 'i').exec(txt);
-    if (!m) continue;
-    const value = parseFloat(m[1]); if (!(value > 0 && value < 40)) continue;
-    let asOf = '';
-    const dm = /^(?:(\d{1,2})\s+)?([A-Za-z]{3})[A-Za-z]*,?\s+(\d{4})$/.exec((m[2] || '').trim());
-    if (dm && MON[dm[2].toUpperCase()]) asOf = dm[1] ? iso(dm[3], MON[dm[2].toUpperCase()], dm[1]) : `${dm[3]}-${String(MON[dm[2].toUpperCase()]).padStart(2, '0')}`;
-    out.push({ key, value, asOf });
-  }
-  return out;
-}
-const MACRO_NAMES = { cbr: [/central bank rate|^cbr/i, 'Central Bank Rate (%)'], kesonia: [/kesonia/i, 'KESONIA (%)'], tbill91: [/91/i, '91-Day T-Bill (%)'], inflation: [/inflation/i, 'Inflation Rate (%)'], interbank: [/interbank/i, 'Interbank Rate (%)'] };
-// newer-or-equal CBK value replaces the sheet's; dates compare as yyyy-MM(-dd) strings
-export function mergeCbk(rows, cbk) {
-  const out = rows.map((r) => ({ ...r }));
-  for (const c of cbk) {
-    const [re, label] = MACRO_NAMES[c.key];
-    const r = out.find((x) => re.test(x.name));
-    if (!r) { if (c.key !== 'interbank') out.push({ name: label, value: c.value, asOf: c.asOf, src: 'CBK website' }); continue; }
-    const a = /^\d{4}-\d{2}/.test(r.asOf || '') ? r.asOf : '';
-    if (c.asOf && (!a || c.asOf.slice(0, a.length) >= a.slice(0, c.asOf.length))) Object.assign(r, { value: c.value, asOf: c.asOf, src: 'CBK website' });
-  }
-  return out;
-}
-
 // Last resort: index rows kept in Hist_Price (one column per day), so the cards never go blank.
 function histIndexRows(hist) {
   if (!hist?.series) return [];
@@ -432,6 +403,35 @@ export function mergeIndices(cands) {
   }
   const order = ['NASI', 'NSE20', 'NSE25', 'NSE10'];
   return [...best.entries()].sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99)).map((e) => e[1]);
+}
+
+// ---------- CBK tabs written by apps-script/CbkFeeds.gs ----------
+// Each tab: header row 1, first column Date (text yyyy-MM-dd, yyyy-MM or yyyy-Qn), then the
+// table's columns in CBK_TABLES order (year/month/quarter folded into Date).
+export const CBK_TABS = { tbills: 'CBK_TBills', bonds: 'CBK_Bonds', cbr: 'CBK_CBR', inflation: 'CBK_Inflation', bankRates: 'CBK_BankRates', remittances: 'CBK_Remittances', gdpQuarterly: 'CBK_GDP', trade: 'CBK_Trade' };
+export const cbkTabCols = (key) => ['date', ...CBK_TABLES[key].cols.filter((c) => !['date', 'year', 'month', 'quarter'].includes(c))];
+async function sheetCbk() {
+  const T = {};
+  for (const [key, tab] of Object.entries(CBK_TABS)) {
+    if (!(await tabExists(tab))) continue;
+    const t = await readTable(tab, { lastCol: 'J', maxRows: 600 });
+    const cols = cbkTabCols(key);
+    T[key] = t.rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, ['date', 'maturity', 'issue', 'isin'].includes(c) ? cellText(r[i]) : cellNum(r[i])])))
+      .filter((o) => o.date).sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+  if (!Object.keys(T).length) throw new Error('no CBK_* tabs in the sheet yet');
+  return shapeCbk(T);
+}
+async function sheetCbkFx() {
+  const t = await readTable('CBK_FX', { lastCol: 'F' });
+  const rows = t.rows.map((r) => ({ date: cellText(r[0]), code: cellText(r[1]), name: cellText(r[2]), rate: cellNum(r[3]), prev: cellNum(r[4]), pct: cellNum(r[5]) })).filter((r) => r.name && r.rate !== null);
+  return rows.length ? { asOf: rows.map((r) => r.date).sort().pop(), rows } : null;
+}
+// Dashboard FX rows (USD/KES ...) get the day's change from the CBK_FX list when it has them.
+function withFxChange(rows, fx) {
+  if (!fx?.rows?.length) return rows;
+  const code = (n) => (/USD/.test(n) ? 'USD' : /GBP/.test(n) ? 'GBP' : /EUR/.test(n) ? 'EUR' : /JPY/.test(n) ? 'JPY' : /UGX/.test(n) ? 'UGX' : /TZS/.test(n) ? 'TZS' : /RWF/.test(n) ? 'RWF' : /ZAR/.test(n) ? 'ZAR' : '');
+  return rows.map((r) => { if (/%/.test(r.name)) return r; const f = fx.rows.find((x) => x.code === code(r.name)); return f && isFinite(f.pct) && f.pct !== null ? { ...r, pct: f.pct } : r; });
 }
 
 // ---------- world markets (map panels) ----------
@@ -525,8 +525,28 @@ async function main() {
       out.sections.indices = { asOf: idx.map((r) => r.asOf).sort().pop() || null, source: `${srcs} (end of day)`, rows: idx };
     }
     const macro = await step('macro', sheetMacro);
-    const cbk = await step('macro (cbk.go.ke)', async () => { const r = parseCbkRates(await getTextLenient('https://www.centralbank.go.ke/', { timeout: 20000 })); if (!r.length) throw new Error('key rates not found'); return r; });
-    if (macro || cbk) out.sections.macro = { asOf: out.status?.sheetTime || null, source: cbk ? 'Central Bank of Kenya (website + Google Sheet)' : 'Central Bank of Kenya via Google Sheet', rows: mergeCbk(macro || [], cbk || []) };
+    // CBK: the public statistics API answers runners (the HTML pages do not, see cbk.mjs);
+    // the sheet's CBK_* tabs (apps-script/CbkFeeds.gs) are the fallback and the only FX list.
+    let cbk = await step('cbk (statistics API)', async () => {
+      const r = await buildCbk({ log });
+      if (!r.tables) throw new Error(r.errors.join('; ') || 'no tables');
+      if (r.errors.length) warn(`cbk partial: ${r.errors.join('; ')}`);
+      return r;
+    });
+    if (!cbk?.tbills || !cbk?.indicators?.length) {
+      const tabs = await step('cbk (sheet CBK_* tabs)', sheetCbk);
+      if (tabs?.tbills || tabs?.indicators?.length) cbk = { ...tabs, viaSheet: true };
+    }
+    const cbkFx = (await tabExists('CBK_FX')) ? await step('cbk fx (CBK_FX tab)', sheetCbkFx) : null;
+    out.cbkSources = { api: cbk && !cbk.viaSheet ? (cbk.indicators?.length || 0) : null, sheet: cbk?.viaSheet ? (cbk.indicators?.length || 0) : null, fx: cbkFx?.rows?.length ?? null };
+    if (macro || cbk) {
+      out.sections.macro = {
+        asOf: out.status?.sheetTime || null,
+        source: cbk ? `Central Bank of Kenya (${cbk.viaSheet ? 'via Google Sheet' : 'statistics API + Google Sheet'})` : 'Central Bank of Kenya via Google Sheet',
+        rows: withFxChange(macro || [], cbkFx), indicators: cbk?.indicators || [], ...(cbkFx?.rows?.length ? { cbkFx } : {}),
+      };
+    }
+    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds };
 
     // optional tabs (global / commodities / crypto) written by other jobs
     for (const [section, names] of Object.entries(sources.sheetTabs)) {
@@ -618,8 +638,8 @@ async function main() {
   const supabaseUrl = sb.url; const supabaseKey = sb.key;
   if (sb.problem && !process.env.CONFIG_OUT) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
-  const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
+  const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.tbills?.latest?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
 }
 
 export { main };
