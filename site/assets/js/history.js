@@ -383,8 +383,9 @@ window.MPHistory = (() => {
       H.setMeta?.('history', [{ text: 'Waiting for data', cls: 'warn' }]);
       return;
     }
-    H.setMeta?.('history', [{ text: `${pretty(S.idx.first)} to ${pretty(S.idx.last)}` }, { text: `${S.idx.symbols.length} counters` }, { text: 'LSEG Refinitiv + daily archive' }]);
+    H.setMeta?.('history', [S.idx.builtAt && H.updChip?.(S.idx.builtAt), { text: `${pretty(S.idx.first)} to ${pretty(S.idx.last)}` }, { text: `${S.idx.symbols.length} counters` }, { text: 'LSEG Refinitiv + daily archive' }]);
     skeleton(); wire();
+    if (S.idx.builtAt && H.updLine) root.querySelector('.hist')?.insertAdjacentHTML('beforebegin', H.updLine(S.idx.builtAt));
     let saved = null; try { saved = JSON.parse(localStorage.getItem('nmp-hist') || 'null'); } catch {}
     const known = new Set(S.idx.symbols.map((x) => x.s));
     (saved?.sel?.length ? saved.sel : ['SCOM']).filter((s) => known.has(s)).forEach((s) => S.sel.add(s));

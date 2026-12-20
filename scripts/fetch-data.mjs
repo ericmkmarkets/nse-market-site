@@ -247,6 +247,28 @@ export function normDate(s, order = 'mdy') {
   return `${m[3]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+// ---------- per-table "updated at" times ----------
+// Each section carries updatedAt (ISO, UTC): the time its source last wrote the data when the
+// source records one (sheet "Last Updated" columns, DigiTrader pull time, API timestamps),
+// otherwise the time this script read it. The page shows it in EAT as DD/MM/YYYY; HH:MM:SS.
+export function toIso(x) {
+  if (x === null || x === undefined || x === '') return null;
+  const s = String(x).trim();
+  let m = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:EAT)?$/i.exec(s); // sheet text, EAT
+  if (m) return new Date(`${m[1]}T${m[2].padStart(2, '0')}:${m[3]}:${m[4] || '00'}+03:00`).toISOString();
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s); // gviz datetime, US order, EAT
+  if (m) return new Date(`${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}T${m[4].padStart(2, '0')}:${m[5]}:${m[6] || '00'}+03:00`).toISOString();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) { const d = new Date(s); return isNaN(d) ? null : d.toISOString(); }
+  return null; // a bare date is a data date, not an update time
+}
+export const latestIso = (list) => (list || []).map(toIso).filter(Boolean).sort().pop() || null;
+const nowIso = () => new Date().toISOString();
+// newest value of the table's "Last Updated" / "Updated EAT" column
+export function tableUpdated(headers, rows) {
+  const i = headers.findIndex((h) => /^(last )?updated\b/i.test(String(h).trim()));
+  return i < 0 ? null : latestIso(rows.map((r) => (typeof r[i] === 'string' ? r[i] : cellText(r[i]))));
+}
+
 async function sheetEquities() {
   // Column A is text all the way down (ticker block, then the Live Trades
   // block, also symbols), so one query is safe once leading blanks are padded.
@@ -292,8 +314,8 @@ async function sheetFundamentals() {
 async function sheetIndices() {
   const t = await readTable('Ref_Indices', { match: /^index\b/i, lastCol: 'F' });
   const ix = (re, d) => { const i = t.headers.findIndex((h) => re.test(h)); return i < 0 ? d : i; };
-  const L = ix(/level|last|close$/i, 2), C = ix(/change/i, 3), D = ix(/date|as-?of|time/i, 4);
-  return t.rows.map((r) => ({ name: cellText(r[0]), ric: cellText(r[1]), level: cellNum(r[L]), pct: cellNum(r[C]), asOf: cellText(r[D]).replace(/ 0:00$/, '') }))
+  const L = ix(/level|last|close$/i, 2), C = ix(/change/i, 3), D = ix(/date|as-?of|time/i, 4), U = ix(/updated/i, -1);
+  return t.rows.map((r) => ({ name: cellText(r[0]), ric: cellText(r[1]), level: cellNum(r[L]), pct: cellNum(r[C]), asOf: cellText(r[D]).replace(/ 0:00$/, ''), upd: U >= 0 ? toIso(cellText(r[U])) : null }))
     .filter((r) => r.name && r.level !== null);
 }
 
@@ -367,13 +389,13 @@ export function parseNseHome(html) {
 async function nseHome() {
   const p = parseNseHome(await getTextLenient('https://www.nse.co.ke/', { timeout: 20000 }));
   if (!p.rows.length) throw new Error('Market Statistics block not found on nse.co.ke');
-  return p;
+  return { ...p, fetchedAt: nowIso() };
 }
 async function sheetNseIndices() {
   const t = await readTable('NSE_Indices', { match: /^Index$/i, lastCol: 'G' });
   const ix = (re) => t.headers.findIndex((x) => re.test(x));
-  const L = ix(/^level/i), C = ix(/^change$/i), P = ix(/^change %/i), A = ix(/^as of/i);
-  return t.rows.map((r) => ({ name: cellText(r[0]), level: cellNum(r[L]), chg: C >= 0 ? cellNum(r[C]) : null, pct: P >= 0 ? cellNum(r[P]) : null, asOf: normDate(cellText(r[A])) }))
+  const L = ix(/^level/i), C = ix(/^change$/i), P = ix(/^change %/i), A = ix(/^as of/i), U = ix(/updated/i);
+  return t.rows.map((r) => ({ name: cellText(r[0]), level: cellNum(r[L]), chg: C >= 0 ? cellNum(r[C]) : null, pct: P >= 0 ? cellNum(r[P]) : null, asOf: normDate(cellText(r[A])), upd: U >= 0 ? toIso(cellText(r[U])) : null }))
     .filter((r) => r.name && r.level !== null);
 }
 
@@ -426,7 +448,7 @@ async function sheetCbk() {
 async function sheetCbkFx() {
   const t = await readTable('CBK_FX', { lastCol: 'F' });
   const rows = t.rows.map((r) => ({ date: cellText(r[0]), code: cellText(r[1]), name: cellText(r[2]), rate: cellNum(r[3]), prev: cellNum(r[4]), pct: cellNum(r[5]) })).filter((r) => r.name && r.rate !== null);
-  return rows.length ? { asOf: rows.map((r) => r.date).sort().pop(), rows } : null;
+  return rows.length ? { asOf: rows.map((r) => r.date).sort().pop(), updatedAt: nowIso(), rows } : null;
 }
 // Dashboard FX rows (USD/KES ...) get the day's change from the CBK_FX list when it has them.
 function withFxChange(rows, fx) {
@@ -472,7 +494,8 @@ async function worldMarkets(cfg) {
   const q = await yahooMany(syms);
   if (!Object.keys(q).length) throw new Error('no world quotes');
   const pick = (list) => (list || []).map((x) => (q[x.symbol] ? { ...x, ...q[x.symbol] } : { ...x, missing: true }));
-  return { fetchedAt: new Date().toISOString(), source: 'Yahoo Finance (delayed)', countries: cfg.countries.filter((c) => !c.local).map((c) => ({ ...c, indices: pick(c.indices), stocks: pick(c.stocks) })).concat(cfg.countries.filter((c) => c.local)) };
+  const at = nowIso();
+  return { fetchedAt: at, updatedAt: at, source: 'Yahoo Finance (delayed)', countries: cfg.countries.filter((c) => !c.local).map((c) => ({ ...c, indices: pick(c.indices), stocks: pick(c.stocks) })).concat(cfg.countries.filter((c) => c.local)) };
 }
 
 // ---------- intraday carry-forward ----------
@@ -506,7 +529,7 @@ async function main() {
         const f = fund[r.s]; if (f) Object.assign(r, { pe: f.pe, pb: f.pb, dy: f.dy, mc: f.mc });
         const h = hist?.series?.[r.s]; if (h && h.some((x) => x !== null)) r.h = h;
       }
-      out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund._asOf || null, histDates: hist?.dates || [], rows: eq.rows };
+      out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, updatedAt: toIso(eq.asOf) || toIso(out.status?.lastPull) || nowIso(), source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund._asOf || null, histDates: hist?.dates || [], rows: eq.rows };
     }
     // Index levels: newest of Refinitiv (Ref_Indices), the sheet's NSE_Indices tab and nse.co.ke itself
     const ref = (await step('indices (Refinitiv tab)', sheetIndices)) || [];
@@ -517,15 +540,16 @@ async function main() {
     const idx = mergeIndices([
       ...ref.map((r) => ({ ...r, src: 'Refinitiv' })),
       ...nseTab.map((r) => ({ ...r, src: 'nse.co.ke' })),
-      ...(web?.rows || []).map((r) => ({ ...r, asOf: web.asOf, src: 'nse.co.ke' })),
+      ...(web?.rows || []).map((r) => ({ ...r, asOf: web.asOf, src: 'nse.co.ke', upd: web.fetchedAt })),
       ...histIndexRows(hist),
     ]);
     if (idx.length) {
       if (hist) for (const r of idx) { const key = Object.keys(hist.series).find((k) => k.replace(/\s/g, '').toUpperCase() === r.name.replace(/\s/g, '').toUpperCase()); if (key) r.h = hist.series[key]; }
       const srcs = [...new Set(idx.map((r) => r.src))].join(' + ');
-      out.sections.indices = { asOf: idx.map((r) => r.asOf).sort().pop() || null, source: `${srcs} (end of day)`, rows: idx };
+      out.sections.indices = { asOf: idx.map((r) => r.asOf).sort().pop() || null, updatedAt: latestIso(idx.map((r) => r.upd)) || nowIso(), source: `${srcs} (end of day)`, rows: idx };
     }
     const macro = await step('macro', sheetMacro);
+    const macroReadAt = nowIso();
     // CBK: the public statistics API answers runners (the HTML pages do not, see cbk.mjs);
     // the sheet's CBK_* tabs (apps-script/CbkFeeds.gs) are the fallback and the only FX list.
     let cbk = await step('cbk (statistics API)', async () => {
@@ -536,18 +560,20 @@ async function main() {
     });
     if (!cbk?.tbills || !cbk?.indicators?.length) {
       const tabs = await step('cbk (sheet CBK_* tabs)', sheetCbk);
-      if (tabs?.tbills || tabs?.indicators?.length) cbk = { ...tabs, viaSheet: true };
+      if (tabs?.tbills || tabs?.indicators?.length) cbk = { ...tabs, viaSheet: true, fetchedAt: nowIso() };
     }
     const cbkFx = (await tabExists('CBK_FX')) ? await step('cbk fx (CBK_FX tab)', sheetCbkFx) : null;
     out.cbkSources = { api: cbk && !cbk.viaSheet ? (cbk.indicators?.length || 0) : null, sheet: cbk?.viaSheet ? (cbk.indicators?.length || 0) : null, fx: cbkFx?.rows?.length ?? null };
     if (macro || cbk) {
+      const parts = { indicatorsUpdatedAt: cbk?.indicators?.length ? cbk.fetchedAt || nowIso() : null, rowsUpdatedAt: macro?.length ? macroReadAt : null };
       out.sections.macro = {
         asOf: out.status?.sheetTime || null,
+        updatedAt: latestIso([parts.indicatorsUpdatedAt, parts.rowsUpdatedAt, cbkFx?.updatedAt]) || nowIso(), ...parts,
         source: cbk ? `Central Bank of Kenya (${cbk.viaSheet ? 'via Google Sheet' : 'statistics API + Google Sheet'})` : 'Central Bank of Kenya via Google Sheet',
         rows: withFxChange(macro || [], cbkFx), indicators: cbk?.indicators || [], ...(cbkFx?.rows?.length ? { cbkFx } : {}),
       };
     }
-    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds };
+    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, updatedAt: cbk.fetchedAt || nowIso(), source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds };
 
     // optional tabs (global / commodities / crypto) written by other jobs
     for (const [section, names] of Object.entries(sources.sheetTabs)) {
@@ -561,7 +587,7 @@ async function main() {
       if (main) {
         const si = main.headers.findIndex((h) => /^source$/i.test(h));
         const srcs = si >= 0 ? [...new Set(main.rows.map((r) => r[si]).filter(Boolean))].slice(0, 3).join(', ') : '';
-        out.sections[section] = { source: srcs ? `${srcs} via Google Sheet` : 'Google Sheet', quotes: main.quotes, tables };
+        out.sections[section] = { source: srcs ? `${srcs} via Google Sheet` : 'Google Sheet', updatedAt: tableUpdated(main.headers, main.rows) || nowIso(), quotes: main.quotes, tables };
       }
     }
   } else {
@@ -572,26 +598,26 @@ async function main() {
   // public fallbacks for sections the sheet does not have yet
   if (!out.sections.global) {
     const q = await step('global (Yahoo)', () => yahooList(sources.fallback.global));
-    if (q?.length) out.sections.global = { source: 'Yahoo Finance (delayed)', quotes: q };
+    if (q?.length) out.sections.global = { source: 'Yahoo Finance (delayed)', updatedAt: nowIso(), quotes: q };
   }
   if (!out.sections.commodities) {
     const q = await step('commodities (Yahoo)', () => yahooList(sources.fallback.commodities));
-    if (q?.length) out.sections.commodities = { source: 'Yahoo Finance futures (delayed)', quotes: q };
+    if (q?.length) out.sections.commodities = { source: 'Yahoo Finance futures (delayed)', updatedAt: nowIso(), quotes: q };
   }
   if (!out.sections.crypto) {
     const q = await step('crypto (CoinGecko)', () => coingecko(sources.fallback.crypto));
-    if (q?.length) out.sections.crypto = { source: 'CoinGecko', quotes: q };
+    if (q?.length) out.sections.crypto = { source: 'CoinGecko', updatedAt: latestIso(q.map((x) => x.time)) || nowIso(), quotes: q };
   }
   if (!out.sections.fx) {
     const q = await step('fx (Yahoo)', () => yahooList(sources.fallback.fx));
-    if (q?.length) out.sections.fx = { source: 'Yahoo Finance (delayed)', quotes: q };
+    if (q?.length) out.sections.fx = { source: 'Yahoo Finance (delayed)', updatedAt: nowIso(), quotes: q };
   }
 
   const prev = await previousSnapshot();
 
   // world markets for the map (refreshed every 15 min, carried forward in between)
   const pw = prev?.sections?.world;
-  if (pw?.fetchedAt && Date.now() - Date.parse(pw.fetchedAt) < 14 * 60e3 && !process.env.FORCE_WORLD) out.sections.world = pw;
+  if (pw?.fetchedAt && Date.now() - Date.parse(pw.fetchedAt) < 14 * 60e3 && !process.env.FORCE_WORLD) out.sections.world = { ...pw, updatedAt: pw.fetchedAt };
   else {
     const w = await step('world markets (Yahoo)', () => worldMarkets(sources.world));
     if (w) out.sections.world = w;
