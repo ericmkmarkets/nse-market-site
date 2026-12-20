@@ -22,7 +22,7 @@
     { id: 'equities', title: 'NSE <em>equities</em>', menu: 'NSE equities', sub: 'Every counter, live prices, heatmap', img: IMG.equities, fb: 'linear-gradient(120deg,#3a1d0c,#141416)', render: renderEquities, open: true },
     { id: 'indices', title: 'NSE <em>indices</em> & breadth', menu: 'Indices & breadth', sub: 'NASI, NSE 20/25/10, intraday breadth', img: IMG.indices, fb: 'linear-gradient(120deg,#2b2013,#141416)', render: renderIndices },
     { id: 'sectors', title: 'Sector <em>performance</em>', menu: 'Sectors', sub: 'Equal-weighted moves by sector', img: IMG.sectors, fb: 'linear-gradient(120deg,#1f2a22,#141416)', render: renderSectors },
-    { id: 'history', title: 'Historical <em>prices</em>', menu: 'Historical prices', sub: 'Daily closes since 2010 · filter and download', img: IMG.history, fb: 'linear-gradient(120deg,#22180e,#141416)', render: (el) => window.MPHistory?.render(el, { setMeta, toast }) },
+    { id: 'history', title: 'Historical <em>prices</em>', menu: 'Historical prices', sub: 'Daily closes since 2010 · filter and download', img: IMG.history, fb: 'linear-gradient(120deg,#22180e,#141416)', render: (el) => window.MPHistory?.render(el, { setMeta, toast, updChip: (x) => updChip(x, TIP.history), updLine: (x) => updLine(x, TIP.history) }) },
     { id: 'news', title: 'Market <em>news</em>', menu: 'News', sub: 'Kenya, fixed income, global, commodities, crypto', img: IMG.news, fb: 'linear-gradient(120deg,#2a1a10,#141416)', render: renderNews },
     { id: 'global', title: 'Global <em>markets</em>', menu: 'Global markets', sub: 'World map: tap a country for its market', img: IMG.global, fb: 'linear-gradient(120deg,#0e1a2e,#141416)', render: renderGlobal },
     { id: 'commodities', title: 'Oil & <em>commodities</em>', menu: 'Oil & commodities', sub: 'Brent, WTI, gold, coffee and more', img: IMG.commodities, fb: 'linear-gradient(120deg,#3b1d08,#141416)', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },
@@ -78,6 +78,35 @@
     if (s < 45) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`;
     if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} d ago`;
   }
+
+  // Per-table "updated at" stamp: DD/MM/YYYY; HH:MM:SS EAT. Each section's updatedAt is the time its
+  // source last wrote the data (or, where the source keeps no time, when the site last read it).
+  const UPD_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  function updText(x) {
+    const d = parseTime(x); if (!d || isNaN(d)) return '';
+    const p = Object.fromEntries(UPD_FMT.formatToParts(d).map((q) => [q.type, q.value]));
+    return `${p.day}/${p.month}/${p.year}; ${p.hour}:${p.minute}:${p.second} EAT`;
+  }
+  const firstTime = (...xs) => xs.find((x) => parseTime(x)) || null;
+  const updChip = (x, tip) => { const t = updText(x); return t ? { text: `Updated at ${t}`, title: tip, cls: 'upd-chip' } : null; };
+  function updLine(x, tip) {
+    const d = parseTime(x); const t = updText(x); if (!t) return '';
+    return `<p class="upd" title="${esc(tip || '')}"><span class="upd-dot" aria-hidden="true"></span>Updated at ${t}<span class="upd-ago" data-ago="${d.getTime()}"> · ${ago(d)}</span></p>`;
+  }
+  const tickAgo = () => document.querySelectorAll('.upd-ago[data-ago]').forEach((e) => { e.textContent = ` · ${ago(new Date(+e.dataset.ago))}`; });
+  const TIP = {
+    equities: 'When prices were last pulled from AIB DigiTrader into the sheet',
+    indices: 'When the newest index close was last read from nse.co.ke or the sheet. The NSE publishes index levels once a day, after the close.',
+    breadth: 'Time of the latest DigiTrader pull in this intraday series',
+    world: 'When the site last fetched these quotes from Yahoo Finance (quotes themselves can be delayed)',
+    sheetTab: 'When the sheet script last refreshed this table (its Last Updated column)',
+    cbk: 'When the site last read this from the Central Bank of Kenya statistics. CBK publishes on its own schedule; the dates on the cards are the data dates.',
+    sheetMacro: "When the site last read the Dashboard's CBK block in the sheet",
+    cbkFx: "When the site last read the sheet's CBK_FX tab (CBK publishes one rate per business day)",
+    yahoo: 'When the site last fetched these quotes from Yahoo Finance (quotes themselves can be delayed)',
+    news: 'When the headline list was last rebuilt from the news feeds',
+    history: 'When the historical price files were last rebuilt from the sheet',
+  };
 
   function spark(values, { w = 120, h = 32, color, area = true } = {}) {
     const v = (values || []).filter(isNum);
@@ -169,7 +198,7 @@
   function setMeta(id, chips) {
     const el = document.querySelector(`#${id} [data-meta]`);
     if (!el) return;
-    el.innerHTML = chips.filter(Boolean).map((c) => `<span class="chip ${c.cls || ''}">${esc(c.text)}</span>`).join('');
+    el.innerHTML = chips.filter(Boolean).map((c) => `<span class="chip ${c.cls || ''}"${c.title ? ` title="${esc(c.title)}"` : ''}>${esc(c.text)}</span>`).join('');
   }
   const asOfChip = (s, prefix = 'As of') => (s ? { text: `${prefix} ${s}` } : null);
 
@@ -244,11 +273,13 @@
   function renderEquities(el, d) {
     const S = d.sections.equities;
     if (!S?.rows?.length) { el.innerHTML = `<div class="empty">No NSE prices in this snapshot yet.</div>`; setMeta('equities', [{ text: 'Waiting for data', cls: 'warn' }]); return; }
-    setMeta('equities', [asOfChip(S.asOf, 'Prices'), { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }, S.fundamentalsAsOf && { text: `Fundamentals ${S.fundamentalsAsOf}` }]);
+    const eqUpd = firstTime(S.updatedAt, S.asOf);
+    setMeta('equities', [updChip(eqUpd, TIP.equities), { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }, S.fundamentalsAsOf && { text: `Fundamentals ${S.fundamentalsAsOf}` }]);
     const rows = S.rows;
     const sectors = ['All', ...[...new Set(rows.map((r) => r.sec))].sort()];
     if (!el.querySelector('.controls')) {
       el.innerHTML = `
+        <div data-upd></div>
         <div class="movers"></div>
         <div class="controls">
           <input class="input" type="search" placeholder="Search ticker or company…" aria-label="Search ticker or company">
@@ -260,6 +291,7 @@
       el.querySelector('.select').addEventListener('change', (e) => { eqState.sector = e.target.value; drawEq(); });
       el.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { eqState.view = b.dataset.v; el.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); drawEq(); }));
     }
+    el.querySelector('[data-upd]').innerHTML = updLine(eqUpd, TIP.equities);
     const sel = el.querySelector('.select');
     sel.innerHTML = sectors.map((s) => `<option ${s === eqState.sector ? 'selected' : ''}>${esc(s)}</option>`).join('');
 
@@ -315,7 +347,9 @@
     const S = d.sections.indices; const intr = d.intraday;
     const parts = [];
     if (S?.rows?.length) {
-      setMeta('indices', [asOfChip(prettyDate(S.asOf), 'Close'), { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }]);
+      const iu = firstTime(S.updatedAt, d.generatedAt);
+      setMeta('indices', [updChip(iu, TIP.indices), asOfChip(prettyDate(S.asOf), 'Close'), { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }]);
+      parts.push(updLine(iu, TIP.indices));
       parts.push(`<div class="cards">${S.rows.map((r) => `<div class="card"><div class="c-top"><span class="c-name">${esc(r.name)}</span><span class="c-sym">${esc(r.ric || '')}</span></div><div class="c-val">${fmt(r.level)}</div><div class="c-row ${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)}</div>${spark(r.h, { w: 220, h: 40 })}<div class="c-foot">Close ${esc(prettyDate(r.asOf) || '—')}${r.src ? ` · ${esc(r.src)}` : ''}${isNum(r.chg) ? ` · ${r.chg > 0 ? '+' : ''}${fmt(r.chg, 2)} pts` : ''}</div></div>`).join('')}</div>`);
     } else { setMeta('indices', [{ text: 'Index levels unavailable', cls: 'warn' }]); }
     if (intr?.points?.length > 1) parts.push(breadthChart(intr));
@@ -344,7 +378,7 @@
     let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot(xs(i) - xs(i - 1), ys(P[i].ew) - ys(P[i - 1].ew));
     const last = P[P.length - 1];
     const c = last.ew >= 0 ? 'var(--up)' : 'var(--down)';
-    return `<div class="chart-card"><h4>Intraday breadth · ${esc(intr.day)}</h4><p class="muted small">Line: equal-weighted average move of all counters. Bars: advancers at each update. Latest ${esc(last.t)}: <span class="up">${last.adv} up</span>, <span class="down">${last.dec} down</span>, ${last.unch} flat.</p>
+    return `<div class="chart-card"><h4>Intraday breadth · ${esc(intr.day)}</h4>${updLine(last.t, TIP.breadth)}<p class="muted small">Line: equal-weighted average move of all counters. Bars: advancers at each update. Latest ${esc(last.t)}: <span class="up">${last.adv} up</span>, <span class="down">${last.dec} down</span>, ${last.unch} flat.</p>
       <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Intraday average change">${ticks}<line class="zero" x1="${L}" x2="${W - R}" y1="${ys(0)}" y2="${ys(0)}"/>${bars}<path class="area" d="${line}L${xs(P.length - 1)},${ys(0)}L${xs(0)},${ys(0)}Z" fill="${c}"/><path class="line" d="${line}" stroke="${c}" style="--len:${Math.ceil(len)}"/>${lab(0)}${P.length > 2 ? lab(Math.floor(P.length / 2)) : ''}${lab(P.length - 1)}</svg></div>`;
   }
 
@@ -352,22 +386,25 @@
   function renderSectors(el, d) {
     const rows = d.sections.equities?.rows || [];
     if (!rows.length) { el.innerHTML = '<div class="empty">Sector view needs NSE prices.</div>'; setMeta('sectors', [{ text: 'Waiting for data', cls: 'warn' }]); return; }
-    setMeta('sectors', [asOfChip(d.sections.equities.asOf, 'Prices'), { text: 'Sector map from the Sectors tab' }]);
+    const su = firstTime(d.sections.equities.updatedAt, d.sections.equities.asOf);
+    setMeta('sectors', [updChip(su, TIP.equities), { text: 'Sector map from the Sectors tab' }]);
     const by = {}; rows.forEach((r) => (by[r.sec] ||= []).push(r));
     const list = Object.entries(by).map(([s, rs]) => ({ s, n: rs.length, avg: mean(rs.map((r) => r.pct)), adv: rs.filter((r) => r.pct > 0).length, dec: rs.filter((r) => r.pct < 0).length, best: [...rs].sort((a, b) => (b.pct ?? -1e9) - (a.pct ?? -1e9))[0] })).sort((a, b) => (b.avg ?? -1e9) - (a.avg ?? -1e9));
     const m = Math.max(0.5, ...list.map((x) => Math.abs(x.avg || 0)));
-    el.innerHTML = `<div class="bars">${list.map((x) => {
+    el.innerHTML = `${updLine(su, TIP.equities)}<div class="bars">${list.map((x) => {
       const w = (Math.abs(x.avg || 0) / m) * 50; const left = x.avg >= 0 ? 50 : 50 - w;
       return `<div class="bar-row"><span class="lbl">${esc(x.s)}<small>${x.n} counters · ${x.adv}▲ ${x.dec}▼${x.best ? ` · best ${esc(x.best.s)}` : ''}</small></span><span class="track"><span class="fill" style="left:${left}%;width:${w}%;background:${x.avg >= 0 ? 'var(--up)' : 'var(--down)'};transform-origin:${x.avg >= 0 ? 'left' : 'right'}"></span></span><span class="meta ${cls(x.avg)}">${pct(x.avg)}</span></div>`;
     }).join('')}</div><p class="muted small">Equal-weighted: each counter counts once, whatever its size. "Unclassified" means the ticker is missing from the sheet's Sectors tab.</p>`;
-    observe(el.firstElementChild);
+    observe(el.querySelector('.bars'));
   }
 
   // ---------- generic quotes (global / commodities / crypto / fx) ----------
-  function renderQuotes(el, S, { kind }) {
+  function renderQuotes(el, S, { kind, meta = true }) {
     if (!S?.quotes?.length) { el.innerHTML = `<div class="empty">No ${kind} data in this snapshot yet.</div>`; setMeta(kind, [{ text: 'Waiting for data', cls: 'warn' }]); return; }
     const times = S.quotes.map((q) => parseTime(q.time)).filter(Boolean).sort((a, b) => b - a);
-    setMeta(kind, [times[0] && { text: `Latest ${timeEAT(times[0])} EAT, ${fmtEAT(times[0], { day: 'numeric', month: 'short' })}` }, { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }, kind === 'crypto' && { text: '24/7', cls: 'accent' }]);
+    const qu = firstTime(S.updatedAt, times[0]);
+    const tip = /sheet/i.test(S.source || '') ? TIP.sheetTab : /coingecko/i.test(S.source || '') ? 'When CoinGecko last updated these prices' : TIP.yahoo;
+    if (meta) setMeta(kind, [updChip(qu, tip), { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }, kind === 'crypto' && { text: '24/7', cls: 'accent' }]);
     const groups = {}; S.quotes.forEach((q) => (groups[q.group || ''] ||= []).push(q));
     const card = (q, showGroup) => {
       const t = parseTime(q.time);
@@ -386,7 +423,7 @@
       : `<div class="cards">${S.quotes.map((q) => card(q, nG > 1)).join('')}</div>`;
     const extra = (S.tables || []).filter((t) => t.rows?.length).map((t) => `<details class="chart-card"><summary class="muted small" style="cursor:pointer">Full table: ${esc(t.name)} (${t.rows.length} rows)</summary><div class="table-wrap" style="margin-top:10px"><table class="data"><thead><tr>${t.headers.map((x, i) => `<th class="${i ? '' : 'l'}">${esc(x)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td class="${i ? '' : 'l'} ${/%/.test(t.headers[i]) ? cls(parseFloat(String(c).replace(/[^0-9.\-]/g, ''))) : ''}">${esc(String(c).length > 40 ? String(c).slice(0, 40) + '…' : c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`).join('');
     const credit = kind === 'crypto' && /coingecko/i.test(S.source) ? '<p class="muted small">Data: <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a>.</p>' : '';
-    el.innerHTML = html + extra + credit;
+    el.innerHTML = updLine(qu, tip) + html + extra + credit;
     el.querySelectorAll('.cards').forEach(observe);
   }
 
@@ -416,22 +453,22 @@
   function renderMacro(el, d) {
     const M = d.sections.macro; const fx = d.sections.fx;
     if (!M?.rows?.length && !M?.indicators?.length && !fx?.quotes?.length) { el.innerHTML = '<div class="empty">No macro data in this snapshot yet.</div>'; return; }
-    setMeta('macro', [M && { text: M.source }, M?.stale && { text: 'Stale copy', cls: 'warn' }, M?.indicators?.length && { text: `${M.indicators.length} CBK series`, cls: 'accent' }]);
+    setMeta('macro', [updChip(firstTime(M?.updatedAt, fx?.updatedAt), TIP.cbk), M && { text: M.source }, M?.stale && { text: 'Stale copy', cls: 'warn' }, M?.indicators?.length && { text: `${M.indicators.length} CBK series`, cls: 'accent' }]);
     const ind = macroCards(M);
     const groups = ['Policy & money market', 'Prices & growth', 'Commercial bank rates', 'External sector'];
-    let html = '';
+    let html = ind.length ? updLine(firstTime(M?.indicatorsUpdatedAt, M?.updatedAt), TIP.cbk) : '';
     for (const g of [...groups, ...new Set(ind.map((x) => x.group).filter((x) => !groups.includes(x)))]) {
       const list = ind.filter((x) => x.group === g); if (!list.length) continue;
       html += `<p class="group-title">${esc(g)}</p><div class="cards">${list.map(indCard).join('')}</div>`;
     }
     const fxr = (M?.rows || []).filter((r) => !/%/.test(r.name));
     const fxCard = (r) => `<div class="card"><div class="c-top"><span class="c-name">${esc(r.name)}</span></div><div class="c-val">${fmt(r.value, 2)}</div>${isNum(r.pct) ? `<div class="c-row ${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)} on the day</div>` : ''}<div class="c-foot">As of ${esc(prettyDate(r.asOf) || '—')}${r.src ? ` · ${esc(r.src)}` : ''}</div></div>`;
-    if (fxr.length) html += `<p class="group-title">Kenya shilling (CBK indicative)</p><div class="cards">${fxr.map(fxCard).join('')}</div>`;
+    if (fxr.length) html += `<p class="group-title">Kenya shilling (CBK indicative)</p>${updLine(firstTime(M?.rowsUpdatedAt, M?.updatedAt), TIP.sheetMacro)}<div class="cards">${fxr.map(fxCard).join('')}</div>`;
     const cf = M?.cbkFx;
-    if (cf?.rows?.length) html += `<div class="chart-card"><h4>All CBK indicative rates · ${esc(prettyDate(cf.asOf))}</h4><p class="muted small">Kenya shillings per unit of each currency (per 100 for JPY; KES/xxx rows are units per shilling). Change is against the previous published day.</p><div class="table-wrap"><table class="data"><thead><tr><th class="l">Currency</th><th class="l hide-sm">Code</th><th>Rate</th><th class="hide-sm">Previous</th><th data-tx-default="desc">Change %</th></tr></thead><tbody>${cf.rows.map((r) => `<tr><td class="l">${esc(r.name)}</td><td class="l hide-sm">${esc(r.code || '')}</td><td>${fmt(r.rate, 4)}</td><td class="hide-sm">${fmt(r.prev, 4)}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct, 3)}</span></td></tr>`).join('')}</tbody></table></div></div>`;
+    if (cf?.rows?.length) html += `<div class="chart-card"><h4>All CBK indicative rates · ${esc(prettyDate(cf.asOf))}</h4>${updLine(firstTime(cf.updatedAt, M?.updatedAt), TIP.cbkFx)}<p class="muted small">Kenya shillings per unit of each currency (per 100 for JPY; KES/xxx rows are units per shilling). Change is against the previous published day.</p><div class="table-wrap"><table class="data"><thead><tr><th class="l">Currency</th><th class="l hide-sm">Code</th><th>Rate</th><th class="hide-sm">Previous</th><th data-tx-default="desc">Change %</th></tr></thead><tbody>${cf.rows.map((r) => `<tr><td class="l">${esc(r.name)}</td><td class="l hide-sm">${esc(r.code || '')}</td><td>${fmt(r.rate, 4)}</td><td class="hide-sm">${fmt(r.prev, 4)}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct, 3)}</span></td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html + '<p class="muted small">Rates, inflation, bank rates, remittances, trade and GDP come from the Central Bank of Kenya\'s statistics tables; the small line on each card is its recent history. "pts" are percentage points.</p>';
     el.querySelectorAll('.cards').forEach(observe);
-    if (fx?.quotes?.length) { const box = h('div'); el.append(box); renderQuotes(box, fx, { kind: 'macro-fx' }); }
+    if (fx?.quotes?.length) { const box = h('div'); el.append(box); box.insertAdjacentHTML('beforebegin', '<p class="group-title">Major currency pairs</p>'); renderQuotes(box, fx, { kind: 'macro-fx', meta: false }); }
   }
 
   // ---------- fixed income ----------
@@ -469,16 +506,17 @@
   function renderFixed(el, d) {
     const F = d.sections.fixedIncome;
     if (!F?.tbills && !F?.bonds) { el.innerHTML = '<div class="empty">No fixed income data in this snapshot yet.</div>'; setMeta('fixed', [{ text: 'Waiting for data', cls: 'warn' }]); return; }
-    setMeta('fixed', [F.tbills?.latest?.[0] && { text: `T-bills ${prettyDate(F.tbills.latest[0].date)}` }, F.bonds?.latestAuction && { text: `Bonds ${prettyDate(F.bonds.latestAuction)}` }, { text: F.source || 'Central Bank of Kenya' }, F.stale && { text: 'Stale copy', cls: 'warn' }]);
+    const fu = firstTime(F.updatedAt, d.generatedAt);
+    setMeta('fixed', [updChip(fu, TIP.cbk), F.tbills?.latest?.[0] && { text: `T-bills ${prettyDate(F.tbills.latest[0].date)}` }, F.bonds?.latestAuction && { text: `Bonds ${prettyDate(F.bonds.latestAuction)}` }, { text: F.source || 'Central Bank of Kenya' }, F.stale && { text: 'Stale copy', cls: 'warn' }]);
     let html = '';
     const T = F.tbills;
     if (T?.latest?.length) {
-      html += `<p class="group-title">Treasury bills · latest auction</p><div class="cards">${T.latest.map((t) => `<div class="card"><div class="c-top"><span class="c-name">${t.tenor}-day T-bill</span><span class="c-sym">Issue ${esc(t.issue || '')}</span></div><div class="c-val">${fmt(t.rate, 3)}<span class="c-unit">%</span></div><div class="c-row ${cls(t.chgBp)}">${isNum(t.chgBp) ? `${arrow(t.chgBp)} ${t.chgBp > 0 ? '+' : ''}${t.chgBp} bp vs last week` : ''}</div>${spark(T.history[`t${t.tenor}`], { w: 220, h: 34 })}<div class="c-foot">Value date ${esc(prettyDate(t.date))} · weighted average rate</div></div>`).join('')}</div>`;
+      html += `<p class="group-title">Treasury bills · latest auction</p>${updLine(fu, TIP.cbk)}<div class="cards">${T.latest.map((t) => `<div class="card"><div class="c-top"><span class="c-name">${t.tenor}-day T-bill</span><span class="c-sym">Issue ${esc(t.issue || '')}</span></div><div class="c-val">${fmt(t.rate, 3)}<span class="c-unit">%</span></div><div class="c-row ${cls(t.chgBp)}">${isNum(t.chgBp) ? `${arrow(t.chgBp)} ${t.chgBp > 0 ? '+' : ''}${t.chgBp} bp vs last week` : ''}</div>${spark(T.history[`t${t.tenor}`], { w: 220, h: 34 })}<div class="c-foot">Value date ${esc(prettyDate(t.date))} · weighted average rate</div></div>`).join('')}</div>`;
       html += `<div class="chart-card"><h4>T-bill rates, last ${T.history.dates.length} auctions</h4><p class="muted small">Weighted average rate accepted at each weekly auction.</p>${lineChart({ dates: T.history.dates, series: [91, 182, 364].map((n) => ({ name: `${n}-day`, v: T.history[`t${n}`] })) })}</div>`;
     }
     const B = F.bonds;
     if (B?.curve?.length) html += `<div class="chart-card"><h4>Government yield curve</h4><p class="muted small">Orange: this week's T-bills. Gold: the newest primary-auction yield of each bond, placed at its remaining life; fainter dots are older auctions (hover for details). Dashed line: best-fit curve through all points. CBK's latest posted bond results are from ${esc(prettyDate(B.latestAuction))}.</p>${curveChart(B.curve, B.latestAuction)}</div>`;
-    if (B?.recent?.length) html += `<div class="chart-card"><h4>Treasury bond auctions</h4><div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    if (B?.recent?.length) html += `<div class="chart-card"><h4>Treasury bond auctions</h4>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html + '<p class="muted small">Source: Central Bank of Kenya statistics (T-bill average rates, issues of Treasury bonds). Yields are primary-auction rates, not secondary-market prices. IFB = tax-free infrastructure bond.</p>';
     el.querySelectorAll('.cards, .chart-card').forEach(observe);
   }
@@ -564,11 +602,11 @@
     const E = d.sections.equities; const lp = parseTime(L.equities?.asOf); const sp = parseTime(E?.asOf);
     if (L.equities?.rows?.length && (!sp || !lp || lp >= sp)) {
       const old = new Map((E?.rows || []).map((r) => [r.s, r]));
-      out.sections.equities = { ...(E || { source: 'AIB DigiTrader via Google Sheet' }), stale: false, asOf: L.equities.asOf, rows: L.equities.rows.map((r) => { const o = old.get(r.s) || {}; return { ...o, ...r, sec: r.sec !== 'Unclassified' ? r.sec : o.sec || r.sec }; }) };
+      out.sections.equities = { ...(E || { source: 'AIB DigiTrader via Google Sheet' }), stale: false, asOf: L.equities.asOf, updatedAt: L.equities.asOf || E?.updatedAt, rows: L.equities.rows.map((r) => { const o = old.get(r.s) || {}; return { ...o, ...r, sec: r.sec !== 'Unclassified' ? r.sec : o.sec || r.sec }; }) };
     }
     if (L.macro?.length && d.sections.macro) {
       const rows = d.sections.macro.rows.map((r) => { const x = L.macro.find((m) => m.name === r.name); return x && !(r.src && String(r.asOf) > String(x.asOf)) ? { ...r, value: x.value, asOf: x.asOf } : r; });
-      out.sections.macro = { ...d.sections.macro, rows };
+      out.sections.macro = { ...d.sections.macro, rows, rowsUpdatedAt: L.generatedAt || d.sections.macro.rowsUpdatedAt };
     }
     if (L.indices?.length && d.sections.indices) {
       const rows = d.sections.indices.rows.map((r) => { const x = L.indices.find((i) => i.name.replace(/\s/g, '') === r.name.replace(/\s/g, '')); return x && String(x.asOf) > String(r.asOf) ? { ...r, level: x.level, chg: x.chg, pct: x.pct, asOf: x.asOf, src: 'nse.co.ke' } : r; });
@@ -618,8 +656,9 @@
     bar.innerHTML = cats.map((c) => `<button class="pill-btn ${c === newsState.cat ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join(' ');
     bar.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { newsState.cat = b.dataset.cat; drawNews(); }));
     const f = new Date(news.fetchedAt);
-    el.querySelector('#newsStamp').textContent = isNaN(f) ? '' : `Updated ${timeEAT(f)} EAT (${ago(f)})`;
-    setMeta('news', [{ text: `${news.items.length} stories` }, !isNaN(f) && { text: `Updated ${ago(f)}` }]);
+    el.querySelector('#newsStamp').textContent = isNaN(f) ? '' : `Updated at ${updText(f)} (${ago(f)})`;
+    el.querySelector('#newsStamp').title = TIP.news;
+    setMeta('news', [!isNaN(f) && updChip(f, TIP.news), { text: `${news.items.length} stories` }]);
     const list = news.items.filter((x) => newsState.cat === 'All' || x.cat === newsState.cat);
     const grid = el.querySelector('.news-grid');
     grid.innerHTML = list.map((x, i) => {
@@ -657,9 +696,11 @@
   async function renderGlobal(el, d) {
     const W = d.sections.world; const G = d.sections.global;
     const countries = W?.countries?.length ? W.countries : [];
-    setMeta('global', [W?.fetchedAt && { text: `Updated ${timeEAT(new Date(W.fetchedAt))} EAT` }, W && { text: W.source }, W?.stale && { text: 'Stale copy', cls: 'warn' }, { text: `${countries.length} markets`, cls: 'accent' }]);
+    const wu = firstTime(W?.updatedAt, W?.fetchedAt);
+    setMeta('global', [updChip(wu, TIP.world), W && { text: W.source }, W?.stale && { text: 'Stale copy', cls: 'warn' }, { text: `${countries.length} markets`, cls: 'accent' }]);
     if (!el.querySelector('.world')) {
       el.innerHTML = `<div class="world">
+        <div data-upd></div>
         <div class="world-tools"><input class="input" type="search" list="countryList" placeholder="Search a country or market (e.g. Japan, Hang Seng)…" aria-label="Search countries"><datalist id="countryList"></datalist></div>
         <div class="map-wrap"><div class="empty">Loading map…</div><div class="map-legend"><span><i style="background:var(--up)"></i>Up today</span><span><i style="background:var(--down)"></i>Down</span><span><i style="background:color-mix(in srgb,var(--muted) 22%,var(--panel-2))"></i>Not covered</span></div></div>
         <div class="country-chips"></div>
@@ -669,13 +710,14 @@
       const go = () => { const v = inp.value.trim().toLowerCase(); if (!v) return; const c = (current?.sections?.world?.countries || []).find((x) => x.name.toLowerCase() === v || x.name.toLowerCase().startsWith(v) || x.id.toLowerCase() === v || (x.exchange || '').toLowerCase().includes(v) || [...(x.indices || []), ...(x.stocks || [])].some((i) => i.name.toLowerCase().includes(v))); if (c) { selectCountry(c.id); inp.blur(); } else toast('Not covered yet. Try one of the highlighted countries.'); };
       inp.addEventListener('change', go); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     }
+    el.querySelector('.world > [data-upd]').innerHTML = updLine(wu, TIP.world);
     el.querySelector('#countryList').innerHTML = countries.map((c) => `<option value="${esc(c.name)}">${esc(c.exchange || '')}</option>`).join('');
     el.querySelector('.country-chips').innerHTML = countries.map((c) => { const m = c.local ? null : mean((c.indices || []).map((i) => i.pct)); return `<button class="pill-btn ${worldState.sel === c.id ? 'on' : ''}" data-c="${c.id}">${esc(c.name)} ${isNum(m) ? `<span class="${cls(m)}">${pct(m)}</span>` : ''}</button>`; }).join('');
     el.querySelectorAll('.country-chips button').forEach((b) => b.addEventListener('click', () => selectCountry(b.dataset.c)));
     try { if (!worldGeo) worldGeo = await (await fetch(WORLD_URL)).json(); drawMap(el, countries); } catch (e) { el.querySelector('.map-wrap .empty').textContent = 'Map unavailable.'; }
     if (worldState.sel) drawPanel(el, countries.find((c) => c.id === worldState.sel));
     const gq = el.querySelector('.gq');
-    if (G?.quotes?.length) { gq.innerHTML = '<p class="group-title">Headline indices</p><div></div>'; renderQuotes(gq.lastElementChild, G, { kind: 'global' }); }
+    if (G?.quotes?.length) { gq.innerHTML = '<p class="group-title">Headline indices</p><div></div>'; renderQuotes(gq.lastElementChild, G, { kind: 'global', meta: false }); }
   }
   function drawMap(el, countries) {
     const wrap = el.querySelector('.map-wrap'); const byIso = new Map(countries.map((c) => [c.iso, c]));
@@ -706,7 +748,7 @@
       <div class="cpanel-head"><div><p class="kicker">${esc(c.exchange || '')} · ${esc(c.currency || '')}</p><h3>${esc(c.name)}</h3><span class="sub">Local time ${x.localNow} (${off})${times[0] ? ` · prices as of ${timeEAT(times[0])} EAT, ${fmtEAT(times[0], { day: 'numeric', month: 'short' })}` : ''}</span></div>
         <div class="hours"><span class="st ${x.st}">${x.st === 'open' ? 'Open now' : x.st === 'lunch' ? 'Lunch break' : 'Closed'}</span><span>Opens ${x.openEAT} EAT</span><span>Closes ${x.closeEAT} EAT</span>${x.lunchEAT ? `<span class="muted">Lunch ${x.lunchEAT} EAT</span>` : ''}</div></div>
       ${idx.length ? `<div class="cards">${idx.map((q) => `<div class="card"><div class="c-top"><span class="c-name">${esc(q.name)}</span><span class="c-sym">${esc(q.symbol)}</span></div><div class="c-val">${fmt(q.price)}</div><div class="c-row ${cls(q.pct)}">${arrow(q.pct)} ${pct(q.pct)}</div>${spark(q.spark, { w: 220, h: 40 })}</div>`).join('')}</div>` : ''}
-      <p class="group-title">Largest listed companies</p>
+      <p class="group-title">Largest listed companies</p>${updLine(firstTime(current?.sections?.world?.updatedAt, current?.sections?.world?.fetchedAt), TIP.world)}
       <div class="table-wrap"><table class="data"><thead><tr><th class="l">Company</th><th class="l hide-sm">Ticker</th><th>Price (${esc(c.currency || '')})</th><th>% Chg</th><th class="hide-sm">1M trend</th></tr></thead><tbody>${stk.map((q) => `<tr><td class="l">${esc(q.name)}</td><td class="l sym hide-sm">${esc(q.symbol)}</td><td>${q.missing ? '—' : fmt(q.price)}</td><td><span class="pct-pill ${cls(q.pct)}">${pct(q.pct)}</span></td><td class="hide-sm">${spark(q.spark, { w: 90, h: 24, area: false })}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted small">Delayed quotes from Yahoo Finance. Opening hours are the regular session, shown in Nairobi time (EAT) and adjusted for daylight saving; public holidays are not reflected.</p></div>`;
   }
@@ -749,6 +791,7 @@
   setInterval(() => { if (!document.hidden) load(false); }, REFRESH_MS);
   if (CFG.feedUrl) setInterval(pollLive, LIVE_MS);
   setInterval(tickClock, 1000); tickClock();
+  setInterval(tickAgo, 30_000);
   setInterval(() => { if (!document.hidden) loadNews(false); }, 30 * 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(false); pollLive(); } });
 })();

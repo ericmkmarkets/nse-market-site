@@ -186,4 +186,13 @@ assert.equal(hs.sec, 'Telecommunication');
 const hk = JSON.parse(readFileSync(hdir + 'KCB.json', 'utf8'));
 assert.deepEqual(hk.v, [null, null, null, null]); assert.equal(hk.p[0], null); assert.equal(hk.p[1], +((69 / 68 - 1) * 100).toFixed(4));
 assert.deepEqual(d.historyIndex, { first: '2026-12-11', last: '2026-12-16', symbols: 5 });
+// per-table "updated at" times (ISO UTC; sheet text is EAT)
+assert.equal(d.sections.equities.updatedAt, '2026-12-17T08:40:45.000Z'); // DigiTrader pull 11:40:45 EAT
+for (const k of ['indices', 'macro', 'fixedIncome', 'crypto', 'global', 'commodities', 'fx', 'world']) assert.ok(!isNaN(Date.parse(d.sections[k].updatedAt)), `${k}.updatedAt`);
+assert.equal(mod.toIso('2026-12-20 20:57'), '2026-12-20T17:57:00.000Z');
+assert.equal(mod.toIso('2026-12-18 15:20:44 EAT'), '2026-12-18T12:20:44.000Z');
+assert.equal(mod.toIso('12/20/2026 20:57:09'), '2026-12-20T17:57:09.000Z');
+assert.equal(mod.toIso('2026-12-18'), null);
+assert.equal(mod.tableUpdated(['Name', 'Last Updated (EAT)'], [['A', '2026-12-20 11:27'], ['B', '2026-12-20 20:57']]), '2026-12-20T17:57:00.000Z');
+assert.equal(mod.tableUpdated(['Market', 'Updated EAT'], [['US', '2026-12-20 20:59']]), '2026-12-20T17:59:00.000Z');
 console.log('mock test passed');

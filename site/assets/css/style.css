@@ -397,3 +397,10 @@ svg.hist-svg .hx-dot { stroke: var(--panel-2); stroke-width: 2; transition: r .1
 .hleg i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .hleg b { font: 600 12px var(--mono); }
 @media (max-width: 640px) { .hist-date { flex: 1 1 100%; } .hist-date .input { flex: 1; } .hist-dl .pill-btn { flex: 1 1 30%; } }
+/* per-table "Updated at DD/MM/YYYY; HH:MM:SS EAT" stamps */
+.upd { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; margin: 0 0 10px; font: 500 11.5px/1.5 var(--mono); letter-spacing: .02em; color: var(--text); cursor: help; }
+.upd .upd-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.upd .upd-ago { color: var(--muted); }
+.chart-card > .upd { margin-top: -2px; }
+.group-title + .upd { margin-top: -4px; }
+.chip.upd-chip { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
