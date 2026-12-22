@@ -18,7 +18,8 @@ Values live in `site/assets/css/style.css` (top of the file). Use the variable, 
 
 - Green and red mean up and down, nothing else.
 - The menu stays charcoal in both themes.
-- Board blocks: `orange` (NASI), `cream` (breadth), `brass` (shilling), `photo` (world markets). Dark ink on the first three, cream on photographs.
+- Board blocks: `orange` (NASI), `cream` (breadth), `brass` (shilling), `photo` (world markets). All carry a photograph; on the first three it shows through the colour on the right, behind dark ink.
+- Heat map: four steps each way, split at 1%, 3% and 5% (`--hu1` to `--hu4`, `--hd1` to `--hd4`). Unchanged is neutral grey, suspended is black. The PDF uses the light set. Suspended counters come from the S in the "Trading status" column of the NSE price list (`suspendedNow` in `scripts/pricelist.mjs`).
 - Charts use `--c1` to `--c8` in that order. Both sets were checked for colour-blind separation; run the check again before changing one.
 
 ## Type
@@ -37,6 +38,8 @@ Playfair has thin strokes that break up below about 20 px, so it is kept for lar
 Files are in `site/assets/img/photos` (Pexels, stored with the site) at 1600, 800 and 400 px. Every section names one in `SECTIONS` (`img`). It sits behind the title and fades into the page. Text on a photograph must keep 4.5:1 contrast, 3:1 for titles, in both themes and on phones.
 
 ## Shape and spacing
+
+Every quote, rate or index has its own card (`.card` in `.cards`), read top to bottom: name, value, change, trend, small print. Nothing sits beside the name on a laptop, so long names never squeeze. The menu carries no figures.
 
 Cards 14 px radius, controls 6 px, board blocks 12 px with a tab on the top left. Shadows only on things that float (popups, menus). Page width 1200 px.
 
