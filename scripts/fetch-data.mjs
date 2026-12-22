@@ -283,16 +283,20 @@ async function sheetEquities() {
   let end = t + 2;
   while (end < colA.length && colA[end] && /^[A-Z0-9.&-]{1,12}$/.test(colA[end]) && !/^(Live Trades|Symbol)/i.test(colA[end]) && (!declared || end < t + 2 + declared)) end++;
   const first = t + 2; // row after the "Symbol" header (0-based index)
-  const g = await gviz('Raw_Tables', `A${first + 1}:E${end}`);
+  // gviz also drops blank rows inside the block (the one under the title), so the real rows can sit a little lower
+  // than counted here: read on past the end and stop at the declared count or the next block.
+  const g = await gviz('Raw_Tables', `A${first + 1}:E${end + 12}`);
   const asOf = (colA.find((s) => /RAW TABLES/i.test(s)) || '').match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})? ?EAT/)?.[0] || null;
   const rows = [];
   for (const r of g) {
-    const sym = cellText(r[0]); if (!sym || /^symbol$/i.test(sym)) continue;
+    const sym = cellText(r[0]); if (!sym || /^symbol$/i.test(sym) || /^Ticker Prices/i.test(sym)) continue;
+    if (/^Live Trades/i.test(sym) || (declared && rows.length >= declared)) break;
     const price = cellNum(r[1]); const chg = cellNum(r[2]); const prev = cellNum(r[3]); let pct = cellNum(r[4]);
     const calc = price !== null && prev ? (price / prev - 1) * 100 : null;
     if (pct === null || (calc !== null && Math.abs(calc - pct) > 0.06)) pct = calc;
     rows.push({ s: sym, p: price, c: chg ?? (price !== null && prev !== null ? +(price - prev).toFixed(4) : null), pc: prev, pct: pct === null ? null : +pct.toFixed(4) });
   }
+  if (declared && rows.length !== declared) warn(`equities: ${rows.length} of ${declared} tickers read`);
   return { asOf, rows };
 }
 
