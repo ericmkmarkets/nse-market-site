@@ -37,7 +37,7 @@ On a phone, open the link and choose "Add to Home Screen" to get an app-style ic
 - Tab names for global/commodities/crypto: edit `sources.json` (`sheetTabs`).
 - Backup symbols (Yahoo/CoinGecko): edit `sources.json` (`fallback`).
 - Colours and fonts: the CSS variables at the top of `site/assets/css/style.css` (same palette as the daily PDF).
-- Section photos: Pexels IDs at the top of `site/assets/js/app.js`.
+- Theme: colours, type and spacing are the variables at the top of `site/assets/css/style.css`. Menu entries, their group and colour are in `SECTIONS` in `site/assets/js/app.js`.
 
 ## Notes and limits
 
