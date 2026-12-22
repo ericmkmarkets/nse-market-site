@@ -160,16 +160,24 @@
         peers: { title: 'Largest moves', always: true, rows: [...by].sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).slice(0, 10).map((x) => ({ ref: `stock:${x.s}`, n: x.s, full: name(x.s), logo: logo(x.s, 20), v: nf(x.p, 2), pct: x.pct })) } });
     }
     if (kind === 'bond') {
-      const [code, date] = id.split('|'); const all = S.fixedIncome?.bonds?.recent || []; const b = findRow(all, (x) => (x.isin === code || x.issue === code) && x.date === date); if (!b) return null;
-      const left = b.maturity ? (Date.parse(b.maturity) - Date.now()) / (365.25 * 864e5) : null;
-      const same = all.filter((x) => x !== b && x.isin === b.isin);
-      const near = all.filter((x) => x !== b && x.isin !== b.isin && isNum(x.ytm) && Math.abs(x.tenor - b.tenor) <= 5).slice(0, 8);
+      const cut = id.lastIndexOf('|'), code = id.slice(0, cut), date = id.slice(cut + 1); const all = bondRows(S.fixedIncome); const b = findRow(all, (x) => (x.isin === code || x.issue === code) && x.date === date); if (!b) return null;
+      const left = b.maturity ? (Date.parse(b.maturity) - Date.now()) / (365.25 * 864e5) : null; const kb = (x) => (isNum(x) ? `KES ${nf(x / 1000, 1)} bn` : '');
+      const same = all.filter((x) => x !== b && isNum(x.ytm) && (b.isin && x.isin ? x.isin === b.isin : x.issue === b.issue));
+      const near = all.filter((x) => x !== b && !same.includes(x) && isNum(x.ytm) && isNum(b.tenor) && Math.abs(x.tenor - b.tenor) <= 5).slice(0, 8);
       const row = (x) => ({ ref: `bond:${x.isin || x.issue}|${x.date}`, n: x.issue, full: day(x.date), v: isNum(x.ytm) ? `${nf(x.ytm, 3)}%` : '—' });
-      return Object.assign(M, { title: b.issue, sub: ['Treasury bond', b.isin], price: b.ytm, unit: '%', rate: true, d: 3, priceNote: 'yield at auction', when: b.date, chart: false,
-        stats: [stat('Auction date', day(b.date)), stat('Coupon', isNum(b.coupon) ? `${nf(b.coupon, 3)}%` : ''), stat('Original term', `${nf(b.tenor, b.tenor % 1 ? 1 : 0)} years`), stat('Matures', day(b.maturity)), stat('Time left', left > 0 ? `${nf(left, 1)} years` : ''), stat('Amount accepted', isNum(b.amount) ? `KES ${nf(b.amount / 1000, 1)} bn` : ''), stat('Yield minus coupon', isNum(b.ytm) && isNum(b.coupon) ? `${signed(b.ytm - b.coupon, 2)} pts` : ''), stat('Sold', isNum(b.ytm) && isNum(b.coupon) ? (b.ytm > b.coupon + 0.005 ? 'Below face value' : b.ytm < b.coupon - 0.005 ? 'Above face value' : 'At face value') : '')],
+      const priced = isNum(b.ytm) && isNum(b.coupon) && b.type !== 'buyback';
+      return Object.assign(M, { title: b.issue, sub: ['Treasury bond', { primary: 'Primary auction', switch: 'Switch auction', tap: 'Tap sale', buyback: 'Buyback' }[b.type], b.isin], price: b.ytm, unit: '%', rate: true, d: 3, priceNote: isNum(b.ytm) ? 'average yield' : 'no result yet', when: b.date, chart: false,
+        stats: [stat(b.type ? 'Settlement' : 'Auction date', day(b.date)), stat('Coupon', isNum(b.coupon) ? `${nf(b.coupon, 3)}%` : ''), stat('Original term', isNum(b.tenor) ? `${nf(b.tenor, b.tenor % 1 ? 1 : 0)} years` : ''), stat('Matures', b.maturity ? day(b.maturity) : ''), stat('Time left', left > 0 ? `${nf(left, 1)} years` : ''), stat('Amount accepted', kb(b.amount)), stat(b.shared ? 'Offered, all bonds' : 'Offered', kb(b.offered)), stat(b.shared ? 'Bids, all bonds' : 'Bids', kb(b.bids)), stat('Yield minus coupon', priced ? `${signed(b.ytm - b.coupon, 2)} pts` : ''), stat('Sold', priced ? (b.ytm > b.coupon + 0.005 ? 'Below face value' : b.ytm < b.coupon - 0.005 ? 'Above face value' : 'At face value') : '')],
         peers: same.length || near.length ? { title: same.length ? 'Other auctions of this bond' : 'Bonds with a similar term', always: true, rows: (same.length ? same : near).map(row) } : null });
     }
     return null;
+  }
+
+  /** every bond in every auction notice (auctions.js), then the rows only CBK's older table has; newest first */
+  function bondRows(F) {
+    const out = (F?.auctions || []).flatMap((a) => (a.bonds || []).map((b) => ({ date: a.settlementDate, issue: b.issue, isin: b.isin || '', tenor: +String(b.issue).split('/')[2] || null, maturity: b.maturity || '', coupon: b.coupon, ytm: b.avgRate, amount: b.acceptedM, type: a.type, offered: a.offeredM, bids: a.bidsM, shared: a.bonds.length > 1 })));
+    const seen = new Set(out.map((x) => `${x.issue}|${x.date}`));
+    return [...out, ...(F?.bonds?.recent || []).filter((x) => !seen.has(`${x.issue}|${x.date}`))].sort((a, b) => (a.date < b.date ? 1 : -1));
   }
 
   function quote(M, id, S) {
@@ -418,7 +426,8 @@
   /** ref under an element: data-ov, or an NSE ticker in a table row that carries none (history table, portfolio) */
   function refAt(t) {
     if (!t?.closest || t.closest('input, select, textarea')) return null;
-    const a = t.closest('[data-ov]'); if (a) return a.dataset.ov;
+    const a = t.closest('[data-ov]'); const link = t.closest('a[href]'); if (link && a !== link && a?.contains(link)) return null; // links keep their own menu
+    if (a) return a.dataset.ov;
     const tr = t.closest('tr'); const s = (tr?.querySelector('td.sym[data-sort]')?.dataset.sort || tr?.querySelector('.pf-stock b')?.textContent || '').trim();
     return s && (data().sections?.equities?.rows || []).some((r) => r.s === s) ? `stock:${s}` : null;
   }

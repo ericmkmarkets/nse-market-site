@@ -133,6 +133,15 @@ challenge (HTTP 307), which is why the old home-page scrape failed on every buil
 does not. The site shows them in the **Fixed income** section (T-bills, yield curve, bond
 auctions) and **Macro & FX** (grouped cards with history).
 
+Bond auctions: `scripts/auctions.mjs` reads CBK's two notice lists (prospectuses, table 16333;
+results, table 16337) from the same endpoint, then the PDF behind each new row (`pdftotext`; a
+runner installs it only when a new PDF appears). It covers primary, switch, tap and buyback sales
+since January 2025. Parsed notices are committed in `scripts/data/bond-docs.json` and carried
+forward in `site/data/bond-docs.json`. The list is `sections.fixedIncome.auctions` in
+`latest.json`; each `id` (`type:bonds:settlement month`) stays the same from announcement to
+result. Rebuild the committed set with `node scripts/auctions.mjs --seed`; test the parsers with
+`node test/auctions-test.mjs`. Accepted amounts are at cost, as in CBK's result notices.
+
 Backup and FX list: `apps-script/CbkFeeds.gs` writes the same data into the sheet (tabs
 `CBK_TBills`, `CBK_Bonds`, `CBK_CBR`, `CBK_Inflation`, `CBK_BankRates`, `CBK_Remittances`,
 `CBK_GDP`, `CBK_Trade`, `CBK_FX`) from Google's servers every 6 hours. The build reads `CBK_FX`
