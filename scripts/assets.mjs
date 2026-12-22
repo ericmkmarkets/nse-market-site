@@ -150,7 +150,11 @@ export async function buildAssets(S, ctx) {
   if (prev && prev.schema !== SCHEMA) prev = null;
   let lost = 0;
   await pool(prev?.items || [], 12, async (x) => {
-    try { const f = await published(`${encodeURIComponent(x.f)}?v=${encodeURIComponent(prev.updatedAt || prev.builtAt)}`); series.set(x.id, Object.fromEntries(f.d.map((d, i) => [d, f.c[i]]))); }
+    try {
+      const f = await published(`${encodeURIComponent(x.f)}?v=${encodeURIComponent(prev.updatedAt || prev.builtAt)}`); series.set(x.id, Object.fromEntries(f.d.map((d, i) => [d, f.c[i]])));
+      // just after a deploy the host can still hand out the file of the build before: not what the index lists, so rebuild
+      if (f.d.length !== x.n || f.d[0] !== x.first) lost++;
+    }
     catch { lost++; }
   });
 
@@ -214,6 +218,6 @@ export async function buildAssets(S, ctx) {
   const complete = stale && !late();
   const index = { schema: SCHEMA, builtAt: complete ? at : prev?.builtAt || new Date(0).toISOString(), updatedAt: at, ...(store || prev?.vaultAt ? { vaultAt: store ? vault.updatedAt : prev.vaultAt } : {}), items, misses: [...misses].filter((id) => !series.has(id)) };
   await writeFile(join(outDir, 'index.json'), JSON.stringify(index));
-  log(`assets: ${items.length} series (${want.length} refreshed, ${lost} not carried, missing ${index.misses.join(' ') || 'none'})`);
+  log(`assets: ${items.length} series (${want.length} refreshed, ${lost} not carried or out of date, missing ${index.misses.join(' ') || 'none'})`);
   return index;
 }

@@ -47,6 +47,16 @@ r = await run(['Refinitiv']); // everything imported from Refinitiv goes, the re
 assert.deepEqual(r.get('index:NASI'), { '2026-12-21': 230.1, '2026-12-22': 231.59 });
 assert.throws(() => r.get('q:TOPIX'));
 
+// right after a deploy the host can still hand out an old file: the store is read again although its update time is unchanged
+{
+  const pagesUrl = 'https://site.test'; const vault = await openVault({ url, getJSON }); const outDir = mkdtempSync(join(tmpdir(), 'v'));
+  const day = new Date(now).toISOString(); const item = { id: 'index:NASI', f: fileOf('index:NASI'), n: 3, first: '2010-01-04', last: '2026-12-21' };
+  const site = async (u) => (!u.startsWith(pagesUrl) ? getJSON(u) : /index\.json/.test(u)
+    ? { schema: r.index.schema, builtAt: day, updatedAt: day, vaultAt: 'v1', items: [item], misses: ['q:TOPIX'] } : { id: item.id, d: ['2026-12-21'], c: [230.1] });
+  await buildAssets(S, { sheet: false, getJSON: site, outDir, now, vault, pagesUrl });
+  assert.equal(JSON.parse(readFileSync(join(outDir, item.f), 'utf8')).d[0], '2010-01-04');
+}
+
 // history: the past from the store, the newest days from the sheet; the store's value wins where both have one
 const cell = (v) => (v === null ? null : { v });
 const sheet = { Hist_Price: [32.9, 99, 32.65], Hist_Volume: [7, 8, 9], Hist_ChangePct: [0.01, 0.02, 0.014] }; const hdr = ['Symbol', '', '', '2026-12-18', '2026-12-21', '2026-12-22'];
