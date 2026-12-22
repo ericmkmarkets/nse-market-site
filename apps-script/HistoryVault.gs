@@ -6,7 +6,7 @@
  * "Backfill source / until" says which days came from a one-off import (for example Refinitiv), so those can be hidden later.
  *
  * What it does
- *   historyVaultUpdate   four times a day (about 01:30, 07:15, 16:15 and 18:15 Nairobi time, so after each market's close):
+ *   historyVaultUpdate   four times a day (about 01:30, 08:15, 16:15 and 18:15 Nairobi time, so after each market's close):
  *                        NSE closes, volumes and indices from the NSE daily price list (read by the website build), world prices from
  *                        Yahoo Finance, and rates, exchange rates and statistics from the Central Bank of Kenya.
  *                        A series it sees for the first time (a new coin on the site, say) gets its full history from 2010.
@@ -35,7 +35,7 @@ var HV_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
 
 function historyVaultInstall() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
-  [[1, 30], [7, 15], [16, 15], [18, 15]].forEach(function (h) {
+  [[1, 30], [8, 15], [16, 15], [18, 15]].forEach(function (h) {
     ScriptApp.newTrigger('historyVaultUpdate').timeBased().everyDays(1).atHour(h[0]).nearMinute(h[1]).inTimezone('Africa/Nairobi').create();
   });
   return historyVaultUpdate();
@@ -252,8 +252,10 @@ function hvBonds_(ss) {
 function hvYahoo_(ss, cat, L, t0) {
   var all = cat.rows.filter(function (r) { return r[5] === 'Yahoo Finance' && r[6]; }), price = hvPrices_(L), more = 0, changed = 0, none = [];
   var P = PropertiesService.getScriptProperties(), miss = {}; try { miss = JSON.parse(P.getProperty('HV_MISSING') || '{}'); } catch (e) {}
+  // New York sessions (futures, currencies) end at 07:59 Nairobi time in winter, which is why the morning run is at 08:15.
+  // A symbol Yahoo did not know is asked for again after a week, or every time when the store already has days of it.
   // 1. the last six weeks of every series, worksheet by worksheet; 2. the full history of series that never had it
-  var fresh = all.filter(function (r) { return !r[9] && !(miss[r[0]] > Date.now() - 7 * 864e5); }), old = all.filter(function (r) { return r[9]; });
+  var fresh = all.filter(function (r) { return !r[9] && (r[12] > 0 || !(miss[r[0]] > Date.now() - 7 * 864e5)); }), old = all.filter(function (r) { return r[9]; });
   var recent = hvFetch_(old, function () { return Math.floor(Date.now() / 1000) - 42 * 86400; }, t0); more += recent.left;
   var tabs = {}; old.forEach(function (r) { if (recent.got[r[0]]) (tabs[r[3]] = tabs[r[3]] || {})[r[0]] = recent.got[r[0]]; });
   Object.keys(tabs).forEach(function (tab) {
