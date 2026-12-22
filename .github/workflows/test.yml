@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node test/pricelist-test.mjs
       - run: node --check site/assets/js/app.js
       - run: node --check site/assets/js/history.js
       - run: node --check site/assets/js/portfolio.js
@@ -26,3 +25,4 @@ jobs:
       - run: node --check workers/refresh-timer/index.js
       - run: node test/portfolio-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
+      - run: node test/pricelist-test.mjs
