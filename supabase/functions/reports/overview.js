@@ -79,8 +79,8 @@ export function overviewHtml(o, siteUrl) {
   // On the orange block figures stay dark: green and red are hard to read there, so the sign carries the direction.
   const cell = (l, v) => `<td width="33%" valign="top" style="padding:12px 6px 0 0;font:12px ${SANS};color:${C.ink};">${l}<div style="font:bold 14px ${SANS};color:${C.ink};margin-top:2px;">${v}</div></td>`;
   const top = o.holdings.slice(0, 10);
-  return wrap(block(`<div style="font:bold 28px ${FIG};color:${C.ink};">${kes(o.accountValue)}</div><div style="font-weight:bold;margin-top:2px;">${signed(o.gain)} (${pct(o.gainPct)}) all time</div>
-${T0}><tr>${cell('Last session', o.holdings.length ? `${signed(o.day)} (${pct(o.dayPct)})` : 'no shares held')}${cell('Shares', kes(o.marketValue))}${cell('Cash', kes(o.cash))}</tr></table>`) + `
+  return wrap(block(`<div style="font:bold 28px ${FIG};color:${C.ink};">${kes(o.marketValue)}</div><div style="margin-top:2px;">Portfolio value (shares at market) · trading space <b>${kes(o.cash)}</b></div>
+${T0}><tr>${cell('Last session', o.holdings.length ? `${signed(o.day)} (${pct(o.dayPct)})` : 'no shares held')}${cell('Invested', kes(o.invested))}${cell('Gain on holdings', o.holdings.length ? `${signed(o.unrealised)}` : '—')}</tr></table>`) + `
 ${top.length ? `${T0} style="border-collapse:collapse;margin-top:14px;"><tr>${th('Stock', 'left')}${th('Price')}${th('Value')}${th('Day')}${th('Gain')}</tr>${top.map((h) => `<tr>${td(`<b>${esc(h.symbol)}</b>`, 'left')}${td(n2(h.price) + (h.live ? '' : ' *'))}${td(n2(h.value))}${td(pct(h.dayPct), 'right', col(h.dayPct))}${td(`<b>${signed(h.gain)}</b><br><span style="font-size:12px;">${pct(h.gainPct)}</span>`, 'right', col(h.gain))}</tr>`).join('')}</table>` : ''}
 <div style="font:13px/19px ${TEXT};color:${C.muted};margin-top:10px;">${o.holdings.length > top.length ? `Top ${top.length} of ${o.holdings.length} holdings. ` : ''}${top.some((h) => !h.live) ? '* last price you traded at; no live price. ' : ''}${o.asOf ? `Prices updated at ${esc(stamp(o.asOf))}. ` : ''}The full overview is in the second PDF.</div>`);
 }
@@ -119,9 +119,9 @@ export async function overviewPdf(o, { name = '', date, generatedAt }, lib, look
     // headline
     // one colour block with a tab, like the website's board; dark figures on the orange, the sign shows the direction
     rect(M, y - 6, 118, 20, C.orange); rect(M, y - 60, L, 56, C.orange);
-    text('Portfolio value', M + 12, y, { f: X, size: 10 }); text(kes(o.accountValue), M + 12, y - 30, { f: D, size: 25 }); text(`Net money put in: ${kes(o.net)}`, M + 12, y - 48, { size: 8.5 });
-    text('All-time gain', W - M - 12, y - 14, { size: 9, right: true }); text(signed(o.gain), W - M - 12, y - 33, { f: D, size: 16, right: true }); text(pct(o.gainPct), W - M - 12, y - 48, { f: B, size: 10, right: true }); y -= 82;
-    const tiles = [['Shares at market', kes(o.marketValue)], ['Cost of shares held', kes(o.invested)], ['Gain on holdings', signed(o.unrealised), col(o.unrealised)], ['Last session', o.holdings.length ? signed(o.day) : '0.00', col(o.day)], ['Cash at broker', kes(o.cash)]];
+    text('Portfolio value', M + 12, y, { f: X, size: 10 }); text(kes(o.marketValue), M + 12, y - 30, { f: D, size: 25 }); text(`Shares at market value. Invested: ${kes(o.invested)}`, M + 12, y - 48, { size: 8.5 });
+    text('Trading space', W - M - 12, y - 14, { size: 9, right: true }); text(kes(o.cash), W - M - 12, y - 33, { f: D, size: 16, right: true }); text('free cash at the broker', W - M - 12, y - 48, { size: 8.5, right: true }); y -= 82;
+    const tiles = [['Realised profit', signed(o.realised), col(o.realised)], ['Cost of shares held', kes(o.invested)], ['Gain on holdings', signed(o.unrealised), col(o.unrealised)], ['Last session', o.holdings.length ? signed(o.day) : '0.00', col(o.day)], ['Net money put in', kes(o.net)]];
     const tw = (L - 4 * 8) / 5; tiles.forEach(([l, v, c], i) => { const x = M + i * (tw + 8); rect(x, y - 24, tw, 0.6, C.line); text(l, x, y, { size: 8, c: C.muted }); let sz = 11; while (B.widthOfTextAtSize(safe(v), sz) > tw - 4) sz -= 0.5; text(v, x, y - 16, { f: B, size: sz, c: c || C.ink }); }); y -= 46;
     // holdings
     head(`Holdings (${o.holdings.length})`);
