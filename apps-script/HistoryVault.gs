@@ -271,7 +271,8 @@ function hvYahoo_(ss, cat, L, t0) {
     (by[r[3]] = by[r[3]] || {})[r[0]] = g;
   });
   Object.keys(by).forEach(function (tab) {
-    changed += hvPut_(ss, tab, by[tab], cat, Object.keys(by[tab]).filter(function (id) { return !cat.by[id][7]; }));
+    // old values go only when the scale changed (a split): Yahoo keeps just a few days of some indices, which must not replace a longer history
+    changed += hvPut_(ss, tab, by[tab], cat, hvMoved_(ss, tab, by[tab]).filter(function (id) { return !cat.by[id][7]; }));
     Object.keys(by[tab]).forEach(function (id) { cat.by[id][9] = 'yes'; });
     hvSaveFlags_(ss, cat);
   });
@@ -298,11 +299,14 @@ function hvFetch_(list, from, t0) {
   }
   return { got: got, none: none, left: left };
 }
-/** daily closes by day of the exchange; a session that is still open is left out until it has closed */
+/**
+ * Daily closes by day of the exchange; a session that is still open is left out until it has closed.
+ * Yahoo gives one UTC offset, today's. In winter a summer day that starts at midnight (futures, currencies) reads 23:00 the day before, hence the extra hour.
+ */
 function hvChart_(j, now) {
   var r = j.chart.result[0], m = r.meta || {}, off = m.gmtoffset || 0, c = (r.indicators.quote[0] || {}).close || [], out = {}, s = m.currentTradingPeriod && m.currentTradingPeriod.regular;
   var open = s && now / 1000 < s.end ? s.start : Infinity;
-  (r.timestamp || []).forEach(function (t, i) { if (typeof c[i] === 'number' && isFinite(c[i]) && t < open) out[new Date((t + off) * 1000).toISOString().slice(0, 10)] = Number(c[i].toPrecision(8)); });
+  (r.timestamp || []).forEach(function (t, i) { if (typeof c[i] === 'number' && isFinite(c[i]) && t < open) out[new Date((t + off + 3600) * 1000).toISOString().slice(0, 10)] = Number(c[i].toPrecision(8)); });
   return out;
 }
 /** Yahoo has rare one-day errors (a price in cents): a day 2.5 times off both the five before and the five after it is blanked. */
