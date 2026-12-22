@@ -623,7 +623,7 @@
         <div class="pf-card"><div class="pf-card-h"><h4>Where the gain came from</h4></div>${bridge(c)}</div>
       </div>
 
-      <div class="pf-card"><div class="pf-card-h"><h4>Trading costs by broker</h4><span class="muted small">What each broker charged you, and the rate used for estimates</span></div>${costsTable(tx)}</div>
+      <div class="pf-card"><div class="pf-card-h"><h4>Trading costs by broker</h4></div>${costsTable(tx)}</div>
 
       ${c.warnings.length ? `<div class="pf-card warnbox">${c.warnings.map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}</div>` : ''}
 
@@ -748,7 +748,7 @@
     for (const t of tx) { if (t.kind !== 'buy' && t.kind !== 'sell') continue; const g = by.get(t.broker) || { n: 0, val: 0, fees: 0, small: 0, smallFees: 0, smallVal: 0 }; const v = +t.qty * +t.price; g.n++; g.val += v; g.fees += +t.fees || 0; if (v < 1000) { g.small++; g.smallFees += +t.fees || 0; g.smallVal += v; } by.set(t.broker, g); }
     const ids = [...new Set([...by.keys(), ...(S.profile.brokers || [])])];
     if (!ids.length) return '<div class="empty">No trades yet.</div>';
-    const F = fits(); const lv = C.levies(C.isoToday());
+    const F = fits();
     const rows = ids.map((id) => {
       const g = by.get(id) || { n: 0, val: 0, fees: 0, small: 0 }; const e = feeEst(id, 10000); const e1 = feeEst(id, 1000);
       const fit = F[id]; const rate = e.basis === 'fitted' ? `${fit.pct.toFixed(2)}% + KES ${n2(fit.fixed)}` : isNum(C.feeSchedule(id, customFees()).allIn) ? `${e.pct.toFixed(2)}% flat` : `${(e.brokerage / 100).toFixed(2)}% + levies`;
@@ -756,8 +756,7 @@
       return `<tr><td class="l"><span class="pf-bname">${logo(id, 18)}${esc(C.brokerById(id).name)}</span>${smallTxt}</td><td class="hide-sm">${g.n}</td><td class="hide-sm">${money(g.val, { cur: false })}</td><td>${money(g.fees, { cur: false })}</td><td>${g.val ? (g.fees / g.val * 100).toFixed(2) + '%' : '—'}</td>
         <td class="l"><b>${rate}</b> <button class="pf-link" data-act="feerate" data-id="${esc(id)}" aria-label="Edit ${esc(C.brokerById(id).name)} rate">Edit</button><small class="muted" title="${esc(e.src || '')}">${BASIS[e.basis] || ''} · KES 1,000 trade ≈ ${n2(e1.total)} · round trip on 10,000 ≈ ${n2(2 * e.total)}</small></td></tr>`;
     }).join('');
-    return `<div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Broker</th><th class="hide-sm">Trades</th><th class="hide-sm">Traded</th><th>Fees paid</th><th>Effective rate</th><th class="l">Rate used for estimates</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="muted tiny">Every NSE trade also pays statutory levies of ${lv.total.toFixed(2)}% (NSE 0.12, CMA 0.12, CDSC ${lv.parts['CDSC levy'].toFixed(2)}, investor funds 0.02) and KES 2 stamp duty per KES 10,000. The CDSC levy rises from 0.08% to 0.12% on 1 Jan 2027. Where a broker publishes no retail rate, the regulatory maximum is used until your own trades or your edit replace it.</p>`;
+    return `<div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Broker</th><th class="hide-sm">Trades</th><th class="hide-sm">Traded</th><th>Fees paid</th><th>Effective rate</th><th class="l">Rate used for estimates</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function feeRateModal(id) {
     const cur = customFees()[id] || {}; const sch = C.FEE_SCHEDULES[id]; const fit = fits()[id];
@@ -766,7 +765,7 @@
       <form class="pf-form" novalidate><div class="pf-grid2">
         <label class="pf-f"><span>Brokerage commission (%) — levies are added</span><input class="input" name="b" type="number" min="0" max="5" step="0.01" value="${isNum(cur.brokerage) ? cur.brokerage : ''}" placeholder="e.g. 1.20"></label>
         <label class="pf-f"><span>…or one flat all-in rate (%)</span><input class="input" name="a" type="number" min="0" max="5" step="0.01" value="${isNum(cur.allIn) ? cur.allIn : ''}" placeholder="e.g. 1.00"></label>
-      </div><p class="muted tiny">Leave both empty to go back to the default. This only changes estimates (new manual trades, selling costs); fees you already recorded stay as they are.</p>
+      </div><p class="muted tiny">Every NSE trade also pays levies of ${C.levies(C.isoToday()).total.toFixed(2)}% (NSE 0.12, CMA 0.12, CDSC ${C.levies(C.isoToday()).parts['CDSC levy'].toFixed(2)}, investor funds 0.02; CDSC rises to 0.12% on 1 Jan 2027) and KES 2 stamp duty per KES 10,000. Leave both empty to go back to the default. This only changes estimates (new manual trades, selling costs); fees you already recorded stay as they are.</p>
       <div class="pf-row end"><button class="pf-btn" type="submit">Save</button></div></form>`);
     m.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault(); const f = e.target; const b = f.b.value === '' ? null : +f.b.value, a = f.a.value === '' ? null : +f.a.value;
