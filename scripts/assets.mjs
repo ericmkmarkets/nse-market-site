@@ -1,5 +1,6 @@
 // Daily price history for everything on the site that is not an NSE stock, for the overview popup:
-//   site/data/assets/index.json    { schema, builtAt, items: [{ id, f, n, first, last }], misses: [id] }
+//   site/data/assets/index.json    { schema, builtAt, items: [{ id, f, n, first, last, nm, k, u }], misses: [id] }
+//                                  (nm, k, u: name, data type and unit from the history store, for the Historical prices section)
 //   site/data/assets/<file>.json   { id, d: [yyyy-mm-dd], c: [close] }   oldest first
 // (NSE stocks already have site/data/history/<SYMBOL>.json, see history.mjs.)
 //
@@ -205,7 +206,8 @@ export async function buildAssets(S, ctx) {
     const o = dropBadTicks(id, all);
     const d = Object.keys(o).filter(isDay).sort(); if (!d.length) continue;
     const f = fileOf(id); await writeFile(join(outDir, f), JSON.stringify({ id, d, c: d.map((k) => o[k]) }));
-    items.push({ id, f, n: d.length, first: d[0], last: d[d.length - 1] });
+    const x = vault?.info?.get(id); const o0 = prev?.items?.find((y) => y.id === id);
+    items.push({ id, f, n: d.length, first: d[0], last: d[d.length - 1], ...(x ? { nm: x.name, k: x.tab, u: x.unit } : o0?.nm ? { nm: o0.nm, k: o0.k, u: o0.u } : {}) });
   }
   const at = new Date(now).toISOString();
   const complete = stale && !late();

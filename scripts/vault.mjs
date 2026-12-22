@@ -19,7 +19,7 @@ export async function openVault({ url, getJSON, hide = [], log = () => {} }) {
   };
   const cat = await ask({ v: 'catalogue' });
   const at = Object.fromEntries(cat.head.map((h, i) => [h, i]));
-  const info = new Map(cat.series.map((r) => [r[at['Series id']], { tab: r[at.Worksheet], source: r[at.Source], from: r[at['Backfill source']], until: r[at['Backfill until']] }]));
+  const info = new Map(cat.series.map((r) => [r[at['Series id']], { name: r[at.Name], unit: r[at.Unit], tab: r[at.Worksheet], source: r[at.Source], from: r[at['Backfill source']], until: r[at['Backfill until']] }]));
   const tabs = new Map();
   /** worksheet -> {series id: {day: value}} */
   const tab = (name) => {
