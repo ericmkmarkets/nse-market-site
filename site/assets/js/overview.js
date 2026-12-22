@@ -4,7 +4,7 @@
    Shift + right-click keeps the browser's own menu.
 
    Refs: stock:SCOM  index:NASI  q:^GSPC (indices, world stocks, commodities, currency pairs)  crypto:BTC
-         fx:USD (against the shilling)  cbk:cbr  sector:Banking  breadth:NSE  bond:<ISIN or issue>|<auction date>
+         fx:USD (against the shilling)  cbk:cbr  sector:Banking  breadth:NSE  bond:<ISIN or issue>|<auction date>  trade:<issue>
    Numbers come from window.MP_LAST (the snapshot app.js shows); daily history from data/history/<SYMBOL>.json
    for NSE stocks and data/assets/<file>.json for the rest (scripts/assets.mjs). */
 (() => {
@@ -158,6 +158,14 @@
       return Object.assign(M, { title: 'NSE breadth', sub: [`${rows.length} stocks`], price: null, pct: mean(v), pctNote: 'average move', when: S.equities.asOf, chart: pts.length > 1, intraday: pts, rate: true, pts: '%', d: 2,
         stats: [stat('Rising', String(up)), stat('Falling', String(down)), stat('Unchanged', String(rows.length - up - down)), stat('Middle move', pct(v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2)), stat('Risers per faller', down ? nf(up / down, 2) : '')],
         peers: { title: 'Largest moves', always: true, rows: [...by].sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).slice(0, 10).map((x) => ({ ref: `stock:${x.s}`, n: x.s, full: name(x.s), logo: logo(x.s, 20), v: nf(x.p, 2), pct: x.pct })) } });
+    }
+    if (kind === 'trade') {
+      const T = S.fixedIncome?.trades; const r = findRow(T?.rows, (x) => x.issue === id); if (!r) return null;
+      const auctions = bondRows(S.fixedIncome).filter((x) => x.issue === id && isNum(x.ytm)); const a = auctions[0];
+      const near = T.rows.filter((x) => x !== r && /^IFB/.test(x.issue) === /^IFB/.test(id)).sort((x, y) => Math.abs(x.years - r.years) - Math.abs(y.years - r.years)).slice(0, 8);
+      return Object.assign(M, { title: r.issue, sub: ['Treasury bond', /^IFB/.test(id) ? 'Infrastructure, tax free' : '', r.isin].filter(Boolean), price: r.ytm, unit: '%', rate: true, d: 2, priceNote: 'average traded yield', when: r.last, chart: false,
+        stats: [stat('Lowest yield', `${nf(r.low, 2)}%`), stat('Highest yield', `${nf(r.high, 2)}%`), stat('Average price', `${nf(r.price, 2)} per 100`), stat('Traded', `KES ${nf(r.valueM, 1)} m`), stat('Trades', String(r.trades)), stat('Trading period', window.MPTrades.span(T)), stat('Coupon', isNum(a?.coupon) ? `${nf(a.coupon, 3)}%` : ''), stat('Matures', day(r.maturity)), stat('Time left', `${nf(r.years, 1)} years`), stat('Last auction', a ? `${nf(a.ytm, 3)}% on ${day(a.date)}` : ''), stat('Traded minus auction', a ? `${signed(r.ytm - a.ytm, 2)} pts` : '')],
+        peers: near.length ? { title: 'Traded bonds with a similar time left', always: true, rows: near.map((x) => ({ ref: `trade:${x.issue}`, n: x.issue, full: `${nf(x.years, 1)} years left`, v: `${nf(x.ytm, 2)}%` })) } : null });
     }
     if (kind === 'bond') {
       const cut = id.lastIndexOf('|'), code = id.slice(0, cut), date = id.slice(cut + 1); const all = bondRows(S.fixedIncome); const b = findRow(all, (x) => (x.isin === code || x.issue === code) && x.date === date); if (!b) return null;

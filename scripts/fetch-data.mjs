@@ -17,6 +17,7 @@ import { buildHistory } from './history.mjs';
 import { buildAssets } from './assets.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
+import { buildTrades } from './bond-trades.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
@@ -502,9 +503,10 @@ async function worldMarkets(cfg) {
 }
 
 // ---------- intraday carry-forward ----------
-async function previousSnapshot() {
-  if (!PAGES_URL) return null;
-  try { return await getJSON(`${PAGES_URL}/data/latest.json?ts=${Date.now()}`, { timeout: 15000 }); } catch { return null; }
+let prevSnapshot; // read once per build
+function previousSnapshot() {
+  prevSnapshot ??= PAGES_URL ? getJSON(`${PAGES_URL}/data/latest.json?ts=${Date.now()}`, { timeout: 15000 }).catch(() => null) : Promise.resolve(null);
+  return prevSnapshot;
 }
 
 function eatDay(d = new Date()) { return new Date(d.getTime() + 3 * 3600e3).toISOString().slice(0, 10); }
@@ -616,7 +618,12 @@ async function main() {
         rows: withFxChange(macro || [], cbkFx), indicators: cbk?.indicators || [], ...(cbkFx?.rows?.length ? { cbkFx } : {}),
       };
     }
-    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, updatedAt: cbk.fetchedAt || nowIso(), source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds, auctions: auc.auctions, auctionsUpdatedAt: auc.complete ? auc.fetchedAt : null };
+    // Secondary-market bond trades: CBK adds a day at a time, so a copy under 3 hours old is reused,
+    // and an older one is kept if CBK does not answer.
+    const oldTrades = (await previousSnapshot())?.sections?.fixedIncome?.trades || null;
+    const trades = oldTrades && Date.now() - Date.parse(oldTrades.fetchedAt) < 3 * 3600e3 ? oldTrades
+      : (await step('bond trades (CBK)', () => buildTrades({ log }))) || oldTrades;
+    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, updatedAt: cbk.fetchedAt || nowIso(), source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds, auctions: auc.auctions, auctionsUpdatedAt: auc.complete ? auc.fetchedAt : null, ...(trades ? { trades } : {}) };
 
     // optional tabs (global / commodities / crypto) written by other jobs
     for (const [section, names] of Object.entries(sources.sheetTabs)) {
@@ -713,7 +720,7 @@ async function main() {
   if (sb.problem && !process.env.CONFIG_OUT) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.tbills?.latest?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | assets=${out.assetsIndex ? `${out.assetsIndex.series} (${out.assetsIndex.misses} missing)` : 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | auctions=${out.sections.fixedIncome?.auctions?.length ?? 'x'} (${out.sections.fixedIncome?.auctions?.filter((a) => a.status === 'open').length ?? 0} open) | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | assets=${out.assetsIndex ? `${out.assetsIndex.series} (${out.assetsIndex.misses} missing)` : 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | auctions=${out.sections.fixedIncome?.auctions?.length ?? 'x'} (${out.sections.fixedIncome?.auctions?.filter((a) => a.status === 'open').length ?? 0} open) | bond trades=${out.sections.fixedIncome?.trades?.count ?? 0} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
 }
 
 export { main };

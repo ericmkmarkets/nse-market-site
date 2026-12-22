@@ -142,6 +142,11 @@ forward in `site/data/bond-docs.json`. The list is `sections.fixedIncome.auction
 result. Rebuild the committed set with `node scripts/auctions.mjs --seed`; test the parsers with
 `node test/auctions-test.mjs`. Accepted amounts are at cost, as in CBK's result notices.
 
+Bond trades: `scripts/bond-trades.mjs` reads CBK's table of exchange-traded bonds (36025, one row per
+trade, published a few days late) and keeps the last 10 trading days as one line per bond, with yields
+weighted by face value, in `sections.fixedIncome.trades`. The yield curve uses bonds with at least
+KES 10 m of trades. Test: `node test/bond-trades-test.mjs`.
+
 Backup and FX list: `apps-script/CbkFeeds.gs` writes the same data into the sheet (tabs
 `CBK_TBills`, `CBK_Bonds`, `CBK_CBR`, `CBK_Inflation`, `CBK_BankRates`, `CBK_Remittances`,
 `CBK_GDP`, `CBK_Trade`, `CBK_FX`) from Google's servers every 6 hours. The build reads `CBK_FX`
