@@ -14,7 +14,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { buildNews } from './news.mjs';
 import { buildHistory } from './history.mjs';
-import { updateOfficial, applyToEquities, applyToSeries, indexRows } from './pricelist.mjs';
+import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
@@ -546,6 +546,7 @@ async function main() {
     applyToSeries(hist, official);
     out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log, official }))
       .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
+    await step('index history', async () => { for (const [s, f] of Object.entries(indexHistory(official))) await writeFile(join(dirname(OUT), 'history', `${s}.json`), JSON.stringify(f)); });
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';

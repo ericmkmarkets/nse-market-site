@@ -194,7 +194,7 @@ export function dateMatches(text, day) {
 }
 
 // ---------- store ----------
-const KEEP_DAYS = 90;
+const KEEP_DAYS = 250;
 export const closesOf = (rec) => Object.fromEntries(Object.entries(rec?.rows || {}).map(([s, r]) => [s, r[0]]));
 export const dayBefore = (days, day) => Object.keys(days).filter((d) => d < day).sort().pop() || null;
 
@@ -242,7 +242,7 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
   }
   if (fillFromNext(out, days)) changed = true;
   if (feed?.regular && confirmWithFeed(out, days, feed, log)) changed = true;
-  const all = Object.keys(out.days).sort(); for (const d of all.slice(0, -KEEP_DAYS)) delete out.days[d];
+  const all = Object.keys(out.days).sort(); for (const d of all.slice(0, -KEEP_DAYS)) { out.days[d].rows = {}; } // old days keep only index levels and market totals
   if (changed || !out.updatedAt) out.updatedAt = new Date().toISOString();
   return out;
 }
@@ -291,4 +291,14 @@ export function indexRows(store) {
   const days = Object.keys(store?.days || {}).filter((d) => Object.keys(store.days[d].idx || {}).length).sort(); const day = days[days.length - 1]; if (!day) return [];
   const rec = store.days[day];
   return Object.entries(rec.idx).map(([name, x]) => ({ name, level: x.l, chg: x.c, pct: x.c !== null ? +((x.c / (x.l - x.c)) * 100).toFixed(4) : null, asOf: day, src: 'NSE price list', upd: rec.readAt, levels: days.map((d) => store.days[d].idx[name]?.l ?? null) }));
+}
+/** Daily index closes in the shape of data/history/<SYMBOL>.json: {NASI, NSE20, NSE25, NSE10, NSEBANK}. */
+export function indexHistory(store) {
+  const out = {}; const days = Object.keys(store?.days || {}).sort();
+  for (const [name, s] of [['NASI', 'NASI'], ['NSE 20', 'NSE20'], ['NSE 25', 'NSE25'], ['NSE 10', 'NSE10'], ['NSE Banking', 'NSEBANK']]) {
+    const f = { s, sec: 'Index', d: [], c: [], v: [], p: [] };
+    for (const d of days) { const x = store.days[d].idx?.[name]; if (!(x?.l > 0)) continue; f.d.push(d); f.c.push(x.l); f.v.push(null); f.p.push(x.c !== null ? +((x.c / (x.l - x.c)) * 100).toFixed(4) : null); }
+    if (f.d.length) out[s] = f;
+  }
+  return out;
 }
