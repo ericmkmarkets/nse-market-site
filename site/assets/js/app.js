@@ -27,7 +27,7 @@
     { id: 'global', title: 'Global <em>markets</em>', menu: 'Global markets', sub: 'World map: tap a country for its market', img: IMG.global, fb: 'linear-gradient(120deg,#0e1a2e,#141416)', render: renderGlobal },
     { id: 'commodities', title: 'Oil & <em>commodities</em>', menu: 'Oil & commodities', sub: 'Brent, WTI, gold, coffee and more', img: IMG.commodities, fb: 'linear-gradient(120deg,#3b1d08,#141416)', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },
     { id: 'crypto', title: 'Crypto<em>currencies</em>', menu: 'Crypto', sub: 'Top coins, 24/7', img: IMG.crypto, fb: 'linear-gradient(120deg,#2d230a,#141416)', render: (el, d) => renderQuotes(el, d.sections.crypto, { kind: 'crypto' }) },
-    { id: 'fixed', title: 'Fixed <em>income</em>', menu: 'Fixed income', sub: 'T-bills, bond yields, yield curve', img: IMG.indices, fb: 'linear-gradient(120deg,#13202a,#141416)', render: renderFixed },
+    { id: 'fixed', title: 'Fixed <em>income</em>', menu: 'Fixed income', sub: 'T-bills, bond auctions, yield curve', img: IMG.indices, fb: 'linear-gradient(120deg,#13202a,#141416)', render: renderFixed },
     { id: 'macro', title: 'Macro & <em>FX</em>', menu: 'Macro & FX', sub: 'CBK rates, inflation, GDP, trade, shilling', img: IMG.macro, fb: 'linear-gradient(120deg,#1b1b2b,#141416)', render: renderMacro },
   ];
 
@@ -101,6 +101,7 @@
     world: 'When the site last fetched these quotes from Yahoo Finance (quotes themselves can be delayed)',
     sheetTab: 'When the sheet script last refreshed this table (its Last Updated column)',
     cbk: 'When the site last read this from the Central Bank of Kenya statistics. CBK publishes on its own schedule; the dates on the cards are the data dates.',
+    auctions: "When the site last checked CBK's lists of bond prospectuses and results",
     sheetMacro: "When the site last read the Dashboard's CBK block in the sheet",
     cbkFx: "When the site last read the sheet's CBK_FX tab (CBK publishes one rate per business day)",
     yahoo: 'When the site last fetched these quotes from Yahoo Finance (quotes themselves can be delayed)',
@@ -510,14 +511,18 @@
     setMeta('fixed', [updChip(fu, TIP.cbk), F.tbills?.latest?.[0] && { text: `T-bills ${prettyDate(F.tbills.latest[0].date)}` }, F.bonds?.latestAuction && { text: `Bonds ${prettyDate(F.bonds.latestAuction)}` }, { text: F.source || 'Central Bank of Kenya' }, F.stale && { text: 'Stale copy', cls: 'warn' }]);
     let html = '';
     const T = F.tbills;
+    const AU = window.MPAuctions; // auctions.js
     if (T?.latest?.length) {
       html += `<p class="group-title">Treasury bills · latest auction</p>${updLine(fu, TIP.cbk)}<div class="cards">${T.latest.map((t) => `<div class="card"><div class="c-top"><span class="c-name">${t.tenor}-day T-bill</span><span class="c-sym">Issue ${esc(t.issue || '')}</span></div><div class="c-val">${fmt(t.rate, 3)}<span class="c-unit">%</span></div><div class="c-row ${cls(t.chgBp)}">${isNum(t.chgBp) ? `${arrow(t.chgBp)} ${t.chgBp > 0 ? '+' : ''}${t.chgBp} bp vs last week` : ''}</div>${spark(T.history[`t${t.tenor}`], { w: 220, h: 34 })}<div class="c-foot">Value date ${esc(prettyDate(t.date))} · weighted average rate</div></div>`).join('')}</div>`;
+      html += AU?.open(F.auctions) || '';
       html += `<div class="chart-card"><h4>T-bill rates, last ${T.history.dates.length} auctions</h4><p class="muted small">Weighted average rate accepted at each weekly auction.</p>${lineChart({ dates: T.history.dates, series: [91, 182, 364].map((n) => ({ name: `${n}-day`, v: T.history[`t${n}`] })) })}</div>`;
     }
     const B = F.bonds;
-    if (B?.curve?.length) html += `<div class="chart-card"><h4>Government yield curve</h4><p class="muted small">Orange: this week's T-bills. Gold: the newest primary-auction yield of each bond, placed at its remaining life; fainter dots are older auctions (hover for details). Dashed line: best-fit curve through all points. CBK's latest posted bond results are from ${esc(prettyDate(B.latestAuction))}.</p>${curveChart(B.curve, B.latestAuction)}</div>`;
-    if (B?.recent?.length) html += `<div class="chart-card"><h4>Treasury bond auctions</h4>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
-    el.innerHTML = html + '<p class="muted small">Source: Central Bank of Kenya statistics (T-bill average rates, issues of Treasury bonds). Yields are primary-auction rates, not secondary-market prices. IFB = tax-free infrastructure bond.</p>';
+    if (B?.curve?.length) html += `<div class="chart-card"><h4>Government yield curve</h4><p class="muted small">Orange: this week's T-bills. Gold: the newest auction yield of each bond, placed at its remaining life; fainter dots are older auctions (hover for details). Dashed line: best-fit curve through all points. CBK's latest posted bond results are from ${esc(prettyDate(B.latestAuction))}.</p>${curveChart(B.curve, B.latestAuction)}</div>`;
+    if (F.auctions?.length && AU) html += AU.results(F.auctions, updLine(firstTime(F.auctionsUpdatedAt, F.updatedAt), TIP.auctions));
+    else if (B?.recent?.length) html += `<div class="chart-card"><h4>Treasury bond auctions</h4>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    el.innerHTML = html + '<p class="muted small">Source: Central Bank of Kenya statistics (T-bill average rates, bond prospectuses and result notices). Yields are primary-auction rates, not secondary-market prices. IFB = tax-free infrastructure bond.</p>';
+    AU?.bind(el);
     el.querySelectorAll('.cards, .chart-card').forEach(observe);
   }
 

@@ -151,8 +151,10 @@ assert.equal(ind.tradeBalance.value, -214.6);
 const fi = d.sections.fixedIncome;
 assert.deepEqual(fi.tbills.latest.map((t) => [t.tenor, t.rate, t.chgBp, t.date]), [[91, 8.7493, 0, '2026-12-21'], [182, 8.8048, 0, '2026-12-21'], [364, 8.9987, 1, '2026-12-21']]);
 assert.deepEqual(fi.tbills.history.dates, ['2026-12-14', '2026-12-21']);
-assert.equal(fi.bonds.recent[0].issue, 'FXD1/2018/025'); assert.equal(fi.bonds.latestAuction, '2026-04-06');
-assert.equal(fi.bonds.curve.length, 5); assert.equal(fi.bonds.curve[3].years, 8.4);
+// bond auctions: the lists are not mocked, so this is the committed set (parsers: auctions-test.mjs)
+assert.ok(fi.auctions.some((a) => a.id === 'primary:FXD1/2020/015:2026-12' && a.acceptedM === 45644.19)); assert.equal(fi.auctionsUpdatedAt, null);
+assert.ok(fi.bonds.latestAuction >= '2026-12-14'); assert.ok(fi.bonds.curve.length > 10);
+assert.ok(JSON.parse(readFileSync(process.env.OUT.replace(/[^/]+$/, 'bond-docs.json'), 'utf8')).docs.length > 90);
 assert.ok(!d.sections.equities.rows.some((r) => r.s === 'Symbol'));
 assert.deepEqual([d.sections.macro.cbkFx.asOf, d.sections.macro.cbkFx.rows.length, d.sections.macro.cbkFx.rows[1].pct], ['2026-12-18', 2, -0.2342]);
 assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').pct, 0.0613);

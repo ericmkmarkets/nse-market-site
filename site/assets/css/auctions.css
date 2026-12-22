@@ -1,0 +1,22 @@
+/* Treasury bond auctions (auctions.js). Colours and type come from the theme variables. */
+.au-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.au-bond { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.au-bond b { font: 600 13px var(--mono); color: var(--text); }
+.au-card .c-val { margin-bottom: 8px; }
+.au-from { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.au-dates { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); display: grid; gap: 4px; font-size: 13px; }
+.au-dates div { display: flex; justify-content: space-between; gap: 12px; }
+.au-dates dt { color: var(--muted); }
+.au-dates dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.au-table td { vertical-align: top; }
+table.data.au-table td, table.data.au-table td.sym { line-height: 22px; }
+.au-type { display: none; color: var(--muted); font-size: 12px; }
+.au-results .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.au-results .seg button { flex: none; }
+@media (max-width: 640px) {
+  .au-type { display: block; }
+  table.data.au-table th, table.data.au-table td { padding-left: 8px; padding-right: 8px; }
+  table.data.au-table td, table.data.au-table td.sym { font-size: 13px; }
+  .au-table .tx-ind { display: none; }
+  .au-results .seg button { padding: 7px 10px; }
+}
