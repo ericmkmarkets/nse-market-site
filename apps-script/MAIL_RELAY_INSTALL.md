@@ -15,6 +15,9 @@ In the "Live NSE Data v1" sheet: Extensions > Apps Script.
 5. In `MailRelay.gs`, choose `mpSetup` in the function box and click **Run**. The log should say
    `CONNECTED. Subscriptions and on-demand reports are live.` If it says something else, it also says what to do.
 
+If the daily report's triggers and the web app belong to different Google accounts, share the Drive folder "NSE Market Reports"
+(Editor) with the web app's account. Otherwise `mpSetup` says that on-demand reports are off.
+
 Test: on the website open My portfolio > Generate report.
 
 If the website is ever unreachable, the daily report still goes to the fixed addresses in `PDF_REPORT_CFG.RECIPIENTS`.

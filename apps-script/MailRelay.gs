@@ -25,8 +25,9 @@ function mpSetup() {
     mpCall_({ action: 'pair', code: MP_CFG.PAIR_CODE, secret: secret });
     p.setProperty('MP_RELAY_SECRET', secret);
   }
-  var t = mpCall_({ action: 'selftest' }), msg;
-  if (t.ok) msg = 'CONNECTED. Subscriptions and on-demand reports are live.';
+  var t = mpCall_({ action: 'selftest' }), msg, gap = mpFilesGap_();
+  if (t.ok && gap) msg = 'CONNECTED, but on-demand reports are off: ' + gap;
+  else if (t.ok) msg = 'CONNECTED. Subscriptions and on-demand reports are live.';
   else if (t.error === 'not_connected') msg = 'Paired, but the web app still runs the old code. Deploy > Manage deployments > pencil > Version: New version > Deploy, then run mpSetup again.';
   else msg = 'Paired, but the website could not reach this script: ' + t.error;
   console.log(msg);
@@ -101,10 +102,19 @@ function mpSendDaily_(f, n) {
 }
 
 /* ---------------------------------------------------------------- on-demand report */
+/** The daily report and the web app can run as two Google accounts. The builder file and its folder belong to the first.
+ *  Without this check rptBuilder_ would quietly start a new, empty builder and the daily report would lose its history. */
+function mpFilesGap_() {
+  var p = P_(), b = p.getProperty('RPT_BUILDER_ID'), d = p.getProperty('PDF_FOLDER_ID');
+  try { if (d) DriveApp.getFolderById(d).getName(); if (b) SpreadsheetApp.openById(b).getName(); return ''; }
+  catch (e) { return 'share the Drive folder "' + PDF_REPORT_CFG.FOLDER + '" (Editor) with the account that runs the web app.'; }
+}
+
 function mpRunQueue_() {
   var c = mpCall_({ action: 'claim', kind: 'manual' }); if (!c.items.length) return { ok: true, sent: 0 };
   var n = nowEAT_(), f = null, sent = 0;
   try {
+    var gap = mpFilesGap_(); if (gap) throw new Error(gap);
     var st = marketState_(n, manualHolidays_(), ss_().getSheetByName(CFG.SHEETS.DASH).getRange('B7').getValue() === true);
     // Before the open and on closed days the report covers the last completed session, not an empty day.
     var key = st.dayOpen && n.mins >= CFG.CONT_START ? n.key : P_().getProperty('ARCHIVED') || n.key;
