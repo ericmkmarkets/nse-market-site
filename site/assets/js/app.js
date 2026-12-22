@@ -390,7 +390,7 @@
       const avg = mean(rs.filter((r) => !halted(r)).map((r) => r.pct));
       rs.sort((a, b) => halted(a) - halted(b) || (b.mc || 0) - (a.mc || 0));
       const maxMc = Math.max(...rs.map((r) => r.mc || 0), 1);
-      return `<div class="heat-sector"><h4><span>${esc(s)}</span><span class="${cls(avg)}">${pct(avg)}</span></h4><div class="heat-grid">${rs.map((r) => (halted(r)
+      return `<div class="heat-sector"><h4${ov(`sector:${s}`)}><span>${esc(s)}</span><span class="${cls(avg)}">${pct(avg)}</span></h4><div class="heat-grid">${rs.map((r) => (halted(r)
         ? `<div class="tile halted" title="${esc(r.name || coName(r.s) || r.s)}: trading suspended${isNum(r.p) ? `, last price ${fmt(r.p)}` : ''}" style="--i:${i++};--basis:104px"><b>${esc(r.s)}</b><span>Suspended</span></div>`
         : `<div class="tile"${ov(`stock:${r.s}`)} title="${esc(coName(r.s) || r.s)} ${fmt(r.p)} (${pct(r.pct)})" style="--i:${i++};${heatStyle(r.pct)};--basis:${Math.round(70 + 140 * Math.sqrt((r.mc || 0) / maxMc))}px">${logo(r.s, 18)}<b>${esc(r.s)}</b><span>${pct(r.pct)}</span></div>`)).join('')}</div></div>`;
     }).join('')}</div>`;
@@ -449,6 +449,8 @@
       const w = (Math.abs(x.avg || 0) / m) * 50; const left = x.avg >= 0 ? 50 : 50 - w;
       return `<div class="bar-row"${ov(`sector:${x.s}`)}><span class="lbl">${esc(x.s)}<small>${x.adv} up, ${x.dec} down of ${x.n}${x.best ? `, best ${esc(x.best.s)}` : ''}</small></span><span class="track"><span class="fill" style="left:${left}%;width:${w}%;background:${x.avg >= 0 ? 'var(--up)' : 'var(--down)'};transform-origin:${x.avg >= 0 ? 'left' : 'right'}"></span></span><span class="meta ${cls(x.avg)}">${pct(x.avg)}</span></div>`;
     }).join('')}</div>`;
+    // a plain click opens the sector too: the row has no other use
+    el.querySelectorAll('.bar-row').forEach((b) => b.addEventListener('click', (e) => window.MPOverview?.open(b.dataset.ov, { x: e.clientX, y: e.clientY })));
     observe(el.querySelector('.bars'));
   }
 

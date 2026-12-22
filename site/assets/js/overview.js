@@ -102,15 +102,18 @@
   const isoDay = (t) => { const s = String(t || ''); if (/T\d/.test(s)) { const d = new Date(s); return isNaN(d) ? '' : isoOf(d.getTime()); } return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; };
   const stat = (k, v, c) => (v === null || v === undefined || v === '' || v === '—' ? null : { k, v, c });
 
+  /** value of the NSE's own companies: funds and foreign receipts (DNTE carries its whole company's value) stay out */
+  const apart = (r) => /^(Exchange Traded Funds|Global Deposit(o|a)ry Receipts)$/.test(r.sec);
+  const nseValue = (rows) => rows.reduce((a, x) => a + (apart(x) ? 0 : x.mc || 0), 0);
   function model(ref) {
     const i = ref.indexOf(':'); const kind = ref.slice(0, i), id = ref.slice(i + 1); const S = data().sections || {};
     const M = { ref, kind, id, title: id, sub: [], unit: '', rate: false, about: ABOUT[ref] || '', stats: [], peers: null, chart: true };
     if (kind === 'stock') {
       const r = findRow(S.equities?.rows, (x) => x.s === id); if (!r) return null;
       const peers = S.equities.rows.filter((x) => x.sec === r.sec && x.s !== id && r.sec !== 'Unclassified').sort((a, b) => (b.mc || 0) - (a.mc || 0));
-      const total = S.equities.rows.reduce((a, x) => a + (x.mc || 0), 0);
-      return Object.assign(M, { title: name(id), logo: logo(id, 34), sub: [id, r.sec === 'Unclassified' ? 'NSE' : r.sec], unit: 'KES', price: r.p, chg: r.c, pct: r.pct, d: 2, at: isoDay(S.equities.asOf), when: S.equities.asOf,
-        stats: [stat('Previous close', nf(r.pc, 2)), stat('Last trade', S.equities.official && isNum(r.last) ? nf(r.last, 2) : ''), stat('Market value', isNum(r.mc) ? big(r.mc, 'KES ') : ''), stat('Share of NSE value', isNum(r.mc) && total ? `${nf(r.mc / total * 100, 1)}%` : ''), stat('P/E ratio', isNum(r.pe) ? nf(r.pe, 1) : ''), stat('Price to book', isNum(r.pb) ? nf(r.pb, 2) : ''), stat('Dividend yield', isNum(r.dy) ? `${nf(r.dy, 1)}%` : '')],
+      const total = nseValue(S.equities.rows);
+      return Object.assign(M, { title: name(id), logo: logo(id, 34), sub: [id, r.sec === 'Unclassified' ? 'NSE' : r.sec], unit: /^(TRFC|ALP)$/.test(id) ? 'USD' : 'KES', price: r.p, chg: r.c, pct: r.pct, d: 2, at: isoDay(S.equities.asOf), when: S.equities.asOf,
+        stats: [stat('Previous close', nf(r.pc, 2)), stat('Last trade', S.equities.official && isNum(r.last) ? nf(r.last, 2) : ''), stat('Market value', isNum(r.mc) ? big(r.mc, 'KES ') : ''), stat('Share of NSE value', isNum(r.mc) && total && !apart(r) ? `${nf(r.mc / total * 100, 1)}%` : ''), stat('P/E ratio', isNum(r.pe) ? nf(r.pe, 1) : ''), stat('Price to book', isNum(r.pb) ? nf(r.pb, 2) : ''), stat('Dividend yield', isNum(r.dy) ? `${nf(r.dy, 1)}%` : '')],
         peers: peers.length ? { title: `Others in ${r.sec}`, rows: peers.map((x) => ({ ref: `stock:${x.s}`, n: x.s, full: name(x.s), logo: logo(x.s, 20), v: nf(x.p, 2), pct: x.pct })) } : null });
     }
     if (kind === 'index') {
@@ -148,9 +151,9 @@
     }
     if (kind === 'sector') {
       const rows = (S.equities?.rows || []).filter((x) => x.sec === id); if (!rows.length) return null;
-      const v = rows.filter((x) => isNum(x.pct)); const mc = rows.reduce((a, x) => a + (x.mc || 0), 0); const total = S.equities.rows.reduce((a, x) => a + (x.mc || 0), 0);
+      const v = rows.filter((x) => isNum(x.pct)); const mc = rows.reduce((a, x) => a + (x.mc || 0), 0); const total = nseValue(S.equities.rows);
       return Object.assign(M, { title: id, sub: ['NSE sector', `${rows.length} stock${rows.length === 1 ? '' : 's'}`], price: null, pct: mean(v.map((x) => x.pct)), pctNote: 'average move today', when: S.equities.asOf, group: rows.map((x) => x.s), rate: false,
-        stats: [stat('Rising', String(v.filter((x) => x.pct > 0).length)), stat('Falling', String(v.filter((x) => x.pct < 0).length)), stat('Market value', mc ? big(mc, 'KES ') : ''), stat('Share of NSE value', mc && total ? `${nf(mc / total * 100, 1)}%` : ''), stat('Average P/E', isNum(mean(rows.map((x) => x.pe))) ? nf(mean(rows.map((x) => x.pe)), 1) : ''), stat('Average dividend yield', isNum(mean(rows.map((x) => x.dy))) ? `${nf(mean(rows.map((x) => x.dy)), 1)}%` : '')],
+        stats: [stat('Rising', String(v.filter((x) => x.pct > 0).length)), stat('Falling', String(v.filter((x) => x.pct < 0).length)), stat('Market value', mc ? big(mc, 'KES ') : ''), stat('Share of NSE value', mc && total && !apart(rows[0]) ? `${nf(mc / total * 100, 1)}%` : ''), stat('Average P/E', isNum(mean(rows.map((x) => x.pe))) ? nf(mean(rows.map((x) => x.pe)), 1) : ''), stat('Average dividend yield', isNum(mean(rows.map((x) => x.dy))) ? `${nf(mean(rows.map((x) => x.dy)), 1)}%` : '')],
         peers: { title: 'Stocks in this sector', always: true, rows: [...rows].sort((a, b) => (b.pct ?? -99) - (a.pct ?? -99)).map((x) => ({ ref: `stock:${x.s}`, n: x.s, full: name(x.s), logo: logo(x.s, 20), v: nf(x.p, 2), pct: x.pct })) } });
     }
     if (kind === 'breadth') {
@@ -211,7 +214,10 @@
   /** history file + today's price -> {rows:[{d,t,c,v,p}], splits:[day]} */
   async function load(M) {
     if (M.intraday) return { rows: M.intraday.map((x) => { const s = String(x.t); const t = Date.parse(`${s.slice(0, 10)}T${(/\d{1,2}:\d{2}/.exec(s) || ['00:00'])[0].padStart(5, '0')}:00+03:00`); return { d: s, t, c: x.ew }; }).filter((x) => isNum(x.t)), splits: [] };
-    if (M.group) return sectorSeries(M.group);
+    if (M.group) {
+      const L = window.MPSectors && await getFile('data/history/levels.json', data().historyIndex?.last).catch(() => null); const X = L && MPSectors.build(L, data().sections.equities, M.id);
+      return X?.periods.length ? { rows: [], splits: [], sector: X } : sectorSeries(M.group);
+    }
     if (!M.chart) return { rows: [], splits: [] };
     const j = await history(M.ref); const rows = []; const splits = [];
     (j?.d || []).forEach((d, i) => {
@@ -341,7 +347,7 @@
     if (!rows.length || H.day) return ''; const vol = !!limit && limit > 10 && rows.some((r) => isNum(r.v)); const list = [];
     const all = H.rows; let i = all.length - 1; const first = rows[0].t;
     for (; i >= 0 && all[i].t >= first && list.length < limit; i--) { const r = all[i], b = all[i - 1]; list.push({ r, x: !b ? null : M.rate ? r.c - b.c : H.splits.includes(r.d) || H.indexed || r.live ? r.p : (r.c / b.c - 1) * 100 }); }
-    return `<table class="data ${limit <= 10 ? 'no-tx' : ''}" data-tkey="ov-past" data-tx-limit="15"><thead><tr><th class="l">Date</th><th>${H.indexed ? 'Level' : M.kind === 'stock' ? 'Close (KES)' : M.unit === '%' ? 'Rate' : 'Value'}</th><th>Change</th>${vol ? '<th>Volume</th>' : ''}</tr></thead><tbody>${list.map(({ r, x }) => `<tr><td class="l" data-sort="${esc(r.d)}">${esc(day(r.d))}${r.live ? ' <small class="muted">latest</small>' : ''}</td><td>${nf(r.c, H.indexed ? 1 : M.d)}${M.unit === '%' ? '%' : ''}</td><td class="${cls(x)}">${x === null ? '—' : M.rate ? `${signed(x, M.d)}` : pct(x)}</td>${vol ? `<td>${isNum(r.v) ? nf(r.v, 0) : '—'}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+    return `<table class="data ${limit <= 10 ? 'no-tx' : ''}" data-tkey="ov-past" data-tx-limit="15"><thead><tr><th class="l">Date</th><th>${H.indexed ? 'Level' : M.kind === 'stock' ? `Close (${M.unit})` : M.unit === '%' ? 'Rate' : 'Value'}</th><th>Change</th>${vol ? '<th>Volume</th>' : ''}</tr></thead><tbody>${list.map(({ r, x }) => `<tr><td class="l" data-sort="${esc(r.d)}">${esc(day(r.d))}${r.live ? ' <small class="muted">latest</small>' : ''}</td><td>${nf(r.c, H.indexed ? 1 : M.d)}${M.unit === '%' ? '%' : ''}</td><td class="${cls(x)}">${x === null ? '—' : M.rate ? `${signed(x, M.d)}` : pct(x)}</td>${vol ? `<td>${isNum(r.v) ? nf(r.v, 0) : '—'}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   }
   function peersHtml(P, limit) {
     if (!P?.rows.length) return '';
@@ -361,7 +367,18 @@
     return out;
   }
 
+  const U = { esc, nf, pct, cls, day, big, logo, name, ticks, MON, pct1: (x) => (isNum(x) ? `${signed(x, 1)}%` : '—'), priceHtml: (M) => priceHtml(M) };
+  function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`; }
+  /** the sector page has its own layout (sectors.js) */
+  function drawSector() {
+    const { M, H, full } = st; const keep = box.querySelector('.ov-scroll')?.scrollTop || 0; const V = st.V = MPSectors.view(H.sector, { ...st.V, range: st.range }); st.range = V.range;
+    box.innerHTML = `${headHtml(M, full)}${MPSectors.body(M, H.sector, V, U, full)}${full ? '' : `<footer class="ov-foot">${btn('full', 'full', 'Open full screen', 'Full screen')}</footer>`}`;
+    if (full || phone()) box.style.left = box.style.top = '';
+    const c = box.querySelector('.ov-chart'); MPSectors.draw(c, M, H.sector, V, U, full); if (!st.drawn || window.MPMotion?.recent()) window.MPMotion?.draw(c.querySelector('svg')); st.drawn = true;
+    box.querySelector('.ov-scroll').scrollTop = keep; place();
+  }
   function draw() {
+    if (st.H?.sector) { root.classList.toggle('full', st.full); box.dataset.kind = 'sector'; return drawSector(); }
     const { M, H, full } = st; root.classList.toggle('full', full); box.dataset.kind = M.kind;
     const ranges = H && !H.day ? rangesFor(H) : [];
     if (ranges.length && !ranges.includes(st.range)) st.range = ranges.includes('1Y') ? '1Y' : ranges[ranges.length - 1];
@@ -373,7 +390,7 @@
     const chart = M.chart ? `<div class="ov-ctl">${seg}${isNum(chg) ? `<span class="${cls(chg)}">${M.rate ? `${signed(chg, M.d)}${M.pts || ' pts'}` : pct(chg)} <small class="muted">over the period</small></span>` : ''}</div><div class="ov-chart">${H ? '' : '<p class="ov-none">Loading the chart…</p>'}</div>${H?.error ? '<p class="ov-none">Could not load past values. Close this and try again.</p>' : ''}${H ? periodHtml(M, H, rows) : ''}${H?.indexed && rows.length ? `<p class="ov-note">The line was 100 on ${esc(day(H.rows[0].d))} and follows the average daily move of the stocks now in this sector.</p>` : ''}${splitNote}` : '';
     const stats = dl([...M.stats, ...(H ? derived(M, H, rows, full) : [])]);
     const rets = H && !H.day ? returns(M, H) : [];
-    const head = `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`;
+    const head = headHtml(M, full);
     const top = `<div class="ov-now">${priceHtml(M)}</div>${M.about ? `<p class="ov-about">${esc(M.about)}</p>` : ''}`;
     const retHtml = rets.length ? `<h3>${M.rate ? 'Change over time' : 'Price change'}</h3>${dl(rets.map((r) => stat(r.k, r.split ? 'Not comparable' : M.rate ? `${signed(r.x, M.d)}${M.pts || ' pts'}` : pct(r.x), r.split ? 'flat' : cls(r.x))))}` : '';
     const keep = box.querySelector('.ov-scroll')?.scrollTop || 0;
@@ -425,6 +442,11 @@
   root.addEventListener('click', (e) => {
     if (e.target === root.firstElementChild) return close();
     const b = e.target.closest('button'); const row = e.target.closest('tr[data-ov]');
+    if (b?.dataset.scMode || b?.dataset.scPick) {
+      const sel = b.dataset.scMode ? `[data-sc-mode="${b.dataset.scMode}"]` : `[data-sc-pick="${b.dataset.scPick}"]`;
+      if (b.dataset.scMode) st.V.mode = b.dataset.scMode; else MPSectors.toggle(st.V, b.dataset.scPick);
+      draw(); box.querySelector(sel)?.focus({ preventScroll: true }); return;
+    }
     if (b?.dataset.ovRange) { st.range = b.dataset.ovRange; draw(); box.querySelector(`[data-ov-range="${st.range}"]`)?.focus({ preventScroll: true }); }
     else if (b?.dataset.ovAct === 'close') close(); else if (b?.dataset.ovAct === 'full') setFull(true); else if (b?.dataset.ovAct === 'small') setFull(false); else if (b?.dataset.ovAct === 'csv') csv();
     else if (row) show(row.dataset.ov);

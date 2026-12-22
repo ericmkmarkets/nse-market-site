@@ -87,3 +87,39 @@ svg.chart.ov-svg text.ov-mk { font-weight: 600; fill: var(--text); paint-order: 
 }
 html.ov-on:has(.ov.full) { overflow: hidden; }
 .ov.closing { pointer-events: none; }
+
+/* sector page (sectors.js) */
+.bar-row[data-ov] { cursor: pointer; }
+.bar-row[data-ov]:hover { background: var(--panel-2); }
+.sc-words { display: grid; gap: 12px; margin: 14px 0 6px; }
+.sc-words h4 { margin: 0 0 2px; font: 600 13px/1.4 var(--ui); color: var(--muted); }
+.sc-words p { margin: 0; font-size: 15px; line-height: 1.55; }
+.ov.full .sc-words { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px 40px; margin: 22px 0 10px; }
+.sc-full section { margin-top: 34px; }
+.sc-full section h3 { margin: 0 0 10px; font-size: 18px; }
+.sc-legend { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 12px 0 4px; font-size: 13px; }
+.sc-legend button, .sc-key { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font: 500 13px var(--ui); color: var(--text); }
+.sc-legend button { padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+.sc-legend button[aria-pressed="false"] { color: var(--muted); }
+.sc-legend button:disabled { opacity: .5; cursor: default; }
+.sc-key { margin-right: 10px; }
+.sc-legend .dot, .sc-tip .dot { flex: none; width: 10px; height: 10px; border: 1px solid var(--line); border-radius: 3px; }
+.sc-key .dash { width: 16px; border-top: 2px dashed var(--c-rest); }
+.sc-tip { display: flex; align-items: center; gap: 6px; white-space: nowrap; } .sc-tip b { margin-left: auto; padding-left: 14px; }
+.sc-name small { display: block; font-weight: 400; }
+.sc-table tr[data-ov], .sc-mini tr[data-ov] { cursor: pointer; }
+.sc-table tfoot td { font-weight: 600; background: var(--panel-2); }
+.sc-rng { display: inline-grid; grid-template-columns: 62px 90px 62px; align-items: center; gap: 10px; }
+.sc-rng > :last-child { text-align: left; }
+.sc-rng .ov-pos i { width: 12px; height: 12px; }
+.sc-years { max-width: 1000px; margin-bottom: 14px; }
+.sc-years svg { display: block; width: 100%; height: auto; }
+.sc-years text { font: 11px var(--ui); fill: var(--muted); } .sc-years .zero { stroke: var(--muted); }
+.ov .sc-mini .sc-name { white-space: normal; }
+@media (max-width: 720px) {
+  .ov.full .sc-words { grid-template-columns: minmax(0, 1fr); }
+  .sc-table .sc-name { position: sticky; left: 0; z-index: 1; background: var(--bg); } .sc-table .sc-name small { display: none; } .sc-table tfoot .sc-name { background: var(--panel-2); white-space: normal; }
+  .sc-legend button { min-height: 40px; }
+}
+.sc-full .table-wrap { max-height: none; }
+.sc-years text.sc-cut { font-weight: 600; fill: var(--text); }

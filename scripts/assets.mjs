@@ -72,9 +72,9 @@ export function todays(S) {
 /** Drops bad ticks: up to 8 days in a row far from the level both before and after them (a price in cents
  *  for one day, say). Lasting moves stay, and so do real spikes: shares, commodities and coins must be 2.5 times
  *  off, shilling rates 10%. Zero and negative prices are never touched (oil in April 2020). */
-export function dropBadTicks(id, o) {
-  if (!/^(q|fx|crypto):/.test(id)) return o;
-  const far = id.startsWith('fx:') ? 1.1 : 2.5; const out = { ...o }; const d = Object.keys(o).filter((k) => o[k] > 0).sort();
+export function dropBadTicks(id, o, limit = 0) {
+  if (!limit && !/^(q|fx|crypto):/.test(id)) return o;
+  const far = limit || (id.startsWith('fx:') ? 1.1 : 2.5); const out = { ...o }; const d = Object.keys(o).filter((k) => o[k] > 0).sort();
   const med = (a) => { const v = a.map((k) => o[k]).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
   const off = (a, b) => (a > b ? a / b : b / a);
   const lvl = med(d.slice(1, 8)); // a wrong first value: the ones after it agree with each other, not with it

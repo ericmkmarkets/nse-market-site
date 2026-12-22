@@ -82,6 +82,9 @@ figures and past values; "Full screen" expands it inside the site. Shift + right
   twice a day from the sheet (`Mkt_History`, `Global_Index_History`, `Hist_Macro`, `Hist_World`, `Hist_CBK_FX`,
   `Hist_NSE_Index`), then Yahoo and the CBK API for what is missing. Every run merges into the published files.
   `ASSETS_FORCE=1` forces a rebuild.
+- Sectors have their own page in the popup (`site/assets/js/sectors.js`): summary, comparison chart and tables, by
+  period and by year. It reads `site/data/history/levels.json`, split-adjusted prices of all stocks in one small file
+  (`scripts/levels.mjs`). Averages are equal amounts held from the start of the period.
 - Sheet store: `apps-script/HistoryStore.gs` fills the last three tabs. Setup: Extensions > Apps Script > + > Script,
   name it `HistoryStore`, paste the file, save, choose `historyInstall`, Run. The site works without it.
 
