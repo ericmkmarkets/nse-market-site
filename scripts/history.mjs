@@ -16,7 +16,9 @@ const CHUNK = +process.env.HISTORY_CHUNK || 700; // date columns per gviz reques
 //    a newly listed counter onto its neighbour's prices in the older chunks).
 const SCHEMA = 2;
 
-export async function buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors = {}, outDir, pagesUrl = '', log = () => {} }) {
+export async function buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors = {}, outDir, pagesUrl = '', log = () => {}, official = null }) {
+  // Days whose archived value was the last trade get the NSE's official close (VWAP) and volume; a new or corrected list triggers a rebuild.
+  const offDays = official?.days || {}; const officialAt = official?.updatedAt || null;
   const tabs = { c: 'Hist_Price', v: 'Hist_Volume', p: 'Hist_ChangePct' };
   const read = async (sheet) => {
     // column A (symbols), header row (dates) and the date block, in column chunks
@@ -74,7 +76,7 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
     } catch { return null; }
   };
   if (!process.env.HISTORY_FORCE) {
-    const kept = await carry('unchanged', (prev) => prev.schema === SCHEMA && prev.last === last && prev.first === first && prev.days === P.cols.length && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3);
+    const kept = await carry('unchanged', (prev) => prev.schema === SCHEMA && prev.last === last && prev.first === first && prev.days === P.cols.length && (prev.officialAt || null) === officialAt && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3);
     if (kept) return kept;
   }
 
@@ -94,10 +96,11 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
     if (!s || !/^[A-Za-z0-9.&\- ]{1,24}$/.test(s)) continue;
     const dates = Object.keys(close[s] || {}).sort();
     if (!dates.length) continue;
-    const c = dates.map((d) => close[s][d]);
-    const v = dates.map((d) => (vol[s] && vol[s][d] !== undefined ? vol[s][d] : null));
+    const c = dates.map((d) => offDays[d]?.rows?.[s]?.[0] ?? close[s][d]);
+    const v = dates.map((d) => offDays[d]?.rows?.[s]?.[4] ?? (vol[s] && vol[s][d] !== undefined ? vol[s][d] : null));
     // change % in percent units; sheet stores a fraction (0.0123 = 1.23%). Fill gaps from closes.
     const p = dates.map((d, i) => {
+      const o = offDays[d]?.rows?.[s]; if (o) { const pc = o[1] > 0 ? o[1] : i ? c[i - 1] : null; return pc ? +((o[0] / pc - 1) * 100).toFixed(4) : null; }
       const x = chg[s]?.[d];
       if (x !== undefined && x !== null) return +(x * 100).toFixed(4);
       return i && c[i - 1] ? +((c[i] / c[i - 1] - 1) * 100).toFixed(4) : null;
@@ -108,8 +111,8 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
   }
   symbols.sort((a, b) => a.s.localeCompare(b.s));
   const index = {
-    schema: SCHEMA, builtAt: new Date().toISOString(), first, last, days: P.cols.length,
-    source: 'Google Sheet Hist_Price / Hist_Volume / Hist_ChangePct (Refinitiv backfill from 2010, then the daily archive)',
+    schema: SCHEMA, builtAt: new Date().toISOString(), first, last, days: P.cols.length, officialAt,
+    source: 'Google Sheet Hist_Price / Hist_Volume / Hist_ChangePct (Refinitiv backfill from 2010, then the daily archive with the NSE price list closes)',
     sectors: [...new Set(symbols.map((x) => x.sec))].sort(), symbols,
   };
   await writeFile(join(outDir, 'index.json'), JSON.stringify(index));

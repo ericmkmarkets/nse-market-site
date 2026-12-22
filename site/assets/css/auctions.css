@@ -1,13 +1,16 @@
 /* Treasury bond auctions (auctions.js). Colours and type come from the theme variables. */
-.au-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
-.au-bond { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.au-bond b { font: 600 13px var(--mono); color: var(--text); }
-.au-card .c-val { margin-bottom: 8px; }
-.au-from { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
-.au-dates { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); display: grid; gap: 4px; font-size: 13px; }
-.au-dates div { display: flex; justify-content: space-between; gap: 12px; }
-.au-dates dt { color: var(--muted); }
-.au-dates dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.au-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 0 40px; }
+.au-card { padding: 12px 0 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.au-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; margin-bottom: 6px; color: var(--muted); }
+.au-head h4 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.au-head b { font-size: 17px; font-weight: 650; color: var(--text); }
+.au-from { color: var(--muted); }
+.au-bond { display: grid; grid-template-columns: 1fr auto minmax(15ch, auto); gap: 12px; padding: 3px 0; color: var(--muted); }
+.au-bond span:last-child { text-align: right; }
+.au-bond b { font-weight: 600; color: var(--text); }
+.au-dates { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 8px 0; }
+.au-dates dt { font-size: 13px; color: var(--muted); }
+.au-dates dd { margin: 0; }
 .au-table td { vertical-align: top; }
 table.data.au-table td, table.data.au-table td.sym { line-height: 22px; }
 .au-type { display: none; color: var(--muted); font-size: 12px; }
@@ -15,7 +18,7 @@ table.data.au-table td, table.data.au-table td.sym { line-height: 22px; }
 .au-results .seg button { flex: none; }
 @media (max-width: 640px) {
   .au-type { display: block; }
-  table.data.au-table th, table.data.au-table td { padding-left: 8px; padding-right: 8px; }
+  table.data.au-table th, table.data.au-table td { padding-left: 5px; padding-right: 5px; }
   table.data.au-table td, table.data.au-table td.sym { font-size: 13px; }
   .au-table .tx-ind { display: none; }
   .au-results .seg button { padding: 7px 10px; }

@@ -14,6 +14,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { buildNews } from './news.mjs';
 import { buildHistory } from './history.mjs';
+import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
@@ -507,6 +508,24 @@ async function previousSnapshot() {
 
 function eatDay(d = new Date()) { return new Date(d.getTime() + 3 * 3600e3).toISOString().slice(0, 10); }
 
+// Sectors for counters the sheet's Sectors tab does not list yet (as printed on the NSE price list)
+const SECTOR_FALLBACK = { QMRT: 'Commercial & Services', DNTE: 'Global Depository Receipts', WSAB: 'Exchange Traded Funds', TRFC: 'Real Estate Investment Trusts', LAPR: 'Real Estate Investment Trusts', ALP: 'Real Estate Investment Trusts' };
+
+// ---------- official closes ----------
+async function officialCloses(eq, hist, status) {
+  let store = null;
+  if (PAGES_URL) { try { store = await getJSON(`${PAGES_URL}/data/official.json?ts=${Date.now()}`, { timeout: 15000 }); } catch {} }
+  const order = numericDateOrder(hist?.dates || []);
+  const days = (hist?.dates || []).map((d) => normDate(d, order).slice(0, 10)).filter((d) => d >= '2026-12-10'); // earlier days come from Refinitiv, which already holds the VWAP
+  const feedDay = String(eq?.asOf || '').slice(0, 10); const eat = new Date(Date.now() + 3 * 3600e3);
+  if (feedDay && !days.includes(feedDay) && (feedDay < eatDay() || eat.getUTCHours() * 60 + eat.getUTCMinutes() >= 15 * 60 + 20)) days.push(feedDay);
+  const feed = eq ? { day: feedDay, regular: /Regular Trading/i.test(status?.session || '') && String(status?.lastPull || '').startsWith(feedDay), rows: eq.rows } : null;
+  const rec = await updateOfficial({ store, days: [...new Set(days)], feed, max: 4, log, warn, ...(process.env.PRICELIST === 'off' ? { getPdf: async () => null } : {}) });
+  await mkdir(dirname(OUT), { recursive: true });
+  await writeFile(join(dirname(OUT), 'official.json'), JSON.stringify(rec));
+  return rec;
+}
+
 // ---------- main ----------
 async function main() {
   const out = { generatedAt: new Date().toISOString(), schema: 1, sections: {}, errors: [] };
@@ -520,10 +539,15 @@ async function main() {
     out.status = await step('status', sheetStatus);
     const eq = await step('equities', sheetEquities);
     const sectors = (await step('sectors', sheetSectors)) || {};
+    for (const [s, x] of Object.entries(SECTOR_FALLBACK)) if (!sectors[s] || /^(unclassified|other)$/i.test(sectors[s])) sectors[s] = x;
     const fund = (await step('fundamentals', sheetFundamentals)) || {};
     const hist = await step('history', () => sheetHistory(60));
-    out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log }))
+    // Official closes (VWAP) from the NSE daily price list, see pricelist.mjs. The feed only knows the last trade.
+    const official = await step('official closes', () => officialCloses(eq, hist, out.status));
+    applyToSeries(hist, official);
+    out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log, official }))
       .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
+    await step('index history', async () => { for (const [s, f] of Object.entries(indexHistory(official))) await writeFile(join(dirname(OUT), 'history', `${s}.json`), JSON.stringify(f)); });
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';
@@ -531,14 +555,19 @@ async function main() {
         const h = hist?.series?.[r.s]; if (h && h.some((x) => x !== null)) r.h = h;
       }
       out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, updatedAt: toIso(eq.asOf) || toIso(out.status?.lastPull) || nowIso(), source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund._asOf || null, histDates: hist?.dates || [], rows: eq.rows };
+      applyToEquities(out.sections.equities, official);
     }
+    const offDay = Object.keys(official?.days || {}).filter((d) => official.days[d].mcapBn).sort().pop();
+    if (offDay) { const { mcapBn, mcapBnPrev, turnover, turnoverPrev, shares, sharesPrev, deals, dealsPrev, readAt } = official.days[offDay]; out.sections.market = { asOf: offDay, updatedAt: readAt, source: 'NSE daily price list', mcapBn, mcapBnPrev, turnover, turnoverPrev, shares, sharesPrev, deals, dealsPrev }; }
     // Index levels: newest of Refinitiv (Ref_Indices), the sheet's NSE_Indices tab and nse.co.ke itself
     const ref = (await step('indices (Refinitiv tab)', sheetIndices)) || [];
     const nseTab = (await tabExists('NSE_Indices')) ? ((await step('indices (NSE_Indices tab)', sheetNseIndices)) || []) : [];
     const web = await step('indices (nse.co.ke)', nseHome);
     log(`index sources: Refinitiv ${ref.length}, NSE_Indices tab ${nseTab.length}, nse.co.ke ${web?.rows?.length ?? 'failed'}`);
     out.indexSources = { refinitiv: ref.length, nseTab: nseTab.length, web: web?.rows?.length ?? null };
+    const offIdx = indexRows(official);
     const idx = mergeIndices([
+      ...offIdx.map(({ levels, ...r }) => r),
       ...ref.map((r) => ({ ...r, src: 'Refinitiv' })),
       ...nseTab.map((r) => ({ ...r, src: 'nse.co.ke' })),
       ...(web?.rows || []).map((r) => ({ ...r, asOf: web.asOf, src: 'nse.co.ke', upd: web.fetchedAt })),
@@ -546,6 +575,7 @@ async function main() {
     ]);
     if (idx.length) {
       if (hist) for (const r of idx) { const key = Object.keys(hist.series).find((k) => k.replace(/\s/g, '').toUpperCase() === r.name.replace(/\s/g, '').toUpperCase()); if (key) r.h = hist.series[key]; }
+      for (const r of idx) { const l = offIdx.find((x) => x.name.replace(/\s/g, '') === r.name.replace(/\s/g, ''))?.levels; if (!r.h && l?.filter((x) => x).length > 1) r.h = l; }
       const srcs = [...new Set(idx.map((r) => r.src))].join(' + ');
       out.sections.indices = { asOf: idx.map((r) => r.asOf).sort().pop() || null, updatedAt: latestIso(idx.map((r) => r.upd)) || nowIso(), source: `${srcs} (end of day)`, rows: idx };
     }
