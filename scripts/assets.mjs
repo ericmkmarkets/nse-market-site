@@ -69,6 +69,25 @@ export function todays(S) {
   return out;
 }
 
+/** Drops bad ticks: up to 8 days in a row far from the level both before and after them (a price in cents
+ *  for one day, say). Lasting moves stay, and so do real spikes: shares, commodities and coins must be 2.5 times
+ *  off, shilling rates 10%. Zero and negative prices are never touched (oil in April 2020). */
+export function dropBadTicks(id, o) {
+  if (!/^(q|fx|crypto):/.test(id)) return o;
+  const far = id.startsWith('fx:') ? 1.1 : 2.5; const out = { ...o }; const d = Object.keys(o).filter((k) => o[k] > 0).sort();
+  const med = (a) => { const v = a.map((k) => o[k]).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
+  const off = (a, b) => (a > b ? a / b : b / a);
+  while (d.length > 12 && off(o[d[0]], med(d.slice(1, 8))) > Math.min(far, 1.7)) delete out[d.shift()]; // a wrong first value
+  const ok = d.slice(0, 1);
+  for (let i = 1; i < d.length; i++) {
+    const before = med(ok.slice(-5)); let n = 0;
+    if (off(o[d[i]], before) > far) for (let k = 1; k <= 8 && i + k < d.length; k++) if (off(o[d[i + k]], before) < Math.sqrt(far)) { n = k; break; }
+    const after = n && med(d.slice(i + n, i + n + 5));
+    if (n && off(after, before) < Math.sqrt(far) && d.slice(i, i + n).every((k) => off(o[k], after) > Math.sqrt(far))) { d.slice(i, i + n).forEach((k) => delete out[k]); i += n - 1; } else ok.push(d[i]);
+  }
+  return out;
+}
+
 async function pool(list, n, fn) { const q = [...list]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await fn(q.shift()); })); }
 
 /** Wide sheet tab, one row per series and one column per day (Hist_Macro) -> {row name: {day: value}} */
@@ -176,7 +195,8 @@ export async function buildAssets(S, ctx) {
   // 3. write
   await mkdir(outDir, { recursive: true });
   const items = [];
-  for (const [id, o] of [...series].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+  for (const [id, all] of [...series].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const o = dropBadTicks(id, all);
     const d = Object.keys(o).filter(isDay).sort(); if (!d.length) continue;
     const f = fileOf(id); await writeFile(join(outDir, f), JSON.stringify({ id, d, c: d.map((k) => o[k]) }));
     items.push({ id, f, n: d.length, first: d[0], last: d[d.length - 1] });

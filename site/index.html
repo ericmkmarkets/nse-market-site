@@ -13,6 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/style.css">
   <link rel="stylesheet" href="assets/css/portfolio.css">
+  <link rel="stylesheet" href="assets/css/overview.css">
   <script>try{const t=localStorage.getItem('nmp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -63,7 +64,9 @@
       <div class="tape" aria-label="NSE price ticker"><div class="tape-track" id="tape"></div></div>
     </section>
 
-    <div class="sections" id="sections"></div>
+    <div class="sections" id="sections">
+      <p class="ov-hint"><span class="m">Right-click any price for its chart, highs and lows, and history.</span><span class="t">Press and hold any price for its chart, highs and lows, and history.</span></p>
+    </div>
 
     <footer class="footer">
       <p id="footStamp"></p>
@@ -92,6 +95,7 @@
   <script src="assets/js/tables.js" defer></script>
   <script src="assets/js/history.js" defer></script>
   <script src="assets/js/app.js" defer></script>
+  <script src="assets/js/overview.js" defer></script>
   <script src="assets/js/pf-core.js" defer></script>
   <script src="assets/js/portfolio.js" defer></script>
 </body>
