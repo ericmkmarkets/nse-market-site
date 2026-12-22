@@ -24,4 +24,6 @@ jobs:
       - run: node --check site/assets/js/logos.js
       - run: node --check workers/refresh-timer/index.js
       - run: node test/portfolio-test.mjs
+      - run: node --check site/assets/js/reports.js
+      - run: node test/report-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
