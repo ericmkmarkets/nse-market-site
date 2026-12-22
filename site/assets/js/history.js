@@ -14,7 +14,7 @@ window.MPHistory = (() => {
   };
   const PDF_MAX_ROWS = 20000;
   const PREVIEW_ROWS = 400;
-  const COLORS = ['#FF6B1A', '#3FB68B', '#C8A96A', '#5B8DEF', '#E5534B', '#B07CE8', '#2EC4C9', '#F2C14E', '#8C857B', '#E87CA8'];
+  const COLORS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `var(--c${n})`); // series colours, set per theme in style.css
 
   const S = { idx: null, sel: new Set(), from: '', to: '', freq: 'D', mode: 'price', q: '', cache: new Map(), busy: false, rows: [], series: [] };
   let H = null; let root = null;
@@ -85,7 +85,7 @@ window.MPHistory = (() => {
     root.innerHTML = `
       <div class="hist">
         <div class="hist-panel">
-          <div class="hist-label"><span>Industries</span><span class="muted small">tap to add or remove every stock in it</span></div>
+          <div class="hist-label"><span>Industries</span></div>
           <div class="hist-chips" data-secs></div>
           <div class="hist-label"><span>Stocks</span><span class="muted small" data-count></span></div>
           <div class="controls hist-ctl">
@@ -239,7 +239,7 @@ window.MPHistory = (() => {
     // preview: newest first within each stock; the downloads use Symbol A-Z, then Date oldest first
     const prev = S.series.flatMap((x) => [...x.rows].reverse().slice(0, Math.max(10, Math.ceil(PREVIEW_ROWS / S.series.length)))).slice(0, PREVIEW_ROWS);
     el.innerHTML = `<table class="data"><thead><tr><th class="l">Date</th><th class="l">Symbol</th><th class="l hide-sm">Industry</th><th>Close (KES)</th><th>Change %</th><th class="hide-sm">Volume</th></tr></thead><tbody>${prev.map((r) => `<tr><td class="l">${esc(r.date)}</td><td class="l sym" data-sort="${esc(r.symbol)}"><span class="symcell">${window.MPLogos ? window.MPLogos.logo(r.symbol, 20) : ''}${esc(r.symbol)}</span></td><td class="l sec hide-sm">${esc(r.sector)}</td><td>${nf(r.close)}</td><td><span class="pct-pill ${r.chg > 0 ? 'up' : r.chg < 0 ? 'down' : 'flat'}">${pctS(r.chg)}</span></td><td class="hide-sm">${isNum(r.vol) ? r.vol.toLocaleString('en-US') : '—'}</td></tr>`).join('')}</tbody></table>`;
-    root.querySelector('[data-note]').innerHTML = `${total > prev.length ? `Showing the latest ${prev.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} rows; the downloads include every row. ` : ''}Closing prices are the official NSE close in KES as traded on the day (not adjusted for splits or bonus issues). Change % is vs the previous close${S.freq !== 'D' ? ' of the previous period' : ' and comes from adjusted closes, so splits and bonus issues do not show as crashes'}. Volume is shares traded${S.freq !== 'D' ? ' in the period' : ''}. Source: LSEG Refinitiv (2010 onwards) and the sheet's daily archive. Data to ${esc(pretty(S.idx.last))}.`;
+    root.querySelector('[data-note]').innerHTML = `${total > prev.length ? `Showing the latest ${prev.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} rows; the downloads include every row.` : ''}`;
   }
 
   let seq = 0;
@@ -344,7 +344,7 @@ window.MPHistory = (() => {
         if (S.rows.length > PDF_MAX_ROWS) { H?.toast?.(`That is ${S.rows.length.toLocaleString('en-US')} rows, too many for a PDF. Choose Weekly or Monthly, or a shorter range (CSV and Excel have no limit).`); return; }
         await needLib('pdf'); const { jsPDF } = window.jspdf;
         const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
-        const ORANGE = [255, 107, 26], INK = [23, 23, 26], GREY = [110, 103, 93];
+        const NAVY = [0, 32, 96], INK = [11, 21, 51], GREY = [86, 100, 130];
         doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...INK); doc.text('NSE historical prices', 40, 46);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...GREY);
         doc.text(`${pretty(S.from)} to ${pretty(S.to)} · ${FREQ_NAME[S.freq]} · ${S.series.length} stock(s) · ${S.rows.length.toLocaleString('en-US')} rows`, 40, 64);
@@ -352,11 +352,11 @@ window.MPHistory = (() => {
         const sm = summaryRows();
         doc.autoTable({ startY: 96, head: [['Symbol', 'Industry', 'First date', 'First close', 'Last date', 'Last close', 'Change %', 'High', 'Low', 'Avg volume']],
           body: sm.map((s) => [s.symbol, s.sector, s.first, nf(s.firstClose), s.last, nf(s.lastClose), pctS(s.chg), nf(s.high), nf(s.low), isNum(s.avgVol) ? s.avgVol.toLocaleString('en-US') : '']),
-          styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: ORANGE, textColor: 255 }, alternateRowStyles: { fillColor: [246, 242, 235] },
+          styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: NAVY, textColor: 255 }, alternateRowStyles: { fillColor: [241, 244, 250] },
           columnStyles: { 3: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } } });
         doc.autoTable({ startY: doc.lastAutoTable.finalY + 18, head: [['Date', 'Symbol', 'Industry', 'Close (KES)', 'Change %', 'Volume']],
           body: S.rows.map((r) => [r.date, r.symbol, r.sector, nf(r.close), pctS(r.chg), isNum(r.vol) ? Math.round(r.vol).toLocaleString('en-US') : '']),
-          styles: { fontSize: 8, cellPadding: 2.5 }, headStyles: { fillColor: INK, textColor: 255 }, alternateRowStyles: { fillColor: [246, 242, 235] },
+          styles: { fontSize: 8, cellPadding: 2.5 }, headStyles: { fillColor: INK, textColor: 255 }, alternateRowStyles: { fillColor: [241, 244, 250] },
           columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
           didDrawPage: () => { const n = doc.internal.getNumberOfPages(); doc.setFontSize(8); doc.setTextColor(...GREY); doc.text(`Market Pulse · NSE historical prices · Source: LSEG Refinitiv and the sheet's daily archive · Not investment advice · Page ${n}`, 40, doc.internal.pageSize.getHeight() - 18); } });
         doc.save(`${base}.pdf`);
@@ -383,7 +383,7 @@ window.MPHistory = (() => {
       H.setMeta?.('history', [{ text: 'Waiting for data', cls: 'warn' }]);
       return;
     }
-    H.setMeta?.('history', [S.idx.builtAt && H.updChip?.(S.idx.builtAt), { text: `${pretty(S.idx.first)} to ${pretty(S.idx.last)}` }, { text: `${S.idx.symbols.length} counters` }, { text: 'LSEG Refinitiv + daily archive' }]);
+    H.setMeta?.('history', []);
     skeleton(); wire();
     if (S.idx.builtAt && H.updLine) root.querySelector('.hist')?.insertAdjacentHTML('beforebegin', H.updLine(S.idx.builtAt));
     let saved = null; try { saved = JSON.parse(localStorage.getItem('nmp-hist') || 'null'); } catch {}
