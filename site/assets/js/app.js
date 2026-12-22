@@ -274,7 +274,7 @@
     const S = d.sections.equities;
     if (!S?.rows?.length) { el.innerHTML = `<div class="empty">No NSE prices in this snapshot yet.</div>`; setMeta('equities', [{ text: 'Waiting for data', cls: 'warn' }]); return; }
     const eqUpd = firstTime(S.updatedAt, S.asOf);
-    setMeta('equities', [updChip(eqUpd, TIP.equities), S.official ? { text: `Official close ${prettyDate(S.official.day)}`, title: 'Volume-weighted average price from the NSE daily price list' } : { text: 'Last trade', title: 'Official closes (volume-weighted averages) replace these about 40 minutes after the market closes' }, { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }, S.fundamentalsAsOf && { text: `Fundamentals ${S.fundamentalsAsOf}` }]);
+    setMeta('equities', [updChip(eqUpd, TIP.equities), { text: S.source }, S.stale && { text: 'Stale copy', cls: 'warn' }, S.fundamentalsAsOf && { text: `Fundamentals ${S.fundamentalsAsOf}` }]);
     const rows = S.rows;
     const sectors = ['All', ...[...new Set(rows.map((r) => r.sec))].sort()];
     if (!el.querySelector('.controls')) {

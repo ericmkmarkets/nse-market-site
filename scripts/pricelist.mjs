@@ -240,10 +240,21 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
       changed = true; log(`price list ${day}: ${n} closes, ${Object.keys(r.idx).length} indices`);
     } catch (e) { tried++; warn(`price list ${day}: ${e.message}`); }
   }
+  if (fillFromNext(out, days)) changed = true;
   if (feed?.regular && confirmWithFeed(out, days, feed, log)) changed = true;
   const all = Object.keys(out.days).sort(); for (const d of all.slice(0, -KEEP_DAYS)) delete out.days[d];
   if (changed || !out.updatedAt) out.updatedAt = new Date().toISOString();
   return out;
+}
+
+/** A counter left out of one list is filled from the previous close printed on the next session's list. */
+export function fillFromNext(out, days) {
+  const ds = [...days].sort(); let changed = false;
+  for (let i = 0; i + 1 < ds.length; i++) {
+    const a = out.days[ds[i]], b = out.days[ds[i + 1]]; if (!a?.url || !b?.url) continue;
+    for (const [s, r] of Object.entries(b.rows)) if (!a.rows[s] && r[1] > 0) { a.rows[s] = [r[1], null, null, null, null, 2]; changed = true; }
+  }
+  return changed;
 }
 
 /** The live feed's previous close IS the last session's official close: use it to confirm, correct or fill that day. */

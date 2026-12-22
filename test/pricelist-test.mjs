@@ -1,6 +1,6 @@
 // Offline checks for scripts/pricelist.mjs (no network, no OCR).
 import assert from 'node:assert/strict';
-import { listUrl, parseRows, parseIndexText, parseTotals, dateMatches, validateRows, updateOfficial, applyToEquities, applyToSeries, indexRows } from '../scripts/pricelist.mjs';
+import { listUrl, parseRows, parseIndexText, parseTotals, dateMatches, validateRows, updateOfficial, applyToEquities, applyToSeries, indexRows, fillFromNext } from '../scripts/pricelist.mjs';
 
 assert.equal(listUrl('2026-12-21'), 'https://www.nse.co.ke/wp-content/uploads/21-DEC-26.pdf');
 assert.equal(dateMatches('December 21, 2026', '2026-12-21'), true);
@@ -50,4 +50,6 @@ assert.deepEqual([sec.rows[0].p, sec.rows[0].last, sec.rows[0].pct, sec.rows[1].
 assert.equal(applyToEquities({ asOf: '2026-12-22 10:00:00 EAT', rows: [] }, st), false); // next session: live prices
 const h = { dates: ['2026-12-18', '2026-12-21'], series: { SCOM: [32.5, 32.85] } }; applyToSeries(h, st); assert.deepEqual(h.series.SCOM, [32.5, 32.5]);
 const ix = indexRows(st); assert.deepEqual([ix[0].name, ix[0].level, ix[0].pct, ix[0].asOf], ['NASI', 230.1, 0.2614, '2026-12-21']);
+const gap = { days: { '2026-12-10': { url: 'x', rows: {} }, '2026-12-11': { url: 'y', rows: { WSAB: [14.2, 12.95, null, null, 10, 1] } } } };
+assert.equal(fillFromNext(gap, ['2026-12-11', '2026-12-10']), true); assert.equal(gap.days['2026-12-10'].rows.WSAB[0], 12.95);
 console.log('price list test passed');
