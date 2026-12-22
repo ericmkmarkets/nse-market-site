@@ -45,16 +45,21 @@ async function post(fetchImpl, body, timeout = 20000) {
   } finally { clearTimeout(t); }
 }
 
-/** One statistics table, newest first. */
-export async function cbkTable(key, { fetchImpl = fetch, length = 60 } = {}) {
-  const T = CBK_TABLES[key];
-  const p = new URLSearchParams({ action: 'statistics_datatable', post_id: String(T.id), draw: '1', start: '0', length: String(length) });
-  p.set('order[0][column]', '0'); p.set('order[0][dir]', 'desc');
-  if (T.monthly || key === 'gdpQuarterly') { p.set('order[1][column]', '1'); p.set('order[1][dir]', 'desc'); }
+/** Raw rows of one statistics table, straight from the endpoint. */
+export async function cbkRows(id, { fetchImpl = fetch, length = 60, order = true, thenBy = false } = {}) {
+  const p = new URLSearchParams({ action: 'statistics_datatable', post_id: String(id), draw: '1', start: '0', length: String(length) });
+  if (order) { p.set('order[0][column]', '0'); p.set('order[0][dir]', 'desc'); }
+  if (thenBy) { p.set('order[1][column]', '1'); p.set('order[1][dir]', 'desc'); }
   const txt = await post(fetchImpl, p.toString());
   let j; try { j = JSON.parse(txt); } catch { throw new Error(`not JSON (${txt.slice(0, 60).replace(/\s+/g, ' ')})`); }
   if (!Array.isArray(j?.data)) throw new Error('no data');
-  return parseTable(key, j.data);
+  return j.data;
+}
+
+/** One statistics table, newest first. */
+export async function cbkTable(key, { fetchImpl = fetch, length = 60 } = {}) {
+  const T = CBK_TABLES[key];
+  return parseTable(key, await cbkRows(T.id, { fetchImpl, length, thenBy: !!T.monthly || key === 'gdpQuarterly' }));
 }
 
 /** Raw DataTables rows -> objects with ISO dates and numbers, newest first. */
@@ -80,17 +85,22 @@ const firstWith = (rows, k) => rows.find((r) => r[k] !== null && r[k] !== undefi
 const nextWith = (rows, r, k) => rows.slice(rows.indexOf(r) + 1).find((x) => x[k] !== null && x[k] !== undefined);
 
 /** All CBK tables the site uses. A failed table is listed in errors; the rest still comes back. */
-export async function buildCbk({ fetchImpl = fetch, log = () => {} } = {}) {
+export async function buildCbk({ fetchImpl = fetch, log = () => {}, auctionRows = [] } = {}) {
   const errors = []; const T = {};
   for (const [key, length] of [['tbills', 240], ['bonds', 60], ['cbr', 30], ['inflation', 36], ['bankRates', 36], ['remittances', 24], ['gdpQuarterly', 12], ['trade', 24]]) {
     try { T[key] = await cbkTable(key, { fetchImpl, length }); log(`cbk ${key}: ${T[key].length} rows`); }
     catch (e) { errors.push(`${key}: ${e.message}`); }
   }
-  return { fetchedAt: new Date().toISOString(), errors, tables: Object.keys(T).length, ...shapeCbk(T) };
+  return { fetchedAt: new Date().toISOString(), errors, tables: Object.keys(T).length, ...shapeCbk(T, { auctionRows }) };
 }
 
 /** Pure: parsed tables -> {tbills, bonds, indicators}. Also used for the sheet's CBK_* tabs. */
-export function shapeCbk(T, { today = new Date().toISOString().slice(0, 10) } = {}) {
+export function shapeCbk(T, { today = new Date().toISOString().slice(0, 10), auctionRows = [] } = {}) {
+  // CBK's bond table lags its own result notices by months, so rows from the notices (auctions.mjs) win
+  if (auctionRows.length) {
+    const have = new Set(auctionRows.map((b) => `${b.issue}|${b.date}`));
+    T = { ...T, bonds: [...auctionRows, ...(T.bonds || []).filter((b) => !have.has(`${b.issue}|${b.date}`))].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)) };
+  }
   const out = {};
   // ---- T-bills: latest auction per tenor + weekly history ----
   if (T.tbills?.length) {
@@ -103,7 +113,7 @@ export function shapeCbk(T, { today = new Date().toISOString().slice(0, 10) } = 
     const series = Object.fromEntries(tenors.map((t) => [`t${t}`, dates.map((d) => T.tbills.find((r) => r.date === d && r.tenor === t)?.rate ?? null)]));
     out.tbills = { latest, history: { dates, ...series } };
   }
-  // ---- Treasury bonds: recent primary auctions + a yield curve ----
+  // ---- Treasury bonds: recent auctions + a yield curve ----
   if (T.bonds?.length) {
     const recent = T.bonds.slice(0, 40);
     // one point per bond (newest auction of each ISIN within 18 months of the latest bond auction),
@@ -113,7 +123,7 @@ export function shapeCbk(T, { today = new Date().toISOString().slice(0, 10) } = 
     const pts = new Map();
     for (const b of T.bonds) {
       if (b.ytm === null || !b.maturity || b.maturity <= today || b.date < cutoff) continue;
-      const k = b.isin || b.issue;
+      const k = b.issue || b.isin; // CBK's table has a few wrong ISINs
       if (!pts.has(k) || pts.get(k).date < b.date) pts.set(k, { years: +((Date.parse(b.maturity) - Date.parse(b.date)) / (365.25 * 864e5)).toFixed(1), ytm: b.ytm, date: b.date, issue: b.issue, coupon: b.coupon });
     }
     const bills = (out.tbills?.latest || []).map((t) => ({ years: +(t.tenor / 364).toFixed(2), ytm: t.rate, date: t.date, issue: `${t.tenor}-day T-bill` }));

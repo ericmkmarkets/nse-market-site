@@ -29,3 +29,5 @@ jobs:
       - run: node test/tables-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
       - run: node test/pricelist-test.mjs
+      - run: node --check site/assets/js/auctions.js
+      - run: node test/auctions-test.mjs
