@@ -12,7 +12,7 @@
  *                        A series it sees for the first time (a new coin on the site, say) gets its full history from 2010.
  *   doGet                read-only JSON for the website build: ?v=catalogue  or  ?v=tab&name=<worksheet>[&from=yyyy-MM-dd]
  *
- * Setup (once): Extensions > Apps Script, paste, save, run historyVaultInstall, allow access.
+ * Setup (once): the sheet's Extensions > Apps Script, paste, save, run historyVaultInstall, allow access.
  * Then Deploy > New deployment > Web app, execute as Me, access Anyone. Keep worksheet names and row 2 unchanged.
  */
 
@@ -20,6 +20,7 @@ var HV = {
   site: 'https://ericmkmarkets.github.io/nse-market-site/data/',
   cbk: 'https://centralbank.go.ke',
   start: '2010-01-01',
+  sheetId: '',                    // only when the script is not inside the history spreadsheet itself
   importId: '',                   // only for historyVaultImport
   ua: 'Mozilla/5.0 (compatible; MarketPulse-History/1.0)',
   budgetMs: 200 * 1000,           // stop starting new downloads after this long; the next run carries on
@@ -43,7 +44,7 @@ function historyVaultRetry() { return historyVaultUpdate(); }
 
 function historyVaultUpdate() {
   var lock = LockService.getScriptLock(); if (!lock.tryLock(5000)) return ['another run is busy'];
-  var ss = SpreadsheetApp.getActive(), P = PropertiesService.getScriptProperties(), log = [], again = false, t0 = Date.now();
+  var ss = hvBook_(), P = PropertiesService.getScriptProperties(), log = [], again = false, t0 = Date.now();
   try {
     var cat = hvCatalogue_(ss), latest = null;
     var step = function (name, fn) { try { var r = fn(); if (r && r.more) again = true; log.push(name + ': ' + (r && r.text || r)); } catch (e) { again = true; log.push(name + ' FAILED: ' + e.message); } };
@@ -75,7 +76,7 @@ function historyVaultImport() {
   if (!HV.importId) throw new Error('put the spreadsheet id in HV.importId first');
   var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) throw new Error('another run is busy, try again in a few minutes');
   try {
-    var ss = SpreadsheetApp.getActive(), src = SpreadsheetApp.openById(HV.importId), cat = hvCatalogue_(ss), log = [];
+    var ss = hvBook_(), src = SpreadsheetApp.openById(HV.importId), cat = hvCatalogue_(ss), log = [];
     var marks = hvCatalogue_(src).by;
     Object.keys(HV.tabs).forEach(function (k) {
       var name = HV.tabs[k], sh = src.getSheetByName(name); if (!sh || k === 'bonds') return;
@@ -100,7 +101,7 @@ function historyVaultImport() {
 function doGet(e) {
   var p = (e && e.parameter) || {}, out;
   try {
-    var ss = SpreadsheetApp.getActive();
+    var ss = hvBook_();
     if (p.v === 'tab') out = hvTabJson_(ss, String(p.name || ''), String(p.from || ''));
     else {
       var c = hvCatalogue_(ss);
@@ -370,8 +371,10 @@ function hvPut_(ss, tab, got, cat, wipe) {
 }
 
 // ---------- values ----------
+var HV_BOOK = null;
+function hvBook_() { return HV_BOOK || (HV_BOOK = HV.sheetId ? SpreadsheetApp.openById(HV.sheetId) : SpreadsheetApp.getActive()); }
 function hvJson_(url) { var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': HV.ua } }); if (r.getResponseCode() !== 200) throw new Error('HTTP ' + r.getResponseCode() + ' for ' + url.split('?')[0]); return JSON.parse(r.getContentText()); }
 function hvNum_(x) { var s = String(x == null ? '' : x).replace(/,/g, '').trim(); return /^-?\d*\.?\d+(e[+-]?\d+)?$/i.test(s) ? parseFloat(s) : null; }
 function hvDay_(x) { var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(x).trim()); return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : ''; }
 /** cell as text; a cell that Sheets turned into a date comes back as yyyy-MM-dd */
-function hvText_(x) { return x && typeof x.getTime === 'function' ? Utilities.formatDate(x, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd') : x === null || x === undefined ? '' : typeof x === 'number' ? x : String(x).trim(); }
+function hvText_(x) { return x && typeof x.getTime === 'function' ? Utilities.formatDate(x, hvBook_().getSpreadsheetTimeZone(), 'yyyy-MM-dd') : x === null || x === undefined ? '' : typeof x === 'number' ? x : String(x).trim(); }
