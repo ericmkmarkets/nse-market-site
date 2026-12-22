@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { buildNews } from './news.mjs';
 import { buildHistory } from './history.mjs';
 import { buildAssets } from './assets.mjs';
+import { buildLevels } from './levels.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { buildTrades } from './bond-trades.mjs';
@@ -555,6 +556,7 @@ async function main() {
     out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log, official }))
       .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
     await step('index history', async () => { for (const [s, f] of Object.entries(indexHistory(official))) await writeFile(join(dirname(OUT), 'history', `${s}.json`), JSON.stringify(f)); });
+    if (out.historyIndex) await step('stock levels', () => buildLevels(join(dirname(OUT), 'history')));
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';

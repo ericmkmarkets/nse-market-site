@@ -24,7 +24,7 @@
     SCAN: ['WPP Scangroup', 'wpp-scangroup.com'], SCBK: ['Standard Chartered Kenya', 'sc.com'], SCOM: ['Safaricom', 'safaricom.co.ke'],
     SGL: ['Standard Group', 'standardmedia.co.ke'], SKL: ['Shri Krishana Overseas', ''], SLAM: ['Sanlam Kenya', 'sanlam.co.ke'],
     SMER: ['Sameer Africa', 'sameerafrica.com'], SMWF: ['Satrix MSCI World Feeder ETF', 'satrix.co.za'], TOTL: ['TotalEnergies Marketing Kenya', 'totalenergies.co.ke'],
-    TPSE: ['TPS Eastern Africa (Serena)', 'serenahotels.com'], TRFC: ['TransCentury', ''], UCHM: ['Uchumi Supermarkets', ''],
+    TPSE: ['TPS Eastern Africa (Serena)', 'serenahotels.com'], TRFC: ['TRIFIC Green I-REIT', ''], TCL: ['TransCentury', ''], LAPR: ['Laptrust Imara I-REIT', ''], ALP: ['ALP Industrial REIT', ''], WSAB: ['Wall Street Africa Banking ETF', ''], DNTE: ['Dangote GDR', ''], UCHM: ['Uchumi Supermarkets', ''],
     UMME: ['Umeme', 'umeme.co.ug'], UNGA: ['Unga Group', 'ungagroup.com'], WTK: ['Williamson Tea Kenya', 'williamsontea.com'],
     BAMB: ['Bamburi Cement', 'bamburicement.com'], DCON: ['Deacons East Africa', ''], XPRS: ['Express Kenya', ''], HBE: ['Homeboyz Entertainment', ''],
     ILAM: ['ILAM Fahari I-REIT', 'ilamafrica.com'], LAPR: ['Laptrust Imara I-REIT', 'laptrust.org'],
