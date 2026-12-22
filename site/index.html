@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#002060">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/img/icon-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
@@ -15,6 +16,7 @@
   <link rel="stylesheet" href="assets/css/reports.css">
   <link rel="stylesheet" href="assets/css/portfolio.css">
   <link rel="stylesheet" href="assets/css/overview.css">
+  <link rel="stylesheet" href="assets/css/alerts.css">
   <link rel="stylesheet" href="assets/css/auctions.css">
   <script>try{const t=localStorage.getItem('nmp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
@@ -40,6 +42,9 @@
       <span class="live-pill" id="livePill" title="NSE session status">
         <span class="dot" aria-hidden="true"></span><span class="live-text">Loading…</span>
       </span>
+      <button class="icon-btn" data-open-alerts aria-label="Alerts" title="Alerts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6v-5a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>
+      </button>
       <button class="icon-btn" id="themeBtn" aria-label="Switch light or dark theme">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
       </button>
@@ -103,5 +108,6 @@
   <script src="assets/js/reports.js" defer></script>
   <script src="assets/js/pf-core.js" defer></script>
   <script src="assets/js/portfolio.js" defer></script>
+  <script src="assets/js/alerts.js" defer></script>
 </body>
 </html>

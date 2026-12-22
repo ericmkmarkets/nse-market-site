@@ -58,7 +58,7 @@ button { font-family: inherit; }
 .brand-mark { display: inline-flex; align-items: flex-end; gap: 2px; width: 24px; height: 24px; flex: none; }
 .brand-mark i { flex: 1; background: var(--sky); height: 45%; }
 .brand-mark i:nth-child(2) { background: var(--clay); height: 70%; } .brand-mark i:nth-child(3) { background: var(--lilac); height: 100%; }
-.brand-name { margin: 0; font-size: 18px; font-weight: 700; font-stretch: 112%; letter-spacing: -.01em; }
+.brand-name { margin: 0; font-size: 18px; font-weight: 700; font-stretch: 112%; letter-spacing: -.01em; white-space: nowrap; }
 .ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .dropdown-menu { list-style: none; margin: 0; padding: 0; }
 .dropdown-menu a { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; border-radius: 6px; color: var(--rail-text); text-decoration: none; font-size: 15px; font-weight: 500; }
@@ -92,7 +92,7 @@ body.pf-on .dropdown-menu a.on .mi-chg { color: var(--rail-text); }
   :root { --tabs-h: calc(60px + env(safe-area-inset-bottom)); }
   body { padding-bottom: var(--tabs-h); }
   .rail { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 clamp(16px, 4vw, 32px); }
-  .rail-foot { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .rail-foot { margin-left: auto; display: flex; align-items: center; gap: 2px; }
   .rail-foot .icon-btn { border: 0; }
   .nav { order: 3; }
   .dropdown-btn { width: 44px; height: 44px; display: grid; place-items: center; margin-right: -10px; border: 0; background: none; color: #fff; cursor: pointer; }
