@@ -78,6 +78,7 @@
     const redirect = `${location.origin}${location.pathname}?pf=1`;
     const store = {
       kind: 'cloud', sb,
+      async deleteAccount() { const { error } = await sb.rpc('delete_my_account'); if (error) throw error; },
       async session() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; return data.user; },
       async signUp(email, password, name) { const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name }, emailRedirectTo: redirect } }); if (error) throw error; return data; },
@@ -271,7 +272,7 @@
   function acctMenu() {
     const m = $('.pf-acct-menu', root); const open = !m.classList.contains('open');
     m.innerHTML = S.user ? `<p class="small"><b>${esc(S.profile.display_name || S.user.user_metadata?.display_name || '')}</b><br><span class="muted">${esc(S.user.email || '')}</span></p>
-      <button data-m="brokers">My brokers</button><button data-open-alerts>Alerts</button><button data-m="export">Export transactions (CSV)</button>${S.store?.kind === 'local' ? '<button data-m="wipe" class="danger">Delete all data on this device</button>' : ''}<button data-m="out">Sign out</button>`
+      <button data-m="brokers">My brokers</button><button data-open-alerts>Alerts</button><button data-m="export">Export transactions (CSV)</button><button data-m="privacy">Privacy</button>${S.store?.kind === 'local' ? '<button data-m="wipe" class="danger">Delete all data on this device</button>' : '<button data-m="delacct" class="danger">Delete my account</button>'}<button data-m="out">Sign out</button>`
       : `<button data-m="in">Sign in</button>`;
     m.classList.toggle('open', open);
     m.onclick = async (e) => {
@@ -280,10 +281,44 @@
       if (k === 'in') authModal();
       if (k === 'brokers') brokersModal();
       if (k === 'export') exportCsv();
+      if (k === 'privacy') privacyModal();
+      if (k === 'delacct') deleteAccountModal();
       if (k === 'wipe') confirmModal('Delete everything saved on this device?', 'This removes the transactions stored in this browser. It cannot be undone.', 'Delete', () => { S.store.wipe(); S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null; draw(); authModal(); });
     };
     const off = (e) => { if (!m.contains(e.target)) { m.classList.remove('open'); document.removeEventListener('click', off); } };
     if (open) setTimeout(() => document.addEventListener('click', off), 0);
+  }
+
+  // ---------- privacy ----------
+  const PRIVACY = `<h3>How your data is kept</h3>
+    <ul class="pf-privacy small">
+      <li><b>What is stored:</b> your name, email address, the brokers you pick, your transactions, and your alert and report-email choices.</li>
+      <li><b>Where:</b> in this site's Supabase database. Database rules stop other users from reading your rows. The site's owner can see the data while running the database, as any database owner can, and does not share or sell it.</li>
+      <li><b>Statements you upload</b> are read in your browser. Only the transactions you confirm are saved; the file itself is never uploaded.</li>
+      <li><b>Emails and phone alerts</b> are sent only if you switch them on, and you can switch them off at any time.</li>
+      <li><b>“This device only”</b> mode keeps everything in this browser and sends nothing to the database.</li>
+      <li><b>Leaving:</b> <i>Delete my account</i> in the account menu removes your account and everything saved with it, straight away. Export your transactions first if you want a copy.</li>
+    </ul>
+    <p class="muted tiny">There are no adverts or tracking cookies. Sign-in uses a session that ends when you close the tab. Not investment advice.</p>
+    <div class="pf-row end"><button class="pf-btn" data-close>OK</button></div>`;
+  function privacyModal(back) { const m = modal(PRIVACY); m.querySelector('[data-close]').addEventListener('click', () => { closeModal(); if (back) setTimeout(back, 220); }); }
+  function deleteAccountModal() {
+    const m = modal(`<h3>Delete your account?</h3>
+      <p class="small">This permanently removes your account, every transaction, your brokers, and your alert and email settings. It cannot be undone. <button type="button" class="pf-link" data-exp>Export your transactions first</button>.</p>
+      <form class="pf-form" novalidate><label class="pf-f"><span>Type DELETE to confirm</span><input class="input" name="c" autocomplete="off" autocapitalize="characters"></label>
+      <p class="pf-err" role="alert"></p>
+      <div class="pf-row end"><button type="button" class="pill-btn" data-cancel>Cancel</button><button class="pf-btn danger" type="submit" disabled>Delete my account</button></div></form>`);
+    const f = m.querySelector('form'); const btn = f.querySelector('[type=submit]');
+    f.c.addEventListener('input', () => { btn.disabled = f.c.value.trim().toUpperCase() !== 'DELETE'; });
+    m.querySelector('[data-cancel]').addEventListener('click', closeModal);
+    m.querySelector('[data-exp]').addEventListener('click', exportCsv);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Deleting…';
+      try { await S.store.deleteAccount(); }
+      catch (x) { btn.disabled = false; btn.textContent = 'Delete my account'; f.querySelector('.pf-err').textContent = friendly(x); return; }
+      await forgetSession(); S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null;
+      closeModal(); draw(); toast('Your account and its data have been deleted');
+    });
   }
 
   // ---------- modals ----------
@@ -311,7 +346,7 @@
     const cloud = !!(SB.url && SB.key);
     const m = modal(`
       <div class="pf-auth">
-        <div class="pf-auth-art" aria-hidden="true"><span class="brand-mark"><i></i><i></i><i></i></span><h3>Your portfolio, kept private</h3><p class="muted small">Track every deposit, trade and withdrawal across your brokers, with live NSE prices. Only you can see your account.</p></div>
+        <div class="pf-auth-art"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><h3>Your portfolio, kept private</h3><p class="muted small">Track every deposit, trade and withdrawal across your brokers, with live NSE prices. Other users can't see your account. <button type="button" class="pf-link" data-privacy>How your data is kept</button></p></div>
         <div class="pf-auth-form">
           ${cloud ? `<div class="seg pf-tabs" role="tablist"><button data-t="in" class="${tab === 'in' ? 'on' : ''}">Sign in</button><button data-t="up" class="${tab === 'up' ? 'on' : ''}">Create account</button></div>
           <form novalidate>
@@ -331,6 +366,7 @@
     const setTab = (t) => { tab = t; m.classList.toggle('mode-up', t === 'up'); $$('.pf-tabs button', m).forEach((b) => b.classList.toggle('on', b.dataset.t === t)); const sb = m.querySelector('[type=submit]'); if (sb) sb.textContent = t === 'in' ? 'Sign in' : 'Create account'; const pw = m.querySelector('[name=password]'); if (pw) pw.autocomplete = t === 'in' ? 'current-password' : 'new-password'; const er = m.querySelector('.pf-err'); if (er) { er.className = 'pf-err'; er.textContent = ''; } };
     setTab(tab);
     $$('.pf-tabs button', m).forEach((b) => b.addEventListener('click', () => setTab(b.dataset.t)));
+    m.querySelector('[data-privacy]')?.addEventListener('click', () => privacyModal(() => authModal(tab)));
     m.querySelector('.pf-local').addEventListener('click', async () => { S.store = localStore(); S.user = await S.store.signIn(); await afterLogin(); });
     const f = m.querySelector('form'); if (!f) return;
     const err = m.querySelector('.pf-err');

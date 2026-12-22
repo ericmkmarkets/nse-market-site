@@ -240,3 +240,8 @@ body.pf-on { overflow: hidden; }
 /* Trading costs by broker */
 .pf-t td.l > small { display: block; margin-top: 2px; font-size: 11px; }
 .pf-t td.l .pf-bname + small { margin-top: 4px; }
+
+/* privacy notice + delete account */
+.pf-privacy { margin: 8px 0 12px; padding-left: 18px; display: grid; gap: 8px; line-height: 1.5; }
+.pf-btn.danger { background: var(--down, #E5534B); border-color: var(--down, #E5534B); }
+.pf-btn.danger:disabled { opacity: .45; cursor: not-allowed; }
