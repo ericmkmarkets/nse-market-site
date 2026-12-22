@@ -1,0 +1,30 @@
+name: Probe NSE price list (temporary)
+on:
+  push:
+    branches: [claude/project-thread-5jgc4f]
+    paths: ['.github/workflows/probe-pricelist.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          UA='Mozilla/5.0 (compatible; nse-market-site/1.0)'
+          sudo apt-get update -qq >/dev/null; sudo apt-get install -y -qq poppler-utils tesseract-ocr >/dev/null 2>&1
+          for d in 16-DEC-26 17-DEC-26 18-DEC-26 21-DEC-26 22-DEC-26; do
+            code=$(curl -sSL --max-time 40 -A "$UA" -D h.txt -o $d.pdf -w '%{http_code}' https://www.nse.co.ke/wp-content/uploads/$d.pdf)
+            lm=$(grep -i '^last-modified' h.txt | tail -1 | tr -d '\r')
+            t=$(pdftotext -layout $d.pdf - 2>/dev/null | wc -w); cd_=$(pdfinfo $d.pdf 2>/dev/null | grep CreationDate)
+            echo "::notice title=$d::HTTP $code | $lm | words=$t | $cd_"
+          done
+          asof=$(curl -sSL --max-time 40 -A "$UA" https://www.nse.co.ke/ | sed 's/<[^>]*>/ /g' | grep -oiE 'Statistics +As +of +[0-9A-Za-z-]+' | sort | uniq -c | head -5 | tr '\n' ';')
+          echo "::notice title=home as of::$asof"
+          s=$(date +%s)
+          for p in 1 2; do pdftoppm -r 300 -gray -f $p -l $p -png 21-DEC-26.pdf o; done
+          for f in o-*.png; do tesseract $f ${f%.png} --psm 6 >/dev/null 2>&1; done
+          e=$(( $(date +%s)-s )); cat o-*.txt > ocr.txt; echo "OCR ${e}s"; cat ocr.txt
+          echo "::notice title=ocr::${e}s, $(wc -l < ocr.txt) lines"
+      - uses: actions/upload-artifact@v4
+        with: { name: probe, path: "*.txt" }
