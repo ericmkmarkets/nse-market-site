@@ -22,33 +22,10 @@ jobs:
       - run: node --check site/assets/js/portfolio.js
       - run: node --check site/assets/js/tables.js
       - run: node --check site/assets/js/logos.js
+      - run: node --check site/assets/js/overview.js
       - run: node --check workers/refresh-timer/index.js
       - run: node test/portfolio-test.mjs
+      - run: node test/history-store-test.mjs
+      - run: node test/tables-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
-  # TEMPORARY: checks the asset history against the real sheet, Yahoo and CBK from a runner
-  probe:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - env:
-          SHEET_ID: ${{ secrets.SHEET_ID }}
-          PAGES_URL: https://ericmkmarkets.github.io/nse-market-site
-          OUT: /tmp/out/data/latest.json
-          CONFIG_OUT: /tmp/out/cfg.js
-        run: |
-          time node scripts/fetch-data.mjs > /tmp/log.txt 2>&1 || true
-          grep -E "assets|warning|Data snapshot" /tmp/log.txt | grep -v "^::notice" | cut -c1-900 | head -40 | sed 's/::warning:://' | awk '{printf "%s%%0A", $0}' | sed 's/^/::notice title=log::/' ; echo
-          node -e '
-          const fs=require("fs"),z=require("zlib"),D="/tmp/out/data/assets/";const I=JSON.parse(fs.readFileSync(D+"index.json"));
-          const all=I.items.map(x=>JSON.parse(fs.readFileSync(D+x.f)));
-          const L=[];for(const j of all){if(/^cbk|^index/.test(j.id))continue;const r=j.c.map((c,i)=>[i?Math.abs(c/j.c[i-1]-1):0,i]).sort((a,b)=>b[0]-a[0]);const lim=j.id.startsWith("fx")?.055:j.id.startsWith("crypto")?.6:.25;for(const [k,i] of r.slice(0,3))if(k>lim)L.push(`${j.id} ${j.d[i]} ${(k*100).toFixed(0)}% [${j.c.slice(Math.max(0,i-3),i+7)}]`)}
-          console.log("::notice title=jumps::"+L.join("%0A").slice(0,30000));
-          const want=/^(q:(\^GSPC|GC=F|BZ=F|\^N225|\^HSI|KC=F|AAPL|USDJPY=X)|crypto:BTC|crypto:ETH|fx:(USD|EUR|GBP|UGX|JPY)|cbk:(kesonia|slf|crr)|index:.*)$/;
-          let n=0;const out=all.filter(j=>want.test(j.id));const b=z.gzipSync(JSON.stringify(out),{level:9}).toString("base64");
-          for(let i=0;i<b.length;i+=60000)if(n++<8)console.log(`::notice title=pack ${i/60000}::`+b.slice(i,i+60000));console.log("len",b.length)'
-          du -sh /tmp/out/data/assets
+      - run: node test/pricelist-test.mjs

@@ -17,7 +17,7 @@
   const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
   const nf = (x, d) => (isNum(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
   const auto = (x) => { const a = Math.abs(x); return a >= 1 || a === 0 ? 2 : a >= 0.01 ? 4 : 6; };
-  const signed = (x, d) => `${x > 0 ? '+' : ''}${nf(x, d)}`;
+  const signed = (x, d) => { const v = +x.toFixed(d) || 0; return `${v > 0 ? '+' : ''}${nf(v, d)}`; };
   const pct = (x) => (isNum(x) ? `${x > 0 ? '+' : ''}${nf(x, 2)}%` : '—');
   const cls = (x) => (!isNum(x) || Math.abs(x) < 1e-9 ? 'flat' : x > 0 ? 'up' : 'down');
   const arrow = (x) => (!isNum(x) || Math.abs(x) < 1e-9 ? '■' : x > 0 ? '▲' : '▼');
@@ -205,8 +205,8 @@
     });
     if (isNum(M.price) && M.at) { // the price on screen is newer than the file
       const last = rows[rows.length - 1];
-      if (last && last.d === M.at) last.c = M.price;
-      else if (!last || ms(M.at) > last.t) rows.push({ d: M.at, t: ms(M.at), c: M.price, v: null, p: last ? (M.price / last.c - 1) * 100 : null, live: !M.daily });
+      if (last && last.d === M.at) Object.assign(last, { c: M.price, p: isNum(M.pct) && !M.pctNote ? M.pct : last.p });
+      else if (!last || ms(M.at) > last.t) rows.push({ d: M.at, t: ms(M.at), c: M.price, v: null, p: isNum(M.pct) && !M.pctNote ? M.pct : last ? (M.price / last.c - 1) * 100 : null, live: !M.daily });
     }
     return { rows, splits };
   }
@@ -322,7 +322,7 @@
   function pastHtml(M, H, rows, limit) {
     if (!rows.length || H.day) return ''; const vol = !!limit && limit > 10 && rows.some((r) => isNum(r.v)); const list = [];
     const all = H.rows; let i = all.length - 1; const first = rows[0].t;
-    for (; i >= 0 && all[i].t >= first && list.length < limit; i--) { const r = all[i], b = all[i - 1]; list.push({ r, x: !b ? null : M.rate ? r.c - b.c : H.splits.includes(r.d) || H.indexed ? r.p : (r.c / b.c - 1) * 100 }); }
+    for (; i >= 0 && all[i].t >= first && list.length < limit; i--) { const r = all[i], b = all[i - 1]; list.push({ r, x: !b ? null : M.rate ? r.c - b.c : H.splits.includes(r.d) || H.indexed || r.live ? r.p : (r.c / b.c - 1) * 100 }); }
     return `<table class="data ${limit <= 10 ? 'no-tx' : ''}" data-tkey="ov-past" data-tx-limit="15"><thead><tr><th class="l">Date</th><th>${H.indexed ? 'Level' : M.kind === 'stock' ? 'Close (KES)' : M.unit === '%' ? 'Rate' : 'Value'}</th><th>Change</th>${vol ? '<th>Volume</th>' : ''}</tr></thead><tbody>${list.map(({ r, x }) => `<tr><td class="l" data-sort="${esc(r.d)}">${esc(day(r.d))}${r.live ? ' <small class="muted">latest</small>' : ''}</td><td>${nf(r.c, H.indexed ? 1 : M.d)}${M.unit === '%' ? '%' : ''}</td><td class="${cls(x)}">${x === null ? '—' : M.rate ? `${signed(x, M.d)}` : pct(x)}</td>${vol ? `<td>${isNum(r.v) ? nf(r.v, 0) : '—'}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   }
   function peersHtml(P, limit) {
@@ -352,7 +352,7 @@
     const chg = rows.length > 1 && !H.day ? (M.rate ? rows[rows.length - 1].c - rows[0].c : (rows[rows.length - 1].c / rows[0].c - 1) * 100) : null;
     const split = H?.splits.filter((s) => rows.length && ms(s) > rows[0].t) || [];
     const splitNote = split.length ? `<p class="ov-note">The share count appears to have changed (split, bonus issue or consolidation) around ${esc(split.slice(-3).map(day).join(', '))}. Prices are as traded, so levels before and after are not comparable.</p>` : '';
-    const chart = M.chart ? `<div class="ov-ctl">${seg}${isNum(chg) ? `<span class="${cls(chg)}">${M.rate ? `${signed(chg, M.d)}${M.pts || ' pts'}` : pct(chg)} <small class="muted">over the period</small></span>` : ''}</div><div class="ov-chart">${H ? '' : '<p class="ov-none">Loading the chart…</p>'}</div>${H?.error ? '<p class="ov-none">Could not load past values. Close this and try again.</p>' : ''}${H ? periodHtml(M, H, rows) : ''}${H?.indexed && rows.length ? '<p class="ov-note">The line starts at 100 and follows the average daily move of the stocks in this sector.</p>' : ''}${splitNote}` : '';
+    const chart = M.chart ? `<div class="ov-ctl">${seg}${isNum(chg) ? `<span class="${cls(chg)}">${M.rate ? `${signed(chg, M.d)}${M.pts || ' pts'}` : pct(chg)} <small class="muted">over the period</small></span>` : ''}</div><div class="ov-chart">${H ? '' : '<p class="ov-none">Loading the chart…</p>'}</div>${H?.error ? '<p class="ov-none">Could not load past values. Close this and try again.</p>' : ''}${H ? periodHtml(M, H, rows) : ''}${H?.indexed && rows.length ? `<p class="ov-note">The line was 100 on ${esc(day(H.rows[0].d))} and follows the average daily move of the stocks now in this sector.</p>` : ''}${splitNote}` : '';
     const stats = dl([...M.stats, ...(H ? derived(M, H, rows, full) : [])]);
     const rets = H && !H.day ? returns(M, H) : [];
     const head = `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`;
@@ -366,6 +366,7 @@
       const past = H ? pastHtml(M, H, rows, 5) : '';
       box.innerHTML = `${head}<div class="ov-scroll">${top}${chart}${stats}${M.peers?.always ? peersHtml(M.peers, 6) : past ? `<h3>Latest values</h3>${past}` : ''}</div><footer class="ov-foot">${btn('full', 'full', 'Open full screen', 'Full screen')}</footer>`;
     }
+    if (full || phone()) box.style.left = box.style.top = ''; // the chart is measured next: let the box take its full width first
     const c = box.querySelector('.ov-chart'); if (c && H && !H.error) drawChart(c, M, H, rows, full);
     box.querySelector('.ov-scroll').scrollTop = keep; place();
   }
