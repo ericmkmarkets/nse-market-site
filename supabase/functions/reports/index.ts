@@ -89,9 +89,14 @@ async function claim(body: any) {
     }
   } else await expireStale();
   // take everything waiting, plus daily e-mails an earlier run left unfinished
-  let q = db.from('report_deliveries').update({ status: 'building', started_at: now, error: null }).eq('kind', kind);
-  q = kind === 'daily' ? q.eq('report_date', today).in('user_id', [...people.keys()]).or(`status.in.(queued,failed),and(status.eq.building,started_at.lt.${ago(STALE_MIN)})`) : q.eq('status', 'queued');
-  const rows = kind === 'daily' && !people.size ? [] : must(await q.select('id,user_id,scope,report_date'));
+  let q = db.from('report_deliveries').select('id,user_id,scope,status,started_at').eq('kind', kind).in('status', kind === 'daily' ? ['queued', 'failed', 'building'] : ['queued']);
+  if (kind === 'daily') q = q.eq('report_date', today).in('user_id', [...people.keys()]);
+  const waiting = (kind === 'daily' && !people.size ? [] : must(await q)).filter((r: any) => r.status !== 'building' || Date.parse(r.started_at) < Date.now() - STALE_MIN * 60e3);
+  const rows = [];
+  for (const r of waiting) {      // the status check makes sure two runs never take the same report
+    const got = must(await db.from('report_deliveries').update({ status: 'building', started_at: now, error: null }).eq('id', r.id).eq('status', r.status).select('id'));
+    if (got.length) rows.push(r);
+  }
   const items = [];
   for (const r of rows) {
     const a = people.get(r.user_id) || await account(r.user_id); if (!a) continue;
