@@ -117,6 +117,7 @@
     sheetTab: 'When the sheet script last refreshed this table (its Last Updated column)',
     cbk: 'When the site last read this from the Central Bank of Kenya statistics. CBK publishes on its own schedule; the dates on the cards are the data dates.',
     auctions: "When the site last checked CBK's lists of bond prospectuses and results",
+    trades: 'When the site last read bond trades from the Central Bank of Kenya, which publishes them a few days after they happen',
     sheetMacro: "When the site last read the Dashboard's CBK block in the sheet",
     cbkFx: "When the site last read the sheet's CBK_FX tab (CBK publishes one rate per business day)",
     yahoo: 'When the site last fetched these quotes from Yahoo Finance (quotes themselves can be delayed)',
@@ -525,13 +526,35 @@
     const ticks = [0.25, 1, 2, 5, 10, 15, 20, 25, 30].filter((x) => x <= maxX).map((x) => `<line class="grid" x1="${xs(x)}" x2="${xs(x)}" y1="${T}" y2="${H - B}"/><text x="${xs(x)}" y="${H - 12}" text-anchor="middle">${x < 1 ? `${Math.round(x * 12)}m` : `${x}y`}</text>`).join('');
     const yt = [lo + pad, (lo + hi) / 2, hi - pad].map((v) => `<text x="${L - 6}" y="${ys(v) + 3}" text-anchor="end">${v.toFixed(1)}%</text>`).join('');
     const newest = Date.parse(latest || pts[pts.length - 1].date);
-    const dots = pts.map((p) => { const age = Math.max(0, (newest - Date.parse(p.date)) / (365 * 864e5)); const bill = /T-bill/.test(p.issue); return `<circle cx="${xs(p.years).toFixed(1)}" cy="${ys(p.ytm).toFixed(1)}" r="${bill ? 5 : 4.5}" fill="${bill ? 'var(--c1)' : 'var(--c2)'}" opacity="${bill ? 1 : Math.max(0.35, 1 - age * 0.6).toFixed(2)}"><title>${esc(p.issue)} · ${fmt(p.ytm, 2)}% · ${p.years} y left · auction ${esc(prettyDate(p.date))}</title></circle>`; }).join('');
-    // fitted curve: yield = a + b·ln(years), least squares over all points (a simple, honest summary of the scatter)
-    const X = pts.map((p) => Math.log(Math.max(0.08, p.years))), Y = pts.map((p) => p.ytm); const n = X.length;
+    const dots = pts.map((p) => { const age = Math.max(0, (newest - Date.parse(p.date)) / (365 * 864e5)); const bill = /T-bill/.test(p.issue); const infra = /^IFB/.test(p.issue); return `<circle cx="${xs(p.years).toFixed(1)}" cy="${ys(p.ytm).toFixed(1)}" r="${bill ? 5 : 4.5}" fill="${bill ? 'var(--c1)' : infra ? 'var(--c3)' : 'var(--c2)'}" opacity="${bill || p.note ? 1 : Math.max(0.35, 1 - age * 0.6).toFixed(2)}"><title>${esc(p.issue)} · ${fmt(p.ytm, 2)}% · ${p.years} y left · ${p.note ? `${esc(p.note)}, last ` : 'auction '}${esc(prettyDate(p.date))}</title></circle>`; }).join('');
+    // fitted curve: yield = a + b·ln(years), least squares (a simple, honest summary of the scatter).
+    // Infrastructure bonds are left out: their interest is tax free, so they trade at lower yields.
+    const taxed = pts.filter((p) => !/^IFB/.test(p.issue));
+    const X = taxed.map((p) => Math.log(Math.max(0.08, p.years))), Y = taxed.map((p) => p.ytm); const n = X.length;
     const mx = X.reduce((a, b) => a + b, 0) / n, my = Y.reduce((a, b) => a + b, 0) / n;
     const sxx = X.reduce((a, x) => a + (x - mx) ** 2, 0); const bb = sxx ? X.reduce((a, x, i) => a + (x - mx) * (Y[i] - my), 0) / sxx : 0; const aa = my - bb * mx;
     const fit = Array.from({ length: 41 }, (_, i) => { const yv = 0.25 + (maxX - 0.25) * (i / 40) ** 2; return `${i ? 'L' : 'M'}${xs(yv).toFixed(1)},${ys(aa + bb * Math.log(yv)).toFixed(1)}`; }).join('');
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kenya government yield curve">${ticks}${yt}<path d="${fit}" fill="none" stroke="var(--muted)" stroke-dasharray="4 4" stroke-width="1.3"/>${dots}</svg>`;
+  }
+  // the curve from actual trades, or from the auctions; the choice survives a data refresh
+  let curveView = 'traded';
+  function curveCard(F) {
+    const B = F.bonds; const TR = window.MPTrades; // bond-trades.js
+    const bills = (B?.curve || []).filter((p) => /T-bill/.test(p.issue)); const traded = TR?.curve(F.trades) || [];
+    if (!traded.length && !B?.curve?.length) return '';
+    const has = { traded: traded.length > 2, auctions: (B?.curve?.length || 0) > bills.length };
+    const view = has[curveView] ? curveView : has.traded ? 'traded' : 'auctions';
+    const dot = (c, t) => `<span class="hleg"><i class="dot" style="background:var(--${c})"></i>${t}</span>`;
+    const pane = (k, svg) => (has[k] ? `<div data-curve-pane="${k}"${k === view ? '' : ' hidden'}><div class="hlegend">${dot('c1', 'T-bills, latest auction')}${dot('c2', k === 'traded' ? 'Bonds' : 'Bonds (fainter = older auction)')}${dot('c3', 'Infrastructure bonds, tax free')}<span class="hleg"><i class="dash"></i>Best fit, without tax-free bonds</span></div>${svg}</div>` : '');
+    return `<div class="chart-card" id="curveCard"><h4>Government yield curve</h4>${has.traded && has.auctions ? `<div class="controls"><div class="seg" role="group" aria-label="Yields from">${[['traded', 'From trades'], ['auctions', 'From auctions']].map(([k, t]) => `<button type="button" data-curve="${k}" class="${k === view ? 'on' : ''}" aria-pressed="${k === view}">${t}</button>`).join('')}</div></div>` : ''}${pane('traded', has.traded ? curveChart([...bills, ...traded], F.trades.to) : '')}${pane('auctions', has.auctions ? curveChart(B.curve, B.latestAuction) : '')}</div>`;
+  }
+  function bindCurve(el) {
+    const box = el.querySelector('#curveCard'); if (!box) return;
+    box.querySelectorAll('[data-curve]').forEach((b) => b.addEventListener('click', () => {
+      curveView = b.dataset.curve;
+      box.querySelectorAll('[data-curve]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+      box.querySelectorAll('[data-curve-pane]').forEach((x) => { x.hidden = x.dataset.curvePane !== curveView; });
+    }));
   }
   function renderFixed(el, d) {
     const F = d.sections.fixedIncome;
@@ -547,11 +570,12 @@
       html += `<div class="chart-card"><h4>T-bill rates, last ${T.history.dates.length} auctions</h4>${lineChart({ dates: T.history.dates, series: [91, 182, 364].map((n) => ({ name: `${n}-day`, v: T.history[`t${n}`] })) })}</div>`;
     }
     const B = F.bonds;
-    if (B?.curve?.length) html += `<div class="chart-card"><h4>Government yield curve</h4><div class="hlegend"><span class="hleg"><i class="dot" style="background:var(--c1)"></i>T-bills</span><span class="hleg"><i class="dot" style="background:var(--c2)"></i>Bonds (fainter = older auction)</span><span class="hleg"><i class="dash"></i>Best fit</span></div>${curveChart(B.curve, B.latestAuction)}</div>`;
+    html += curveCard(F);
+    html += window.MPTrades?.table(F.trades, updLine(firstTime(F.trades?.fetchedAt, F.updatedAt), TIP.trades)) || '';
     if (F.auctions?.length && AU) html += AU.results(F.auctions, updLine(firstTime(F.auctionsUpdatedAt, F.updatedAt), TIP.auctions));
     else if (B?.recent?.length) html += `<div class="chart-card"><h4>Treasury bond auctions</h4>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr${ov(`bond:${b.isin || b.issue}|${b.date}`)}><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html;
-    AU?.bind(el);
+    AU?.bind(el); bindCurve(el);
     el.querySelectorAll('.cards, .chart-card').forEach(observe);
   }
 

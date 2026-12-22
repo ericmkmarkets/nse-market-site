@@ -45,11 +45,11 @@ async function post(fetchImpl, body, timeout = 20000) {
   } finally { clearTimeout(t); }
 }
 
-/** Raw rows of one statistics table, straight from the endpoint. */
-export async function cbkRows(id, { fetchImpl = fetch, length = 60, order = true, thenBy = false } = {}) {
-  const p = new URLSearchParams({ action: 'statistics_datatable', post_id: String(id), draw: '1', start: '0', length: String(length) });
-  if (order) { p.set('order[0][column]', '0'); p.set('order[0][dir]', 'desc'); }
-  if (thenBy) { p.set('order[1][column]', '1'); p.set('order[1][dir]', 'desc'); }
+/** Raw rows of one statistics table, straight from the endpoint. order: true = first column, newest first, or [[column, 'asc'|'desc'], ...]. */
+export async function cbkRows(id, { fetchImpl = fetch, length = 60, start = 0, order = true, thenBy = false } = {}) {
+  const p = new URLSearchParams({ action: 'statistics_datatable', post_id: String(id), draw: '1', start: String(start), length: String(length) });
+  const sort = Array.isArray(order) ? order : [...(order ? [[0, 'desc']] : []), ...(thenBy ? [[1, 'desc']] : [])];
+  sort.forEach(([col, dir], i) => { p.set(`order[${i}][column]`, String(col)); p.set(`order[${i}][dir]`, dir); });
   const txt = await post(fetchImpl, p.toString());
   let j; try { j = JSON.parse(txt); } catch { throw new Error(`not JSON (${txt.slice(0, 60).replace(/\s+/g, ' ')})`); }
   if (!Array.isArray(j?.data)) throw new Error('no data');
