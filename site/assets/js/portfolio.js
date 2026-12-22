@@ -593,26 +593,25 @@
     body.innerHTML = `
       <div class="pf-grid top">
         <div class="pf-card hero">
-          <p class="kicker">Overall portfolio value</p>
-          <div class="pf-big">${money(c.accountValue)}</div>
-          <p class="pf-gain ${cls(c.gain)}">${money(c.gain, { sign: true })} <span>(${pctTxt(c.gainPct)})</span> <em class="muted">All time</em></p>${asOf ? `<p class="muted tiny">Prices as of ${esc(asOf)}</p>` : ''}
+          <p class="kicker">Portfolio value</p>
+          <div class="pf-big">${money(c.marketValue)}</div>
+          <p class="pf-gain ${cls(c.unrealised)}">${c.holdings.length ? `${money(c.unrealised, { sign: true })} <span>(${pctTxt(c.openPct)})</span> <em class="muted">on shares held</em>` : '<em class="muted">No shares held</em>'}</p>
+          <p class="muted small">Invested ${money(c.invested)}${c.exitFees > 0 ? ` · after ≈${money(c.exitFees, { cur: false })} selling fees ${money(c.marketValue - c.exitFees - c.invested, { sign: true, cur: false })}` : ''}</p>${asOf ? `<p class="muted tiny">Prices as of ${esc(asOf)}</p>` : ''}
         </div>
+        <div class="pf-card today cashcard"><p class="kicker">Trading space</p><div class="pf-mid">${money(c.cash)}</div>
+          <p class="muted small">${c.cashBy.length > 1 ? c.cashBy.map((x) => `${esc(C.brokerById(x.broker).name)} ${money(x.cash, { cur: false })}`).join(' · ') : 'Free cash at the broker'}</p>${tx.some((t) => C.DIRECT_CASH.has(t.broker)) ? '<p class="muted tiny">Ziidi pays to and from M-PESA, so it holds no cash here.</p>' : ''}</div>
         <div class="pf-card today"><p class="kicker">Today's gain</p><div class="pf-mid ${cls(c.today)}">${money(c.today, { sign: true })}</div><p class="${cls(c.today)} small">${c.holdings.length ? `(${pctTxt(c.todayPct)})` : 'No open positions'}</p></div>
-        <div class="pf-card axys">
-          <div><span class="muted small">Invested value</span><b>${money(c.invested)}</b></div>
-          <div><span class="muted small">Current value</span><b>${money(c.marketValue)}</b></div>
-          <div class="full"><span class="muted small">Net gain / loss on holdings</span><b class="${cls(c.unrealised)}">${money(c.unrealised, { sign: true, cur: false })} <small>(${pctTxt(c.openPct)})</small></b></div>
-          ${c.exitFees > 0 ? `<div class="full"><span class="muted small">If you sold everything now (after ≈${money(c.exitFees, { cur: false })} selling fees)</span><b class="${cls(c.marketValue - c.exitFees - c.invested)}">${money(c.marketValue - c.exitFees - c.invested, { sign: true, cur: false })}</b></div>` : ''}
-        </div>
       </div>
 
       <div class="pf-grid mid">
-        <div class="pf-card chart"><div class="pf-card-h"><h4>Portfolio performance</h4><div class="pf-legend"><span class="l1">Value</span><span class="l2">Net invested</span></div></div>
+        <div class="pf-card chart"><div class="pf-card-h"><h4>Portfolio performance</h4><div class="pf-legend"><span class="l1">Account value</span><span class="l2">Invested in shares</span></div></div>
           <div class="pf-chart">${chart(ser)}</div>
           <div class="seg pf-ranges">${['1M', '3M', '6M', '1Y', 'ALL'].map((r) => `<button data-act="range" data-v="${r}" class="${S.range === r ? 'on' : ''}">${r === 'ALL' ? 'All' : r}</button>`).join('')}</div>
         </div>
         <div class="pf-card alloc"><div class="pf-card-h"><h4>Asset allocation</h4><div class="seg small">${[['stock', 'Stocks'], ['sector', 'Sectors'], ['broker', 'Brokers']].map(([k, t]) => `<button data-act="alloc" data-v="${k}" class="${S.alloc === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>${donut(alloc)}</div>
       </div>
+
+      <div class="pf-card"><div class="pf-card-h"><h4>Performance by period</h4></div>${periodTable(ser)}</div>
 
       <div class="pf-card"><div class="pf-card-h"><h4>Holdings</h4><span class="muted small">${c.holdings.length} open position${c.holdings.length === 1 ? '' : 's'}</span></div>${holdingsTable(c)}</div>
 
@@ -627,9 +626,7 @@
 
       ${c.warnings.length ? `<div class="pf-card warnbox">${c.warnings.map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}</div>` : ''}
 
-      <div class="pf-card"><div class="pf-card-h"><h4>Transactions</h4><div class="pf-row"><select class="select" id="pfKind" aria-label="Filter by type"><option value="all">All types</option>${C.KINDS.map((k) => `<option value="${k}" ${S.txKind === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select><button class="pill-btn" data-act="export">Export CSV</button></div></div>${txTable(tx)}</div>
-
-      <div class="pf-totals"><div><span>Total invested</span><b>${money(c.netContrib)}</b></div><div><span>Total current value</span><b>${money(c.accountValue)}</b></div><div><span>Total gain</span><b class="${cls(c.gain)}">${money(c.gain, { sign: true })} <small>(${pctTxt(c.gainPct)})</small></b></div></div>`;
+      <div class="pf-card"><div class="pf-card-h"><h4>Transactions</h4><div class="pf-row"><select class="select" id="pfKind" aria-label="Filter by type"><option value="all">All types</option>${C.KINDS.map((k) => `<option value="${k}" ${S.txKind === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select><button class="pill-btn" data-act="export">Export CSV</button></div></div>${txTable(tx)}</div>`;
     wireLogos(body);
     $('#pfKind', body)?.addEventListener('change', (e) => { S.txKind = e.target.value; draw(); });
     wireChart(body.querySelector('.pf-chart'), ser);
@@ -669,7 +666,7 @@
     const ser = rangeSlice(full);
     if (ser.length < 2) return '<div class="empty">Add more history to see the chart.</div>';
     const W = 760, H = 260, Lp = 56, Rp = 12, T = 14, B = 28;
-    const vals = ser.flatMap((p) => [p.value, p.contrib]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad; if (lo > 0 && lo < (hi - lo) * 0.25) lo = 0;
+    const vals = ser.flatMap((p) => [p.value, p.invested]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; const floor0 = Math.min(...vals) >= 0; lo -= pad; hi += pad; if ((lo > 0 && lo < (hi - lo) * 0.25) || (lo < 0 && floor0)) lo = 0;
     const x = (i) => Lp + (i / (ser.length - 1)) * (W - Lp - Rp); const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
     const line = (k) => ser.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
     const up = ser.at(-1).value >= ser[0].value; const col = up ? 'var(--up)' : 'var(--down)';
@@ -681,7 +678,7 @@
       <defs><linearGradient id="pfg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".16"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
       <g class="grid">${grid}</g><g class="xt">${xt}</g>
       <path d="${line('value')}L${x(ser.length - 1)},${H - B}L${Lp},${H - B}Z" fill="url(#pfg)" class="area"/>
-      <path d="${line('contrib')}" class="contrib"/>
+      <path d="${line('invested')}" class="contrib"/>
       <path d="${line('value')}" class="val" stroke="${col}"/>
       <circle cx="${x(ser.length - 1)}" cy="${y(ser.at(-1).value)}" r="4" fill="${col}" class="end"/>
       <g class="hover" style="display:none"><line y1="${T}" y2="${H - B}"/><circle r="5"/></g>
@@ -691,20 +688,28 @@
   function wireChart(box, full) {
     const svg = box?.querySelector('svg'); if (!svg) return; if (window.MPMotion?.recent(2500)) window.MPMotion.draw(svg); const ser = rangeSlice(full); const tip = box.querySelector('.pf-tip'); const g = svg.querySelector('.hover');
     const W = 760, H = 260, Lp = 56, Rp = 12, T = 14, B = 28;
-    const vals = ser.flatMap((p) => [p.value, p.contrib]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad; if (lo > 0 && lo < (hi - lo) * 0.25) lo = 0;
+    const vals = ser.flatMap((p) => [p.value, p.invested]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; const floor0 = Math.min(...vals) >= 0; lo -= pad; hi += pad; if ((lo > 0 && lo < (hi - lo) * 0.25) || (lo < 0 && floor0)) lo = 0;
     const move = (ev) => {
       const r = svg.getBoundingClientRect(); const px = ((ev.touches?.[0]?.clientX ?? ev.clientX) - r.left) / r.width * W;
       const i = Math.max(0, Math.min(ser.length - 1, Math.round((px - Lp) / (W - Lp - Rp) * (ser.length - 1)))); const p = ser[i];
       const cx = Lp + (i / (ser.length - 1)) * (W - Lp - Rp); const cy = T + (1 - (p.value - lo) / (hi - lo)) * (H - T - B);
       g.style.display = ''; g.querySelector('line').setAttribute('x1', cx); g.querySelector('line').setAttribute('x2', cx); g.querySelector('circle').setAttribute('cx', cx); g.querySelector('circle').setAttribute('cy', cy);
       const gain = p.value - p.contrib;
-      tip.hidden = false; tip.innerHTML = `<span class="muted">${dShort(p.date)}</span><b>${money(p.value)}</b><span class="${cls(gain)}">${money(gain, { sign: true })} vs invested</span>`;
+      tip.hidden = false; tip.innerHTML = `<span class="muted">${dShort(p.date)}</span><b>${money(p.value)}</b><span class="muted">Shares ${money(p.shares, { cur: false })} · cash ${money(p.cash, { cur: false })}</span><span class="${cls(gain)}">${money(gain, { sign: true })} profit to date</span>`;
       const left = (cx / W) * r.width; tip.style.left = `${Math.min(Math.max(left, 70), r.width - 70)}px`; tip.style.top = `${(cy / H) * r.height}px`;
     };
     svg.addEventListener('mousemove', move); svg.addEventListener('touchmove', move, { passive: true });
     svg.addEventListener('mouseleave', () => { g.style.display = 'none'; tip.hidden = true; });
   }
 
+  function periodTable(ser) {
+    const rows = C.periods(ser); if (!rows.length) return '<div class="empty">No history yet.</div>';
+    const L = { '1M': '1 month', '3M': '3 months', '6M': '6 months', YTD: 'This year', '1Y': '1 year', ALL: 'All time' };
+    return `<div class="table-wrap"><table class="data pf-t pf-periods"><thead><tr><th class="l">Period</th><th class="hide-sm">Start value</th><th class="hide-sm">Money in</th><th class="hide-sm">Money out</th><th class="hide-sm">End value</th><th>Profit</th><th>Return</th></tr></thead><tbody>
+      ${rows.map((r) => r.available ? `<tr><td class="l"><b>${L[r.label]}</b><small class="muted">from ${dShort(r.from)}</small></td><td class="hide-sm">${money(r.start, { cur: false })}</td><td class="hide-sm">${money(r.inflow, { cur: false })}</td><td class="hide-sm">${money(-r.outflow, { cur: false })}</td><td class="hide-sm">${money(r.end, { cur: false })}</td><td class="${cls(r.profit)}">${money(r.profit, { sign: true, cur: false })}</td><td><span class="pct-pill ${cls(r.pct)}">${pctTxt(r.pct)}</span></td></tr>`
+        : `<tr><td class="l"><b>${L[r.label]}</b><small class="muted">account is younger</small></td><td class="hide-sm">—</td><td class="hide-sm">—</td><td class="hide-sm">—</td><td class="hide-sm">—</td><td>—</td><td>—</td></tr>`).join('')}
+    </tbody></table></div>`;
+  }
   function holdingsTable(c) {
     if (!c.holdings.length) return `<div class="empty">No shares held right now${c.cash > 0.5 ? `. Cash at the broker: ${money(c.cash)}` : ''}.</div>`;
     const tot = c.marketValue + Math.max(0, c.cash);

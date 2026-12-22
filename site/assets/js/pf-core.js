@@ -193,6 +193,17 @@
   }
   const sortTx = (txns) => [...txns].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (ORDER[a.kind] - ORDER[b.kind]) || ((a.seq ?? 0) - (b.seq ?? 0)));
 
+  /* Brokers that hold no cash for the client: Ziidi Trader pays for buys straight from M-PESA and sends sale
+     proceeds back to it. Every cash movement there is money in or out of the portfolio, and its cash stays 0.
+     Other brokers keep a cash balance (the "trading space") that deposits fill and withdrawals empty. */
+  const DIRECT_CASH = new Set(['ziidi']);
+  /* One transaction's effect: { cash, flow }. flow = money into (+) or out of (-) the portfolio. */
+  function moneyMove(t) {
+    const e = cashEffect(t);
+    if (DIRECT_CASH.has(t.broker)) return { cash: 0, flow: t.kind === 'deposit' || t.kind === 'withdrawal' ? 0 : -e };
+    return { cash: e, flow: t.kind === 'deposit' ? +t.amount || 0 : t.kind === 'withdrawal' ? -(+t.amount || 0) : 0 };
+  }
+
   // ---------- trading costs ----------
   /* What one NSE equity trade costs, as % of the deal value (shares x price), plus stamp duty.
      Statutory levies are the same at every broker; only brokerage differs.
@@ -261,11 +272,12 @@
     const realised = []; const warnings = [];
     let cash = 0, deposits = 0, withdrawals = 0, tradeFees = 0, otherFees = 0, income = 0, dividends = 0, bought = 0, sold = 0;
     const lastPrice = new Map();
+    const cashBy = new Map();
     for (const t of sortTx(txns)) {
-      cash += cashEffect(t);
+      const mv = moneyMove(t); cash += mv.cash; cashBy.set(t.broker || '', (cashBy.get(t.broker || '') || 0) + mv.cash);
+      if (mv.flow > 0) deposits += mv.flow; else if (mv.flow < 0) withdrawals -= mv.flow;
       const a = +t.amount || 0;
-      if (t.kind === 'deposit') deposits += a; else if (t.kind === 'withdrawal') withdrawals += a;
-      else if (t.kind === 'fee') otherFees += a; else if (t.kind === 'income') income += a; else if (t.kind === 'dividend') dividends += a;
+      if (t.kind === 'fee') otherFees += a; else if (t.kind === 'income') income += a; else if (t.kind === 'dividend') dividends += a;
       if (t.kind !== 'buy' && t.kind !== 'sell') continue;
       const sym = t.symbol || cleanName(t.name); const key = `${t.broker || ''}|${sym}`;
       const p = pos.get(key) || { symbol: sym, name: t.name || sym, broker: t.broker || '', qty: 0, cost: 0, bfees: 0, first: t.date, lots: 0 };
@@ -311,6 +323,7 @@
     const accountValue = cash + marketValue;
     const gain = accountValue - netContrib;
     return {
+      cashBy: [...cashBy].filter(([b]) => !DIRECT_CASH.has(b)).map(([broker, v]) => ({ broker, cash: r2(v) })).sort((x, y) => y.cash - x.cash),
       cash: r2(cash), deposits: r2(deposits), withdrawals: r2(withdrawals), netContrib: r2(netContrib),
       fees: { trading: r2(tradeFees), other: r2(otherFees), total: r2(tradeFees + otherFees) }, income: r2(income), dividends: r2(dividends),
       bought: r2(bought), sold: r2(sold),
@@ -329,12 +342,17 @@
   function series(txns, quotes = new Map(), hist = new Map(), todayIso) {
     const tx = sortTx(txns); if (!tx.length) return [];
     const end = todayIso || isoToday(); const start = tx[0].date;
-    const out = []; let i = 0; let cash = 0, contrib = 0; const qty = new Map(); const last = new Map();
+    const out = []; let i = 0; let cash = 0, contrib = 0; const qty = new Map(); const last = new Map(); const pos = new Map();
     for (let d = start; d <= end; d = addDay(d)) {
+      let flow = 0;
       while (i < tx.length && tx[i].date <= d) {
-        const t = tx[i++]; cash += cashEffect(t);
-        if (t.kind === 'deposit') contrib += +t.amount; if (t.kind === 'withdrawal') contrib -= +t.amount;
-        if (t.kind === 'buy' || t.kind === 'sell') { const s = t.symbol || cleanName(t.name); qty.set(s, (qty.get(s) || 0) + (t.kind === 'buy' ? 1 : -1) * +t.qty); if (t.price) last.set(s, +t.price); }
+        const t = tx[i++]; const mv = moneyMove(t); cash += mv.cash; contrib += mv.flow; flow += mv.flow;
+        if (t.kind === 'buy' || t.kind === 'sell') {
+          const s = t.symbol || cleanName(t.name); qty.set(s, (qty.get(s) || 0) + (t.kind === 'buy' ? 1 : -1) * +t.qty); if (t.price) last.set(s, +t.price);
+          const k = `${t.broker || ''}|${s}`; const p = pos.get(k) || { q: 0, c: 0 };
+          if (t.kind === 'buy') { p.q += +t.qty; p.c += +t.amount || 0; } else { const q = Math.min(p.q, +t.qty); p.c -= p.q ? p.c / p.q * q : 0; p.q -= q; if (p.q < 1e-9) { p.q = 0; p.c = 0; } }
+          pos.set(k, p);
+        }
       }
       let shares = 0;
       for (const [s, q] of qty) {
@@ -344,9 +362,31 @@
         const p = d === end && lq && isNum(lq.p) ? lq.p : last.get(s) ?? (lq && isNum(lq.p) ? lq.p : 0);
         shares += q * p;
       }
-      out.push({ date: d, value: r2(cash + shares), contrib: r2(contrib), cash: r2(cash) });
+      let invested = 0; for (const p of pos.values()) invested += p.c;
+      out.push({ date: d, value: r2(cash + shares), shares: r2(shares), cash: r2(cash), invested: r2(invested), contrib: r2(contrib), flow: r2(flow) });
     }
     return out;
+  }
+
+  /* Profit and return over standard periods from the daily series.
+     profit = end value - start value - money put in during the period (+ money taken out).
+     return % = profit / (start value + money put in during the period): the return on the money at work.
+     (A time-weighted measure misleads once profits are withdrawn and the account sits near empty.) */
+  const PERIODS = [['1M', 1], ['3M', 3], ['6M', 6], ['YTD', 'ytd'], ['1Y', 12], ['ALL', 'all']];
+  function periods(ser) {
+    if (!ser.length) return [];
+    const end = ser.at(-1).date; const idx = new Map(ser.map((p, i) => [p.date, i]));
+    const back = (m) => { const t = new Date(end + 'T00:00:00Z'); t.setUTCMonth(t.getUTCMonth() - m); return t.toISOString().slice(0, 10); };
+    return PERIODS.map(([label, m]) => {
+      const from = m === 'all' ? ser[0].date : m === 'ytd' ? end.slice(0, 4) + '-01-01' : back(m);
+      if (m !== 'all' && m !== 'ytd' && from < ser[0].date) return { label, from, available: false };
+      const i0 = from <= ser[0].date ? 0 : idx.get(from) ?? ser.findIndex((p) => p.date >= from);
+      const v0 = i0 > 0 ? ser[i0 - 1].value : 0; const v1 = ser.at(-1).value;
+      let flows = 0, inflow = 0, outflow = 0;
+      for (let k = i0; k < ser.length; k++) { const f = ser[k].flow; if (!f) continue; flows += f; if (f > 0) inflow += f; else outflow -= f; }
+      const profit = v1 - v0 - flows; const base = v0 + inflow;
+      return { label, from: ser[i0].date, available: true, start: r2(v0), end: r2(v1), inflow: r2(inflow), outflow: r2(outflow), profit: r2(profit), pct: base > 0.5 ? profit / base * 100 : null };
+    });
   }
 
   const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -358,6 +398,6 @@
   // Template CSV people can fill for brokers whose statements we don't read yet (e.g. Ziidi).
   const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA\n`;
 
-  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, periods, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.PFCore = API;
 })(typeof window !== 'undefined' ? window : globalThis);
