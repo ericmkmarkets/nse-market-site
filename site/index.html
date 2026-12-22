@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>NSE Market Pulse · Live</title>
+  <title>Market Pulse, live NSE prices</title>
   <meta name="description" content="Live Nairobi Securities Exchange prices, indices, sectors, T-bills and bond yields, global markets, commodities, crypto and Kenyan macro data.">
-  <meta name="theme-color" content="#0E0E0F">
+  <meta name="theme-color" content="#002060">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/style.css">
   <link rel="stylesheet" href="assets/css/reports.css">
   <link rel="stylesheet" href="assets/css/portfolio.css">
@@ -19,24 +19,22 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="topbar" id="top">
-    <a class="brand" href="#top" aria-label="NSE Market Pulse home">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">Market <em>Pulse</em></span>
+  <header class="rail" id="top">
+    <a class="brand" href="#equities" data-target="equities" aria-label="Market Pulse home">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="brand-name">Market Pulse</span>
     </a>
 
     <nav class="nav" aria-label="Sections">
       <div class="dropdown" id="navDropdown">
-        <button class="dropdown-btn" aria-haspopup="true" aria-expanded="false" aria-controls="navMenu">
-          <span class="dropdown-label">Markets</span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        <button class="dropdown-btn" aria-haspopup="true" aria-expanded="false" aria-controls="navMenu" aria-label="All sections">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
         </button>
         <ul class="dropdown-menu" id="navMenu" role="menu"></ul>
       </div>
     </nav>
 
-    <div class="topbar-right">
-      <a class="pf-open" href="#portfolio" aria-label="My portfolio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6a2 2 0 012 2v1h2.5A1.5 1.5 0 0121 8.5v10a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5v-10A1.5 1.5 0 014.5 7H7V6a2 2 0 012-2zm0 3h6V6H9v1z"/></svg><span>My portfolio</span></a>
+    <div class="rail-foot">
       <span class="live-pill" id="livePill" title="NSE session status">
         <span class="dot" aria-hidden="true"></span><span class="live-text">Loading…</span>
       </span>
@@ -48,40 +46,44 @@
 
   <main id="main">
     <section class="hero" aria-labelledby="heroTitle">
-      <div class="hero-bg" aria-hidden="true"></div>
-      <div class="hero-inner">
-        <p class="kicker reveal">Nairobi Securities Exchange · Global markets · Live</p>
-        <h1 id="heroTitle" class="reveal">The market,<br><em>as it moves.</em></h1>
-        <div class="stamp reveal" id="stamp" aria-live="polite">
-          <span class="stamp-label">Latest data</span>
-          <span class="stamp-time" id="stampTime">—</span>
-          <span class="stamp-sub" id="stampSub">Fetching the latest snapshot…</span>
+      <h1 id="heroTitle">Loading NSE prices</h1>
+      <div class="hero-bar">
+        <div class="stamp" id="stamp" aria-live="polite">
+          <span class="stamp-label">Latest prices</span>
+          <span class="stamp-time" id="stampTime">…</span>
+          <span class="stamp-sub" id="stampSub"></span>
         </div>
-        <div class="mclock reveal" id="mclock" aria-live="off">
-          <svg class="mc-ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="bg" cx="18" cy="18" r="15"/><circle class="fg" cx="18" cy="18" r="15" stroke-dasharray="94.25" stroke-dashoffset="94.25"/></svg>
-          <span><span class="mc-label" id="mcLabel">NSE session</span><span class="mc-time" id="mcTime">--:--:--</span><span class="mc-sub" id="mcSub">&nbsp;</span></span>
+        <div class="mclock" id="mclock" aria-live="off">
+          <span class="mc-label" id="mcLabel">NSE session</span>
+          <span class="mc-time" id="mcTime">--:--:--</span>
+          <span class="mc-track" aria-hidden="true"><i></i></span>
+          <span class="mc-sub" id="mcSub">&nbsp;</span>
         </div>
-        <div class="kpis" id="kpis"></div>
       </div>
+      <div class="kpis" id="kpis"></div>
       <div class="tape" aria-label="NSE price ticker"><div class="tape-track" id="tape"></div></div>
     </section>
 
     <div class="sections" id="sections"></div>
+
+    <footer class="footer">
+      <p id="footStamp"></p>
+      <p>Prices are shown as received and can be delayed or incomplete. Nothing here is investment advice.</p>
+      <details>
+        <summary>Data sources and methods</summary>
+        <ul>
+          <li>NSE prices: AIB DigiTrader. Index closes: Nairobi Securities Exchange and LSEG Refinitiv, published once a day after the close.</li>
+          <li>Market cap, P/E and dividend yield: LSEG Refinitiv. Historical prices: LSEG Refinitiv from 2010, then a daily archive. Closes are as traded, not adjusted for splits or bonus issues; the change column is adjusted.</li>
+          <li>Rates, inflation, bond auctions and the shilling: Central Bank of Kenya. Bond yields are primary-auction rates, not secondary-market prices.</li>
+          <li>Global markets, commodities and currency pairs: Yahoo Finance, delayed. Crypto: <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a> and Yahoo Finance.</li>
+          <li>Sector moves and breadth are equal-weighted: each stock counts once, whatever its size. The heatmap reaches full colour at a 5% move.</li>
+          <li>Portfolio: average-cost method. Buying fees are added to the cost of the shares and selling fees are taken off the proceeds.</li>
+        </ul>
+      </details>
+    </footer>
   </main>
 
-  <footer class="footer">
-    <div class="footer-grid">
-      <div>
-        <p class="brand-name">Market <em>Pulse</em></p>
-        <p class="muted small">A personal markets dashboard. Data is shown as received and may be delayed or incomplete. Nothing here is investment advice.</p>
-      </div>
-      <div>
-        <p class="kicker">Snapshot</p>
-        <p class="muted small" id="footStamp">—</p>
-        <p class="muted small">Photos: <a href="https://www.pexels.com" rel="noopener">Pexels</a> (free licence).</p>
-      </div>
-    </div>
-  </footer>
+  <nav class="tabs" id="tabs" aria-label="Main sections"></nav>
 
   <div class="pf" id="pf" hidden aria-label="My portfolio"></div>
 

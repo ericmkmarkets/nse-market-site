@@ -28,7 +28,7 @@
   }
   function asNum(s) {
     const t = s.replace(/[\s,]/g, '').replace(/^(KES|KSh|Ksh|USD|US\$|\$|€|£)/i, '').replace(/[▲▼■]/g, '');
-    const m = /^([+-−]?)(\d*\.?\d+)(tn|bn|m|k|%|bp|pts|x)?$/i.exec(t);
+    const m = /^([-+−]?)(\d*\.?\d+)(tn|bn|m|k|%|bp|pts|x)?$/i.exec(t);
     if (!m) return null;
     const mult = { tn: 1e12, bn: 1e9, m: 1e6, k: 1e3 }[(m[3] || '').toLowerCase()] || 1;
     return (m[1] === '-' || m[1] === '−' ? -1 : 1) * parseFloat(m[2]) * mult;
