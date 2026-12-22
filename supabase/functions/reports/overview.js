@@ -5,6 +5,8 @@ const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
 const ORDER = { deposit: 0, income: 1, dividend: 2, buy: 3, sell: 4, fee: 5, withdrawal: 6 };
 const CASH_IN = new Set(['deposit', 'sell', 'income', 'dividend']);
+// Ziidi Trader holds no cash: buys come straight from M-PESA and proceeds go back to it (same rule as pf-core.js moneyMove).
+const DIRECT_CASH = new Set(['ziidi']);
 
 /** Database rows (numerics arrive as strings or numbers) + market snapshot -> overview numbers. */
 export function overview(rows, equities = {}) {
@@ -15,8 +17,12 @@ export function overview(rows, equities = {}) {
   const T = { deposit: 0, withdrawal: 0, fee: 0, income: 0, dividend: 0 };
   const pos = new Map(); const last = new Map(); const sold = new Map();
   let cash = 0, tradeFees = 0, realised = 0, incomplete = false;
+  const cashBy = new Map();
   for (const t of tx) {
-    cash += CASH_IN.has(t.kind) ? t.amount : -t.amount;
+    const e = CASH_IN.has(t.kind) ? t.amount : -t.amount;
+    if (DIRECT_CASH.has(t.broker)) { if (t.kind !== 'deposit' && t.kind !== 'withdrawal') { if (e < 0) T.deposit -= e; else T.withdrawal += e; } }
+    else { cash += e; cashBy.set(t.broker, (cashBy.get(t.broker) || 0) + e); if (t.kind === 'deposit' || t.kind === 'withdrawal') T[t.kind] += t.amount; }
+    if (t.kind === 'deposit' || t.kind === 'withdrawal') continue;
     if (t.kind in T) { T[t.kind] += t.amount; continue; }
     const key = `${t.broker}|${t.symbol}`; const p = pos.get(key) || { symbol: t.symbol, name: t.name, qty: 0, cost: 0 };
     tradeFees += t.fees; if (t.price) last.set(t.symbol, t.price);
@@ -42,6 +48,7 @@ export function overview(rows, equities = {}) {
   return {
     empty: !tx.length, incomplete, asOf: equities.asOf || null, holdings,
     accountValue: r2(accountValue), net: r2(net), gain: r2(gain), gainPct: net > 0 ? gain / net * 100 : T.deposit ? gain / T.deposit * 100 : null,
+    cashBy: [...cashBy].map(([broker, v]) => ({ broker, cash: r2(v) })).sort((a, b) => b.cash - a.cash),
     cash: r2(cash), cashWeight: assets ? Math.max(0, cash) / assets * 100 : 0, invested: r2(invested), marketValue: r2(marketValue), unrealised: r2(marketValue - invested),
     realised: r2(realised), realisedBy: [...sold].map(([symbol, pl]) => ({ symbol, pl: r2(pl) })).sort((a, b) => b.pl - a.pl),
     day: r2(day), dayPct: dayBase ? day / dayBase * 100 : null, fees: { trading: r2(tradeFees), other: r2(T.fee) }, dividends: r2(T.dividend), income: r2(T.income),

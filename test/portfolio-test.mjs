@@ -78,4 +78,22 @@ assert.equal(Math.round((cf.priceGain - cf.fees.trading) * 100) / 100, Math.roun
 assert.ok(cf.exitFees > 0 && cf.holdings.every((h) => h.netIfSold < h.value));
 // selling every share at the break-even price returns exactly the cost
 for (const h of cf.holdings) { const v = h.qty * h.breakEven; const net = v - P.estimateFee('aib-axys', v, '2026-12-01').total; assert.ok(Math.abs(net - h.cost) < 0.02, `${h.symbol} break-even`); assert.ok(h.breakEven > h.avg); }
+
+// ---------- cash: trading space vs direct M-PESA (Ziidi) ----------
+const zz = [{ broker: 'ziidi', kind: 'buy', date: '2026-03-02', symbol: 'SCOM', name: 'SCOM', qty: 100, price: 20, fees: 30, amount: 2030 },
+  { broker: 'ziidi', kind: 'sell', date: '2026-04-02', symbol: 'SCOM', name: 'SCOM', qty: 100, price: 25, fees: 37, amount: 2463 }];
+const zc = P.compute(zz);
+assert.equal(zc.cash, 0); assert.equal(zc.deposits, 2030); assert.equal(zc.withdrawals, 2463); assert.equal(zc.gain, 433); assert.equal(zc.cashBy.length, 0);
+// a broker account emptied after taking profits out: value = trading space, profit stays, chart lines never go below 0
+const out = [{ broker: 'aib-axys', kind: 'deposit', date: '2026-01-05', amount: 1000 },
+  { broker: 'aib-axys', kind: 'buy', date: '2026-01-06', symbol: 'KCB', name: 'KCB', qty: 20, price: 45, fees: 16, amount: 916 },
+  { broker: 'aib-axys', kind: 'sell', date: '2026-03-02', symbol: 'KCB', name: 'KCB', qty: 20, price: 60, fees: 21.6, amount: 1178.4 },
+  { broker: 'aib-axys', kind: 'withdrawal', date: '2026-03-10', amount: 1255 }];
+const oc = P.compute(out); assert.equal(oc.cash, 7.4); assert.equal(oc.marketValue, 0); assert.equal(oc.gain, 262.4); assert.deepEqual(oc.cashBy, [{ broker: 'aib-axys', cash: 7.4 }]);
+const os = P.series(out, new Map(), new Map(), '2026-06-30');
+assert.ok(os.every((p) => p.invested >= 0 && p.value >= 0)); assert.equal(os.find((p) => p.date === '2026-02-01').invested, 916);
+const op = P.periods(os); const all = op.find((r) => r.label === 'ALL');
+assert.equal(all.profit, 262.4); assert.equal(all.inflow, 1000); assert.equal(all.outflow, 1255); assert.equal(Math.round(all.pct * 100) / 100, 26.24);
+const m1 = op.find((r) => r.label === '1M'); assert.equal(m1.profit, 0); assert.equal(op.find((r) => r.label === '1Y').available, false);
+assert.equal(op.find((r) => r.label === '6M').available, false); assert.equal(op.find((r) => r.label === 'YTD').profit, 262.4);
 console.log('portfolio engine: all checks passed');
