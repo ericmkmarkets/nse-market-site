@@ -42,7 +42,8 @@ export function crossKes(kes, other, cbkRate) {
 export function parseChart(j) {
   const r = j?.chart?.result?.[0]; if (!r) return {};
   const off = r.meta?.gmtoffset || 0; const close = r.indicators?.quote?.[0]?.close || []; const out = {};
-  (r.timestamp || []).forEach((t, i) => { if (isNum(close[i])) out[new Date((t + off) * 1000).toISOString().slice(0, 10)] = +close[i].toPrecision(8); });
+  // one offset for all days: in winter a summer day that starts at midnight reads 23:00 the day before, hence the extra hour
+  (r.timestamp || []).forEach((t, i) => { if (isNum(close[i])) out[new Date((t + off + 3600) * 1000).toISOString().slice(0, 10)] = +close[i].toPrecision(8); });
   return out;
 }
 

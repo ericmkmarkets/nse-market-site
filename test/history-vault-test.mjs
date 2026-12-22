@@ -49,6 +49,7 @@ const price = (s, t) => +((s === 'AAPL' ? 200 : 100) * scale).toFixed(4) + (s ==
 function yahoo(url) {
   const s = decodeURIComponent(/chart\/([^?]+)/.exec(url)[1]); const p1 = +/period1=(\d+)/.exec(url)[1]; asked.push([s, iso(p1 * 1000)]);
   const ts = []; for (let t = Math.ceil(p1 / 86400) * 86400 + 52200; t * 1000 <= now + DAY / 2; t += 86400) if (![0, 6].includes(new Date(t * 1000).getUTCDay())) ts.push(t);
+  if (s === 'SHORT') ts.splice(0, ts.length - 3);
   const today = Math.floor(now / DAY) * 86400;
   return { chart: { result: [{ meta: { gmtoffset: -18000, currentTradingPeriod: { regular: { start: today + 52200, end: today + 75600 } } }, timestamp: ts, indicators: { quote: [{ close: ts.map((t) => price(s, t * 1000)) }] } }] } };
 }
@@ -103,6 +104,12 @@ ctx.historyVaultRetry(); assert.equal(props.HV_OPEN, undefined); sorted('World S
 const T = ctx.doGet({ parameter: { v: 'tab', name: 'NSE Indices', from: '2026-12-01' } }); assert.deepEqual([T.d, T.c[T.ids.indexOf('index:NASI')]], [['2026-12-21', '2026-12-22'], [230.1, 231.59]]);
 assert.equal(ctx.doGet({ parameter: { v: 'tab', name: 'Secrets' } }).ok, false); assert.equal(ctx.doGet({}).series.find((r) => r[0] === 'q:AAPL')[9], 'yes');
 assert.deepEqual(vm.runInContext('Object.values(hvClean_({a:10,b:10.1,c:1010,d:10,e:10,f:10,g:10}))', ctx).join(), '10,10.1,,10,10,10,10');
+// summer days of futures start at 04:00 UTC while the offset is winter's: Friday 12 June stays Friday
+const fut = (ts) => ctx.hvChart_({ chart: { result: [{ meta: { gmtoffset: -18000 }, timestamp: ts.map((d) => Date.parse(d) / 1000), indicators: { quote: [{ close: ts.map(() => 70) }] } }] } }, now);
+assert.deepEqual(Object.keys(fut(['2026-06-12T04:00:00Z', '2026-12-11T05:00:00Z', '2026-06-15T13:30:00Z'])), ['2026-06-12', '2026-12-11', '2026-06-15']);
+// Yahoo knows only one day of an index: the days the store already has stay
+sheets['World Stocks'].v[1].push('q:SHORT'); sheets['World Stocks'].v[0].push('SHORT'); const kept = sheets['World Stocks'].v.slice(2, 12).map((r) => { r[sheets['World Stocks'].v[1].indexOf('q:SHORT')] = 55; return r[0]; });
+sheets.Catalogue.v.push(row('q:SHORT', 'World Stocks', 'Yahoo Finance', 'SHORT')); ctx.historyVaultUpdate(); assert.ok(kept.every((d) => series('World Stocks', 'q:SHORT')[d] === 55));
 // one-off import of older prices
 assert.throws(() => ctx.historyVaultImport()); vm.runInContext("HV.importId = 'x'", ctx); ctx.historyVaultImport(); sorted('NSE Indices');
 assert.deepEqual([series('NSE Indices', 'index:NASI')['2009-12-31'], series('NSE Indices', 'index:NASI')['2010-01-04'], series('NSE Indices', 'index:NASI')['2015-09-18'], series('NSE Indices', 'index:NSE25')['2015-09-18']], [70, 71, 150, 200]);
