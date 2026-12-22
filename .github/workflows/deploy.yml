@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: 22
       - name: Offline parser test
-        run: node test/mock-run.mjs /tmp/mock.json
+        run: node test/mock-run.mjs /tmp/mock.json && node test/pricelist-test.mjs
       - id: pages
         uses: actions/configure-pages@v5
       - name: Fetch market data

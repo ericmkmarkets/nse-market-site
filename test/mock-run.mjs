@@ -120,7 +120,8 @@ globalThis.fetch = async (url, opts = {}) => {
   else { status = 404; body = 'nf'; }
   return { ok: status === 200, status, text: async () => body, json: async () => JSON.parse(body) };
 };
-process.env.SHEET_ID = 'TESTSHEET'; process.env.HISTORY_CHUNK = '2'; // several chunks, so a row empty in one chunk is exercised
+process.env.SHEET_ID = 'TESTSHEET'; process.env.PRICELIST = 'off'; // no price list download in the offline test
+ process.env.HISTORY_CHUNK = '2'; // several chunks, so a row empty in one chunk is exercised
 process.env.OUT = process.argv[2] || '/tmp/nmp-test.json';
 process.env.CONFIG_OUT = process.env.OUT.replace(/[^/]+$/, 'mock-config.js');
 const mod = await import('../scripts/fetch-data.mjs');
@@ -131,7 +132,7 @@ assert.equal(d.status.lastPull, '2026-12-17 11:40:45 EAT');
 assert.equal(d.sections.equities.rows.length, 10);
 const absa = d.sections.equities.rows.find((r) => r.s === 'ABSA');
 assert.deepEqual([absa.p, absa.pc, absa.pct, absa.sec, absa.mc], [30, 30.15, -0.5, 'Banking', 164575540800]);
-assert.deepEqual(absa.h, [30, 31, 30.5, 30]);
+assert.deepEqual(absa.h, [30, 31, 30.5, 30.15]); // 16 Dec: last trade 30 replaced by the official close (today's previous close)
 assert.equal(d.sections.equities.rows.find((r) => r.s === 'WSAB').pct, 9.78);
 assert.equal(d.sections.indices.rows[1].level, 4065.82); // nse.co.ke 16 Dec beats Refinitiv 11 Dec (4097.26)
 assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').value, 130.41);
@@ -188,7 +189,7 @@ const hs = JSON.parse(readFileSync(hdir + 'SCOM.json', 'utf8'));
 assert.deepEqual(hs.d, ['2026-12-11', '2026-12-14', '2026-12-15', '2026-12-16']);
 assert.deepEqual(hs.c, [31.9, 32.2, 32.4, 32.65]);
 assert.deepEqual(hs.v, [1000, 2000, 3000, 4000]);
-assert.deepEqual(hs.p, [0.2, 0.94, 0.62, 0.77]);
+assert.deepEqual(hs.p, [0.2, 0.94, 0.62, 0.7716]);
 assert.equal(hs.sec, 'Telecommunication');
 const hk = JSON.parse(readFileSync(hdir + 'KCB.json', 'utf8'));
 assert.deepEqual(hk.v, [null, null, null, null]); assert.equal(hk.p[0], null); assert.equal(hk.p[1], +((69 / 68 - 1) * 100).toFixed(4));

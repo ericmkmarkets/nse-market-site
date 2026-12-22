@@ -108,7 +108,7 @@
       const peers = S.equities.rows.filter((x) => x.sec === r.sec && x.s !== id && r.sec !== 'Unclassified').sort((a, b) => (b.mc || 0) - (a.mc || 0));
       const total = S.equities.rows.reduce((a, x) => a + (x.mc || 0), 0);
       return Object.assign(M, { title: name(id), logo: logo(id, 34), sub: [id, r.sec === 'Unclassified' ? 'NSE' : r.sec], unit: 'KES', price: r.p, chg: r.c, pct: r.pct, d: 2, at: isoDay(S.equities.asOf), when: S.equities.asOf,
-        stats: [stat('Previous close', nf(r.pc, 2)), stat('Market value', isNum(r.mc) ? big(r.mc, 'KES ') : ''), stat('Share of NSE value', isNum(r.mc) && total ? `${nf(r.mc / total * 100, 1)}%` : ''), stat('P/E ratio', isNum(r.pe) ? nf(r.pe, 1) : ''), stat('Price to book', isNum(r.pb) ? nf(r.pb, 2) : ''), stat('Dividend yield', isNum(r.dy) ? `${nf(r.dy, 1)}%` : '')],
+        stats: [stat('Previous close', nf(r.pc, 2)), stat('Last trade', S.equities.official && isNum(r.last) ? nf(r.last, 2) : ''), stat('Market value', isNum(r.mc) ? big(r.mc, 'KES ') : ''), stat('Share of NSE value', isNum(r.mc) && total ? `${nf(r.mc / total * 100, 1)}%` : ''), stat('P/E ratio', isNum(r.pe) ? nf(r.pe, 1) : ''), stat('Price to book', isNum(r.pb) ? nf(r.pb, 2) : ''), stat('Dividend yield', isNum(r.dy) ? `${nf(r.dy, 1)}%` : '')],
         peers: peers.length ? { title: `Others in ${r.sec}`, rows: peers.map((x) => ({ ref: `stock:${x.s}`, n: x.s, full: name(x.s), logo: logo(x.s, 20), v: nf(x.p, 2), pct: x.pct })) } : null });
     }
     if (kind === 'index') {

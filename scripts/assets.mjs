@@ -77,7 +77,8 @@ export function dropBadTicks(id, o) {
   const far = id.startsWith('fx:') ? 1.1 : 2.5; const out = { ...o }; const d = Object.keys(o).filter((k) => o[k] > 0).sort();
   const med = (a) => { const v = a.map((k) => o[k]).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
   const off = (a, b) => (a > b ? a / b : b / a);
-  while (d.length > 12 && off(o[d[0]], med(d.slice(1, 8))) > Math.min(far, 1.7)) delete out[d.shift()]; // a wrong first value
+  const lvl = med(d.slice(1, 8)); // a wrong first value: the ones after it agree with each other, not with it
+  if (d.length > 12 && Math.min(off(o[d[0]], lvl), off(o[d[0]], o[d[1]])) > Math.min(far, 1.7) && off(o[d[1]], lvl) < 1.1) delete out[d.shift()];
   const ok = d.slice(0, 1);
   for (let i = 1; i < d.length; i++) {
     const before = med(ok.slice(-5)); let n = 0;
