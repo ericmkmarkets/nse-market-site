@@ -76,4 +76,6 @@ const fx = P.fitFees(synth).x; assert.ok(fx.ok); assert.ok(Math.abs(fx.pct - 1.6
 const cf = P.compute(tx, quotes, { feeFor: (b, v) => P.estimateFee(b, v, '2026-12-01').total });
 assert.equal(Math.round((cf.priceGain - cf.fees.trading) * 100) / 100, Math.round((cf.realisedTotal + cf.unrealised) * 100) / 100);
 assert.ok(cf.exitFees > 0 && cf.holdings.every((h) => h.netIfSold < h.value));
+// selling every share at the break-even price returns exactly the cost
+for (const h of cf.holdings) { const v = h.qty * h.breakEven; const net = v - P.estimateFee('aib-axys', v, '2026-12-01').total; assert.ok(Math.abs(net - h.cost) < 0.02, `${h.symbol} break-even`); assert.ok(h.breakEven > h.avg); }
 console.log('portfolio engine: all checks passed');

@@ -7,6 +7,7 @@ export const DEFAULTS = {
   price: { on: true, at: 8, rise: false, all: false },   // % fall from the previous close (NSE limit is 10%)
   news: true,
   oil: { on: true, at: 3, fall: false },                 // Brent, % move on the day
+  targets: {},                                           // { SCOM: { up: { at: 40, set: 'ISO time' }, down: {...} } }
   quiet: true,                                           // hold everything between 22:00 and 06:00 EAT
 };
 
@@ -28,7 +29,7 @@ export const NEWS_WORDS = {
   SGL: ['Standard Group'], SKL: ['Shri Krishana'], SLAM: ['Sanlam Kenya', 'Sanlam Allianz'], SMER: ['Sameer Africa'],
   TOTL: ['TotalEnergies Marketing Kenya', 'TotalEnergies Kenya'], TPSE: ['TPS Eastern', 'Serena Hotels'], TRFC: ['TransCentury'],
   UCHM: ['Uchumi'], UMME: ['Umeme'], UNGA: ['Unga Group'], WTK: ['Williamson Tea'], BAMB: ['Bamburi'], XPRS: ['Express Kenya'],
-  HBE: ['Homeboyz'], ILAM: ['ILAM Fahari', 'Fahari I-REIT'], LAPR: ['Laptrust Imara', 'Imara I-REIT'],
+  HBE: ['Homeboyz Entertainment'], ILAM: ['ILAM Fahari', 'Fahari I-REIT'], LAPR: ['Laptrust Imara', 'Imara I-REIT'],
 };
 
 const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
@@ -48,9 +49,14 @@ export function cleanSettings(a) {
   const o = a && typeof a === 'object' ? a : {};
   const bool = (v, d) => (typeof v === 'boolean' ? v : d);
   const pick = (v, lo, hi, d) => (num(+v) !== null && +v >= lo && +v <= hi ? +v : d);
+  const targets = {};
+  for (const [s, t] of Object.entries(o.targets && typeof o.targets === 'object' ? o.targets : {}).slice(0, 40)) {
+    const ok = Object.fromEntries(['up', 'down'].filter((d) => num(t?.[d]?.at) > 0).map((d) => [d, { at: t[d].at, set: String(t[d].set || '').slice(0, 24) }]));
+    if (Object.keys(ok).length) targets[s] = ok;
+  }
   const D = DEFAULTS; const p = o.price || {}; const b = o.oil || {};
   return {
-    auction: bool(o.auction, D.auction), cbr: bool(o.cbr, D.cbr), tbill: bool(o.tbill, D.tbill), news: bool(o.news, D.news), quiet: bool(o.quiet, D.quiet),
+    auction: bool(o.auction, D.auction), cbr: bool(o.cbr, D.cbr), tbill: bool(o.tbill, D.tbill), news: bool(o.news, D.news), quiet: bool(o.quiet, D.quiet), targets,
     price: { on: bool(p.on, D.price.on), at: pick(p.at, 2, 10, D.price.at), rise: bool(p.rise, D.price.rise), all: bool(p.all, D.price.all) },
     oil: { on: bool(b.on, D.oil.on), at: pick(b.at, 1, 20, D.oil.at), fall: bool(b.fall, D.oil.fall) },
   };
@@ -83,16 +89,31 @@ export function updateMemory(mem, snap, now) {
   return out;
 }
 
-function priceAlerts(cfg, watch, snap, mem, now) {
+/** Stocks that have really traded today: right day, session started, and changed since the pre-open picture. */
+function tradedToday(snap, mem, now) {
   const t = eat(now);
-  if (!cfg.on || t.dow === 0 || t.dow === 6 || t.min < 570 || t.min > 1050 || eqDate(snap) !== t.date) return [];
+  if (t.dow === 0 || t.dow === 6 || t.min < 570 || t.min > 1050 || eqDate(snap) !== t.date) return [];
   const open = mem.open?.date === t.date ? mem.open.rows : null;
   if (!open && t.min < 600) return [];              // no pre-open picture today: wait until trading is well under way
-  const W = new Set(watch); const out = [];
-  for (const r of eqRows(snap)) {
-    const pct = num(r.pct); if (pct === null || num(r.p) === null) continue;
+  return eqRows(snap).filter((r) => num(r.p) !== null && !(open && open[r.s] === `${r.p}|${r.pct}`));
+}
+
+/** A target fires once. Its key carries the time it was set, so setting it again arms it again. */
+function targetAlerts(targets, rows) {
+  const out = [];
+  for (const r of rows) for (const [dir, t] of Object.entries(targets[r.s] || {})) {
+    if (dir === 'up' ? r.p < t.at : r.p > t.at) continue;
+    out.push({ key: `target:${r.s}:${dir}:${t.at}:${t.set}`, kind: 'target', url: './#equities', title: `${r.s} reached your target of KES ${n2(t.at)}`, body: `It ${dir === 'up' ? 'rose' : 'fell'} to KES ${n2(r.p)}${num(r.pct) !== null ? `, ${r.pct >= 0 ? 'up' : 'down'} ${Math.abs(r.pct).toFixed(1)}% today` : ''}.` });
+  }
+  return out;
+}
+
+function priceAlerts(cfg, watch, rows, now) {
+  if (!cfg.on) return [];
+  const t = eat(now); const W = new Set(watch); const out = [];
+  for (const r of rows) {
+    const pct = num(r.pct); if (pct === null) continue;
     if (!cfg.all && !W.has(r.s)) continue;
-    if (open && open[r.s] === `${r.p}|${r.pct}`) continue;
     if (Math.abs(pct) > 10.6) continue;             // beyond the daily limit: a split, a first listing day or a bad tick
     const fall = pct < 0; if (!fall && !cfg.rise) continue;
     const size = Math.abs(pct); if (size < cfg.at) continue;
@@ -160,11 +181,16 @@ function tbillAlerts(mem, since, now) {
 
 // ---------- news ----------
 const plain = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const stem = (s) => new Set(plain(s).split(' ').filter((w) => w.length > 3));
-const similar = (a, b) => { const A = stem(a), B = stem(b); if (!A.size || !B.size) return false; let n = 0; for (const w of A) if (B.has(w)) n++; return n / Math.min(A.size, B.size) >= 0.6; };
+// Two headlines are one story when they share most of their words, or two telling words besides the company's name
+const DULL = new Set(['kenya', 'kenyan', 'group', 'bank', 'shares', 'stock', 'market', 'with', 'from', 'after', 'over', 'into', 'more', 'than', 'this', 'that', 'will', 'year', '2026', '2027', '2028'].map((w) => w.slice(0, 6)));
+const words = (sym, s) => { const own = new Set((NEWS_WORDS[sym] || []).flatMap((w) => plain(w).split(' '))); return new Set(plain(s).split(' ').filter((w) => w.length > 3 && !own.has(w)).map((w) => w.slice(0, 6)).filter((w) => !DULL.has(w))); };
+const similar = (sym, a, b) => { const A = words(sym, a), B = words(sym, b); if (!A.size || !B.size) return false; let n = 0; for (const w of A) if (B.has(w)) n++; return n >= 2 || n / Math.min(A.size, B.size) >= 0.6; };
+// Several companies lend their name to teams and tournaments
+const SPORT = /\b(fc|football|soccer|league|coach|match|golf|golfers?|strokes|invitational|rugby|volleyball|basketball|handball|tournament|championships?|shabana|gor mahia|afc leopards|striker|midfielder|goalkeeper|goals?|kpl|harambee stars)\b/i;
 const hash = (s) => { let h = 5381; for (const c of s) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(36); };
 
-export const mentions = (sym, title) => (NEWS_WORDS[sym] || []).some((w) => ` ${plain(title)} `.includes(` ${plain(w)} `));
+export const isSport = (i) => SPORT.test(i.title) || /sport/i.test(i.source || '');
+export const mentions = (sym, title) => !/\baland equity\b/i.test(title) && (NEWS_WORDS[sym] || []).some((w) => ` ${plain(title)} `.includes(` ${plain(w)} `));
 export const newsUrl = (syms) => `https://news.google.com/rss/search?q=${encodeURIComponent(`(${[syms].flat().flatMap((s) => NEWS_WORDS[s]).map((w) => `"${w}"`).join(' OR ')}) Kenya when:1d`)}&hl=en-KE&gl=KE&ceid=KE:en`;
 
 const unent = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').trim();
@@ -179,10 +205,10 @@ export function parseRss(xml) {
 
 /** Merge fresh headlines into the per-stock list kept in memory: relevant, under 24 h old, one per story. */
 export function mergeNews(old, sym, items, now) {
-  const keep = (old || []).filter((x) => now - x.ts < 36 * 3600e3);
+  const keep = (old || []).filter((x) => now - x.ts < 36 * 3600e3 && !isSport(x) && mentions(sym, x.title));
   for (const i of [...items].sort((a, b) => a.ts - b.ts)) {
-    if (now - i.ts > 24 * 3600e3 || i.ts > now + 3600e3 || !mentions(sym, i.title)) continue;
-    if (keep.some((k) => similar(k.title, i.title))) continue;
+    if (now - i.ts > 24 * 3600e3 || i.ts > now + 3600e3 || isSport(i) || !mentions(sym, i.title)) continue;
+    if (keep.some((k) => similar(sym, k.title, i.title))) continue;
     keep.push({ id: hash(plain(i.title)), title: i.title.slice(0, 200), source: i.source.slice(0, 60), link: i.link.slice(0, 900), ts: i.ts });
   }
   return keep.slice(-12);
@@ -201,9 +227,10 @@ function newsAlerts(watch, news, since, now) {
 export function alertsFor({ settings, watch, since, snap, mem, news, now }) {
   const c = cleanSettings(settings); const w = [...new Set(watch || [])]; const s = Date.parse(since) || now;
   if (c.quiet && isQuiet(now)) return [];
+  const rows = tradedToday(snap, mem, now);
   return [
     ...(c.cbr ? cbrAlerts(mem, s, now) : []), ...(c.auction ? [...auctionAlerts(snap, now), ...resultAlerts(snap, mem, s, now)] : []), ...(c.tbill ? tbillAlerts(mem, s, now) : []),
-    ...priceAlerts(c.price, w, snap, mem, now), ...oilAlerts(c.oil, snap, now), ...(c.news ? newsAlerts(w, news, s, now) : []),
+    ...targetAlerts(c.targets, rows), ...priceAlerts(c.price, w, rows, now), ...oilAlerts(c.oil, snap, now), ...(c.news ? newsAlerts(w, news, s, now) : []),
   ];
 }
 

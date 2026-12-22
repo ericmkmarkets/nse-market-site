@@ -120,7 +120,7 @@ async function check() {
       sent += todo.length;
     } catch (e) { notes.push(`person: ${(e as Error).message}`); }
   }
-  if (eat(now).min < 5) await db.from('alert_log').delete().lt('sent_at', new Date(now - 90 * 864e5).toISOString());
+  if (eat(now).min < 5) await db.from('alert_log').delete().neq('kind', 'target').lt('sent_at', new Date(now - 90 * 864e5).toISOString());
   const out = { at: new Date(now).toISOString(), snapshot: snap.generatedAt, people: people?.length || 0, sent, notes };
   await setState('last_run', out);
   return out;

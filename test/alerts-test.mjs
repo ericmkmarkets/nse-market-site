@@ -28,6 +28,15 @@ assert.equal(run({ snap: live, mem: {}, now: at(`${D}T10:05:00`) }).length, 1);
 assert.deepEqual(run({ snap: snapAt('2026-12-26', live.sections.equities.rows), mem: {}, now: at('2026-12-26T11:00:00') }), [], 'Saturday');
 assert.deepEqual(run({ snap: snapAt(D, [row('AAA', 50, 100)]), mem, now: at(`${D}T11:00:00`) }), [], 'a split is not a limit move');
 
+// ---- target prices ----
+const T = (p) => ({ settings: { price: { on: false }, targets: { AAA: p } }, watch: [], mem, now: at(`${D}T11:00:00`) });
+got = run({ snap: live, ...T({ down: { at: 84, set: 'x' }, up: { at: 95, set: 'y' } }) });
+assert.deepEqual(keys(got), ['target:AAA:down:84:x']);
+assert.equal(got[0].title, 'AAA reached your target of KES 84.00'); assert.equal(got[0].body, 'It fell to KES 83.50, down 8.2% today.');
+assert.deepEqual(keys(run({ snap: live, ...T({ up: { at: 83.5, set: 'y' } }) })), ['target:AAA:up:83.5:y'], 'touching counts');
+assert.deepEqual(run({ snap: pre, ...T({ down: { at: 95, set: 'x' } }) }), [], 'not on a price left over from yesterday');
+assert.deepEqual(cleanSettings({ targets: { AAA: { up: { at: '9' } }, BBB: null } }).targets, {});
+
 // ---- oil ----
 const oil = (pct, time) => snapAt(D, [], { commodities: { quotes: [{ symbol: 'BZ=F', name: 'Brent crude', price: 92.4, pct, pct7d: 5, time }] } });
 assert.deepEqual(keys(run({ snap: oil(3.4, `${D} 14:01`), now: at(`${D}T14:10:00`) })), [`oil:${D}:up`]);
@@ -73,6 +82,9 @@ got = run({ watch: ['SCOM'], snap: snapAt(D, []), news, now: at(`${D}T11:00:00`)
 assert.equal(got[0].title, 'SCOM: Safaricom profit rises & dividend up');
 assert.deepEqual(run({ watch: ['KCB'], snap: snapAt(D, []), news, now: at(`${D}T11:00:00`) }), []);
 assert.deepEqual(run({ watch: ['SCOM'], snap: snapAt(D, []), news, now: at(`${D}T11:00:00`), since: '2026-12-22T07:30:00Z' }), []);
+const h = (title, source = 'Nation', m = 0) => ({ title, source, link: 'https://x.y/', ts: at(`${D}T08:00:00`) + m });
+assert.deepEqual(mergeNews([], 'KCB', [h('KCB whip Shabana to remain on KPL table'), h('KCB break hearts, tighten grip', 'Mozzart Sport Kenya'), h('KCB completes acquisition of stake in payments firm Pesapal', 'A', 1), h('KCB Strengthens Digital Banking Business with Completion of PesaPal Acquisition', 'B', 2), h('KCB raises dividend after record profit', 'C', 3)], at(`${D}T11:00:00`)).map((x) => x.source), ['A', 'C']);
+assert.ok(!mentions('EQTY', 'Aland Equity Group Applies to Quote Shares'));
 assert.ok(!mentions('KQ', 'Kakuzi results')); assert.ok(mentions('IMH', 'I&M Group lifts payout'));
 for (const s of Object.keys(NEWS_WORDS)) assert.match(newsUrl(s), /^https:\/\/news\.google\.com\/rss\/search\?q=/);
 
