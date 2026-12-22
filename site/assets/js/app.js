@@ -49,6 +49,8 @@
   const h = (tag, attrs = {}, html = '') => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (v === undefined || v === null || v === false) continue; if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else e.setAttribute(k, v); } if (html) e.innerHTML = html; return e; };
   const logo = (sym, size) => window.MPLogos?.logo(sym, size) || '';
   const coName = (sym) => window.MPLogos?.name(sym) || '';
+  // marks an element for the data overview (overview.js: right-click, press and hold, or Enter)
+  const ov = (ref, focus = true) => ` data-ov="${esc(ref)}"${focus ? ' tabindex="0"' : ''}`;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
   const cls = (x) => (!isNum(x) ? 'flat' : x > 0.0001 ? 'up' : x < -0.0001 ? 'down' : 'flat');
@@ -259,18 +261,18 @@
     const spx = find(d.sections.global?.quotes, /S&P 500|\^GSPC|\.SPX/i);
     $('#heroTitle').textContent = headline(eq, S);
     const kpis = [
-      idx[0] && { hue: 'navy', name: idx[0].name, val: idx[0].level, chg: idx[0].pct, asof: `Close ${prettyDate(idx[0].asOf)}`, spark: idx[0].h, to: 'indices' },
-      v.length && { hue: 'sky', name: 'Breadth', html: `${adv}<small>up</small> ${dec}<small>down</small>`, sub: `${pct(ew)} average move`, asof: `${v.length} stocks`, to: 'sectors' },
-      usd && { hue: 'lilac', name: 'USD/KES', val: usd.value, chg: usd.pct, asof: `CBK, ${prettyDate(usd.asOf)}`, to: 'macro' },
-      spx && { hue: 'aqua', name: 'S&P 500', val: spx.price, chg: spx.pct, asof: 'US index', spark: spx.spark, to: 'global' },
-      brent && { hue: 'clay', name: 'Brent', val: brent.price, chg: brent.pct, asof: 'USD per barrel', spark: brent.spark, to: 'commodities' },
-      gold && { hue: 'sun', name: 'Gold', val: gold.price, chg: gold.pct, asof: 'USD per ounce', spark: gold.spark, to: 'commodities' },
-      btc && { hue: 'rose', name: 'Bitcoin', val: btc.price, chg: btc.pct, asof: 'USD, 24 hours', spark: btc.spark, dec: 0, to: 'crypto' },
+      idx[0] && { ov: `index:${idx[0].name.toUpperCase().replace(/\s+/g, '')}`, hue: 'navy', name: idx[0].name, val: idx[0].level, chg: idx[0].pct, asof: `Close ${prettyDate(idx[0].asOf)}`, spark: idx[0].h, to: 'indices' },
+      v.length && { ov: 'breadth:NSE', hue: 'sky', name: 'Breadth', html: `${adv}<small>up</small> ${dec}<small>down</small>`, sub: `${pct(ew)} average move`, asof: `${v.length} stocks`, to: 'sectors' },
+      usd && { ov: 'fx:USD', hue: 'lilac', name: 'USD/KES', val: usd.value, chg: usd.pct, asof: `CBK, ${prettyDate(usd.asOf)}`, to: 'macro' },
+      spx && { ov: `q:${spx.symbol || spx.name}`, hue: 'aqua', name: 'S&P 500', val: spx.price, chg: spx.pct, asof: 'US index', spark: spx.spark, to: 'global' },
+      brent && { ov: `q:${brent.symbol || brent.name}`, hue: 'clay', name: 'Brent', val: brent.price, chg: brent.pct, asof: 'USD per barrel', spark: brent.spark, to: 'commodities' },
+      gold && { ov: `q:${gold.symbol || gold.name}`, hue: 'sun', name: 'Gold', val: gold.price, chg: gold.pct, asof: 'USD per ounce', spark: gold.spark, to: 'commodities' },
+      btc && { ov: `crypto:${btc.symbol}`, hue: 'rose', name: 'Bitcoin', val: btc.price, chg: btc.pct, asof: 'USD, 24 hours', spark: btc.spark, dec: 0, to: 'crypto' },
     ].filter(Boolean);
     const wrap = $('#kpis');
     if (wrap.children.length !== kpis.length) wrap.innerHTML = kpis.map((k) => `<a class="kpi" href="#${k.to}" data-target="${k.to}" data-hue="${k.hue}"><span class="k-name"></span><span class="k-body"><span class="k-val"></span><span class="k-chg"></span><span class="k-asof"></span><span class="k-spark"></span></span></a>`).join('');
     kpis.forEach((k, i) => {
-      const el = wrap.children[i];
+      const el = wrap.children[i]; el.dataset.ov = k.ov;
       el.querySelector('.k-name').textContent = k.name;
       const val = el.querySelector('.k-val');
       if (k.html) val.innerHTML = k.html; else countUp(val, k.val, k.dec);
@@ -282,7 +284,7 @@
     });
 
     // ticker tape
-    const items = eq.filter((r) => isNum(r.p)).map((r) => `<span class="tape-item">${logo(r.s, 16)}<b>${esc(r.s)}</b>${fmt(r.p)} <span class="${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)}</span></span>`).join('');
+    const items = eq.filter((r) => isNum(r.p)).map((r) => `<span class="tape-item"${ov(`stock:${r.s}`, false)}>${logo(r.s, 16)}<b>${esc(r.s)}</b>${fmt(r.p)} <span class="${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)}</span></span>`).join('');
     const tape = $('#tape');
     if (items) { tape.innerHTML = items + items; tape.style.setProperty('--tape-dur', `${Math.max(40, eq.length * 2.2)}s`); }
     else tape.innerHTML = '<span class="tape-item muted">NSE prices appear here once the sheet feed is connected.</span>';
@@ -322,7 +324,7 @@
     const g = [...withPct].sort((a, b) => b.pct - a.pct).slice(0, 5).filter((r) => r.pct > 0);
     const l = [...withPct].sort((a, b) => a.pct - b.pct).slice(0, 5).filter((r) => r.pct < 0);
     const maxAbs = Math.max(1, ...withPct.map((r) => Math.abs(r.pct)));
-    const mv = (r) => `<div class="mover"><span class="bar" style="--w:${(Math.abs(r.pct) / maxAbs).toFixed(3)};width:100%;background:${r.pct >= 0 ? 'var(--up-bg)' : 'var(--down-bg)'}"></span><span class="symcell">${logo(r.s, 22)}<b>${esc(r.s)}</b></span><span class="nm" title="${esc(coName(r.s))}">${esc(coName(r.s) || r.sec)}</span><span class="px">${fmt(r.p)}</span><span class="pc ${cls(r.pct)}">${pct(r.pct)}</span></div>`;
+    const mv = (r) => `<div class="mover"${ov(`stock:${r.s}`)}><span class="bar" style="--w:${(Math.abs(r.pct) / maxAbs).toFixed(3)};width:100%;background:${r.pct >= 0 ? 'var(--up-bg)' : 'var(--down-bg)'}"></span><span class="symcell">${logo(r.s, 22)}<b>${esc(r.s)}</b></span><span class="nm" title="${esc(coName(r.s))}">${esc(coName(r.s) || r.sec)}</span><span class="px">${fmt(r.p)}</span><span class="pc ${cls(r.pct)}">${pct(r.pct)}</span></div>`;
     const movers = el.querySelector('.movers');
     movers.innerHTML = `<div class="mover-col"><h4>Top gainers</h4>${g.map(mv).join('') || '<div class="muted small">No gainers</div>'}</div><div class="mover-col"><h4>Top losers</h4>${l.map(mv).join('') || '<div class="muted small">No losers</div>'}</div>`;
     observe(movers);
@@ -336,7 +338,7 @@
       const th = cols.map(([k, t, c = '', def]) => `<th class="${c}" data-k="${k}"${def ? ` data-tx-default="${def}"` : ''} scope="col">${t}</th>`).join('');
       const tr = list.map((r) => {
         const old = prevPrices.get(r.s); const fl = isNum(old) && isNum(r.p) && old !== r.p ? (r.p > old ? 'flash-up' : 'flash-down') : '';
-        return `<tr class="${fl}"><td class="sym l" data-sort="${esc(r.s)}"><span class="symcell" title="${esc(coName(r.s))}">${logo(r.s, 22)}${esc(r.s)}</span></td><td class="sec l hide-sm">${esc(r.sec)}</td><td${isNum(r.last) && S.official ? ` title="Last trade ${fmt(r.last)}"` : ''}>${fmt(r.p)}</td><td class="hide-sm ${cls(r.c)}">${isNum(r.c) ? (r.c > 0 ? '+' : '') + fmt(r.c, 2) : '—'}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct)}</span></td><td class="hide-sm">${spark(r.h, { w: 90, h: 24, area: false })}</td><td class="hide-sm" data-sort="${isNum(r.mc) ? r.mc : ''}">${big(r.mc)}</td><td class="hide-sm">${fmt(r.pe, 1)}</td><td class="hide-sm">${isNum(r.dy) ? fmt(r.dy, 1) + '%' : '—'}</td></tr>`;
+        return `<tr class="${fl}"${ov(`stock:${r.s}`)}><td class="sym l" data-sort="${esc(r.s)}"><span class="symcell" title="${esc(coName(r.s))}">${logo(r.s, 22)}${esc(r.s)}</span></td><td class="sec l hide-sm">${esc(r.sec)}</td><td${isNum(r.last) && S.official ? ` title="Last trade ${fmt(r.last)}"` : ''}>${fmt(r.p)}</td><td class="hide-sm ${cls(r.c)}">${isNum(r.c) ? (r.c > 0 ? '+' : '') + fmt(r.c, 2) : '—'}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct)}</span></td><td class="hide-sm">${spark(r.h, { w: 90, h: 24, area: false })}</td><td class="hide-sm" data-sort="${isNum(r.mc) ? r.mc : ''}">${big(r.mc)}</td><td class="hide-sm">${fmt(r.pe, 1)}</td><td class="hide-sm">${isNum(r.dy) ? fmt(r.dy, 1) + '%' : '—'}</td></tr>`;
       }).join('');
       view.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>${th}</tr></thead><tbody>${tr || `<tr><td colspan="9" class="l muted">No match</td></tr>`}</tbody></table></div>`;
       view.classList.add('in');
@@ -359,7 +361,7 @@
       const avg = mean(rs.map((r) => r.pct));
       rs.sort((a, b) => (b.mc || 0) - (a.mc || 0));
       const maxMc = Math.max(...rs.map((r) => r.mc || 0), 1);
-      return `<div class="heat-sector"><h4><span>${esc(s)}</span><span class="${cls(avg)}">${pct(avg)}</span></h4><div class="heat-grid">${rs.map((r) => `<div class="tile" title="${esc(coName(r.s) || r.s)} ${fmt(r.p)} (${pct(r.pct)})" style="--i:${i++};${heatStyle(r.pct)};--basis:${Math.round(70 + 140 * Math.sqrt((r.mc || 0) / maxMc))}px">${logo(r.s, 18)}<b>${esc(r.s)}</b><span>${pct(r.pct)}</span></div>`).join('')}</div></div>`;
+      return `<div class="heat-sector"><h4><span>${esc(s)}</span><span class="${cls(avg)}">${pct(avg)}</span></h4><div class="heat-grid">${rs.map((r) => `<div class="tile"${ov(`stock:${r.s}`)} title="${esc(coName(r.s) || r.s)} ${fmt(r.p)} (${pct(r.pct)})" style="--i:${i++};${heatStyle(r.pct)};--basis:${Math.round(70 + 140 * Math.sqrt((r.mc || 0) / maxMc))}px">${logo(r.s, 18)}<b>${esc(r.s)}</b><span>${pct(r.pct)}</span></div>`).join('')}</div></div>`;
     }).join('')}</div>`;
   }
   const sum = (a, k) => a.reduce((s, r) => s + (isNum(r[k]) ? r[k] : 0), 0);
@@ -373,7 +375,7 @@
       const iu = firstTime(S.updatedAt, d.generatedAt);
       setMeta('indices', [S.stale && { text: 'Stale copy', cls: 'warn' }]);
       parts.push(updLine(iu, TIP.indices));
-      parts.push(`<div class="cards">${S.rows.map((r) => `<div class="card"><div class="c-top"><span class="c-name">${esc(r.name)}</span><span class="c-sym">${esc(r.ric || '')}</span></div><div class="c-val">${fmt(r.level)}</div><div class="c-row ${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)}</div>${spark(r.h, { w: 220, h: 40 })}<div class="c-foot">Close ${esc(prettyDate(r.asOf) || '—')}</div></div>`).join('')}</div>`);
+      parts.push(`<div class="cards">${S.rows.map((r) => `<div class="card"${ov(`index:${r.name.toUpperCase().replace(/\s+/g, '')}`)}><div class="c-top"><span class="c-name">${esc(r.name)}</span><span class="c-sym">${esc(r.ric || '')}</span></div><div class="c-val">${fmt(r.level)}</div><div class="c-row ${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)}</div>${spark(r.h, { w: 220, h: 40 })}<div class="c-foot">Close ${esc(prettyDate(r.asOf) || '—')}</div></div>`).join('')}</div>`);
     } else { setMeta('indices', [{ text: 'Index levels unavailable', cls: 'warn' }]); }
     if (intr?.points?.length > 1) parts.push(breadthChart(intr));
     else {
@@ -414,7 +416,7 @@
     const m = Math.max(0.5, ...list.map((x) => Math.abs(x.avg || 0)));
     el.innerHTML = `${updLine(su, TIP.equities)}<div class="bars">${list.map((x) => {
       const w = (Math.abs(x.avg || 0) / m) * 50; const left = x.avg >= 0 ? 50 : 50 - w;
-      return `<div class="bar-row"><span class="lbl">${esc(x.s)}<small>${x.adv} up, ${x.dec} down of ${x.n}${x.best ? `, best ${esc(x.best.s)}` : ''}</small></span><span class="track"><span class="fill" style="left:${left}%;width:${w}%;background:${x.avg >= 0 ? 'var(--up)' : 'var(--down)'};transform-origin:${x.avg >= 0 ? 'left' : 'right'}"></span></span><span class="meta ${cls(x.avg)}">${pct(x.avg)}</span></div>`;
+      return `<div class="bar-row"${ov(`sector:${x.s}`)}><span class="lbl">${esc(x.s)}<small>${x.adv} up, ${x.dec} down of ${x.n}${x.best ? `, best ${esc(x.best.s)}` : ''}</small></span><span class="track"><span class="fill" style="left:${left}%;width:${w}%;background:${x.avg >= 0 ? 'var(--up)' : 'var(--down)'};transform-origin:${x.avg >= 0 ? 'left' : 'right'}"></span></span><span class="meta ${cls(x.avg)}">${pct(x.avg)}</span></div>`;
     }).join('')}</div>`;
     observe(el.querySelector('.bars'));
   }
@@ -431,7 +433,7 @@
       const t = parseTime(q.time);
       const cur = q.currency && !/usd/i.test(q.currency) ? ` ${q.currency}` : '';
       const unit = q.unit || (kind === 'crypto' ? 'USD' : cur.trim());
-      return `<div class="card">${showGroup && q.group ? `<p class="kicker" style="margin:0 0 4px">${esc(q.group)}</p>` : ''}<div class="c-top"><span class="c-name">${q.image ? `<img class="coin" src="${esc(q.image)}" alt="" loading="lazy">` : ''}${esc(q.name)}</span><span class="c-sym">${esc(q.symbol || '')}</span></div>
+      return `<div class="card"${ov(`${kind === 'crypto' ? 'crypto' : 'q'}:${q.symbol || q.name}`)}>${showGroup && q.group ? `<p class="kicker" style="margin:0 0 4px">${esc(q.group)}</p>` : ''}<div class="c-top"><span class="c-name">${q.image ? `<img class="coin" src="${esc(q.image)}" alt="" loading="lazy">` : ''}${esc(q.name)}</span><span class="c-sym">${esc(q.symbol || '')}</span></div>
         <div class="c-val">${fmt(q.price, kind === 'crypto' && q.price >= 1000 ? 0 : undefined)}<span class="c-unit">${esc(unit || '')}</span></div>
         <div class="c-row"><span class="${cls(q.pct)}">${arrow(q.pct)} ${pct(q.pct)}${kind === 'crypto' ? ' 24h' : ''}</span>${isNum(q.pct7d) ? `<span class="${cls(q.pct7d)}">7D ${pct(q.pct7d)}</span>` : ''}${isNum(q.ytd) ? `<span class="${cls(q.ytd)}">YTD ${pct(q.ytd)}</span>` : ''}</div>
         ${spark(q.spark, { w: 220, h: 40 })}
@@ -442,9 +444,16 @@
     const html = useHeads
       ? Object.entries(groups).map(([g, qs]) => `${g ? `<p class="group-title">${esc(g)}</p>` : ''}<div class="cards">${qs.map((q) => card(q)).join('')}</div>`).join('')
       : `<div class="cards">${S.quotes.map((q) => card(q, nG > 1)).join('')}</div>`;
-    const extra = (S.tables || []).filter((t) => t.rows?.length).map((t) => `<details class="chart-card"><summary class="muted small" style="cursor:pointer">Full table: ${esc(String(t.name).replace(/^(Global|Mkt|CBK)_/, '').replace(/_/g, ' '))} (${t.rows.length} rows)</summary><div class="table-wrap" style="margin-top:10px"><table class="data"><thead><tr>${t.headers.map((x, i) => `<th class="${i ? '' : 'l'}">${esc(x)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td class="${i ? '' : 'l'} ${/%/.test(t.headers[i]) ? cls(parseFloat(String(c).replace(/[^0-9.\-]/g, ''))) : ''}">${esc(String(c).length > 40 ? String(c).slice(0, 40) + '…' : c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`).join('');
+    const extra = (S.tables || []).filter((t) => t.rows?.length).map((t) => `<details class="chart-card"><summary class="muted small" style="cursor:pointer">Full table: ${esc(String(t.name).replace(/^(Global|Mkt|CBK)_/, '').replace(/_/g, ' '))} (${t.rows.length} rows)</summary><div class="table-wrap" style="margin-top:10px"><table class="data"><thead><tr>${t.headers.map((x, i) => `<th class="${i ? '' : 'l'}">${esc(x)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((r) => `<tr${tableRef(t, r, kind)}>${r.map((c, i) => `<td class="${i ? '' : 'l'} ${/%/.test(t.headers[i]) ? cls(parseFloat(String(c).replace(/[^0-9.\-]/g, ''))) : ''}">${esc(String(c).length > 40 ? String(c).slice(0, 40) + '…' : c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`).join('');
     el.innerHTML = updLine(qu, tip) + html + extra;
     el.querySelectorAll('.cards').forEach(observe);
+  }
+
+  // overview ref for a row of a "full table" (the tables that list one instrument per row)
+  function tableRef(t, r, kind) {
+    const i = t.headers.findIndex((x) => /^(symbol|ric)$/i.test(x)); if (i < 0) return '';
+    const n = t.headers.findIndex((x) => /^(index|name)$/i.test(x)); const id = r[i] || r[n];
+    return id ? ov(`${kind === 'crypto' ? 'crypto' : 'q'}:${id}`) : '';
   }
 
   // ---------- macro ----------
@@ -468,7 +477,7 @@
     const dp = x.unit === '%' ? 2 : 1; const c = isNum(x.chg) && Math.abs(x.chg) >= 0.5 * 10 ** -dp ? x.chg : isNum(x.chg) ? 0 : null;
     const vs = x.prevAsOf ? ` vs ${esc(prettyPeriod(x.prevAsOf))}` : '';
     const ch = c === null ? '' : c === 0 ? `<div class="c-row flat">■ unchanged${vs}</div>` : `<div class="c-row ${cls(c)}">${arrow(c)} ${c > 0 ? '+' : ''}${fmt(c, dp)}${x.unit === '%' ? ' pts' : ''}${vs}</div>`;
-    return `<div class="card"><div class="c-top"><span class="c-name">${esc(x.name)}</span></div><div class="c-val">${fmt(x.value, x.unit === '%' ? 2 : 1)}${unit}</div>${ch}${spark(x.h, { w: 220, h: 34 })}<div class="c-foot">${esc(prettyPeriod(x.asOf) || '—')}</div></div>`;
+    return `<div class="card"${ov(`cbk:${x.key}`)}><div class="c-top"><span class="c-name">${esc(x.name)}</span></div><div class="c-val">${fmt(x.value, x.unit === '%' ? 2 : 1)}${unit}</div>${ch}${spark(x.h, { w: 220, h: 34 })}<div class="c-foot">${esc(prettyPeriod(x.asOf) || '—')}</div></div>`;
   }
   function renderMacro(el, d) {
     const M = d.sections.macro; const fx = d.sections.fx;
@@ -482,10 +491,11 @@
       html += `<p class="group-title">${esc(g)}</p><div class="cards">${list.map(indCard).join('')}</div>`;
     }
     const fxr = (M?.rows || []).filter((r) => !/%/.test(r.name));
-    const fxCard = (r) => `<div class="card"><div class="c-top"><span class="c-name">${esc(r.name)}</span></div><div class="c-val">${fmt(r.value, 2)}</div>${isNum(r.pct) ? `<div class="c-row ${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)} on the day</div>` : ''}<div class="c-foot">As of ${esc(prettyDate(r.asOf) || '—')}</div></div>`;
+    const fxRef = (n) => (/^(?:KES\/([A-Z]{3})|([A-Z]{3})(?:\(100\))?\/KES)$/.exec(String(n).trim()) || []).slice(1).find(Boolean);
+    const fxCard = (r) => `<div class="card"${fxRef(r.name) ? ov(`fx:${fxRef(r.name)}`) : ''}><div class="c-top"><span class="c-name">${esc(r.name)}</span></div><div class="c-val">${fmt(r.value, 2)}</div>${isNum(r.pct) ? `<div class="c-row ${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)} on the day</div>` : ''}<div class="c-foot">As of ${esc(prettyDate(r.asOf) || '—')}</div></div>`;
     if (fxr.length) html += `<p class="group-title">Kenya shilling (CBK indicative)</p>${updLine(firstTime(M?.rowsUpdatedAt, M?.updatedAt), TIP.sheetMacro)}<div class="cards">${fxr.map(fxCard).join('')}</div>`;
     const cf = M?.cbkFx;
-    if (cf?.rows?.length) html += `<div class="chart-card"><h4>CBK indicative rates, ${esc(prettyDate(cf.asOf))}</h4>${updLine(firstTime(cf.updatedAt, M?.updatedAt), TIP.cbkFx)}<div class="table-wrap"><table class="data"><thead><tr><th class="l">Currency</th><th class="l hide-sm">Code</th><th>Rate</th><th class="hide-sm">Previous</th><th data-tx-default="desc">Change %</th></tr></thead><tbody>${cf.rows.map((r) => `<tr><td class="l">${esc(r.name)}</td><td class="l hide-sm">${esc(r.code || '')}</td><td>${fmt(r.rate, 4)}</td><td class="hide-sm">${fmt(r.prev, 4)}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct, 3)}</span></td></tr>`).join('')}</tbody></table></div></div>`;
+    if (cf?.rows?.length) html += `<div class="chart-card"><h4>CBK indicative rates, ${esc(prettyDate(cf.asOf))}</h4>${updLine(firstTime(cf.updatedAt, M?.updatedAt), TIP.cbkFx)}<div class="table-wrap"><table class="data"><thead><tr><th class="l">Currency</th><th class="l hide-sm">Code</th><th>Rate</th><th class="hide-sm">Previous</th><th data-tx-default="desc">Change %</th></tr></thead><tbody>${cf.rows.map((r) => `<tr${ov(`fx:${r.code}`)}><td class="l">${esc(r.name)}</td><td class="l hide-sm">${esc(r.code || '')}</td><td>${fmt(r.rate, 4)}</td><td class="hide-sm">${fmt(r.prev, 4)}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct, 3)}</span></td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html;
     el.querySelectorAll('.cards').forEach(observe);
     if (fx?.quotes?.length) { const box = h('div'); el.append(box); box.insertAdjacentHTML('beforebegin', '<p class="group-title">Major currency pairs</p>'); renderQuotes(box, fx, { kind: 'macro-fx', meta: false }); }
@@ -532,14 +542,14 @@
     const T = F.tbills;
     const AU = window.MPAuctions; // auctions.js
     if (T?.latest?.length) {
-      html += `<p class="group-title">Treasury bills, latest auction</p>${updLine(fu, TIP.cbk)}<div class="cards">${T.latest.map((t) => `<div class="card"><div class="c-top"><span class="c-name">${t.tenor}-day T-bill</span><span class="c-sym">Issue ${esc(t.issue || '')}</span></div><div class="c-val">${fmt(t.rate, 3)}<span class="c-unit">%</span></div><div class="c-row ${cls(t.chgBp)}">${isNum(t.chgBp) ? `${arrow(t.chgBp)} ${t.chgBp > 0 ? '+' : ''}${t.chgBp} bp vs last week` : ''}</div>${spark(T.history[`t${t.tenor}`], { w: 220, h: 34 })}<div class="c-foot">Value date ${esc(prettyDate(t.date))}</div></div>`).join('')}</div>`;
+      html += `<p class="group-title">Treasury bills, latest auction</p>${updLine(fu, TIP.cbk)}<div class="cards">${T.latest.map((t) => `<div class="card"${ov(`cbk:tbill${t.tenor}`)}><div class="c-top"><span class="c-name">${t.tenor}-day T-bill</span><span class="c-sym">Issue ${esc(t.issue || '')}</span></div><div class="c-val">${fmt(t.rate, 3)}<span class="c-unit">%</span></div><div class="c-row ${cls(t.chgBp)}">${isNum(t.chgBp) ? `${arrow(t.chgBp)} ${t.chgBp > 0 ? '+' : ''}${t.chgBp} bp vs last week` : ''}</div>${spark(T.history[`t${t.tenor}`], { w: 220, h: 34 })}<div class="c-foot">Value date ${esc(prettyDate(t.date))}</div></div>`).join('')}</div>`;
       html += AU?.open(F.auctions) || '';
       html += `<div class="chart-card"><h4>T-bill rates, last ${T.history.dates.length} auctions</h4>${lineChart({ dates: T.history.dates, series: [91, 182, 364].map((n) => ({ name: `${n}-day`, v: T.history[`t${n}`] })) })}</div>`;
     }
     const B = F.bonds;
     if (B?.curve?.length) html += `<div class="chart-card"><h4>Government yield curve</h4><div class="hlegend"><span class="hleg"><i class="dot" style="background:var(--c1)"></i>T-bills</span><span class="hleg"><i class="dot" style="background:var(--c2)"></i>Bonds (fainter = older auction)</span><span class="hleg"><i class="dash"></i>Best fit</span></div>${curveChart(B.curve, B.latestAuction)}</div>`;
     if (F.auctions?.length && AU) html += AU.results(F.auctions, updLine(firstTime(F.auctionsUpdatedAt, F.updatedAt), TIP.auctions));
-    else if (B?.recent?.length) html += `<div class="chart-card"><h4>Treasury bond auctions</h4>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    else if (B?.recent?.length) html += `<div class="chart-card"><h4>Treasury bond auctions</h4>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr${ov(`bond:${b.isin || b.issue}|${b.date}`)}><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html;
     AU?.bind(el);
     el.querySelectorAll('.cards, .chart-card').forEach(observe);
@@ -771,9 +781,9 @@
     slot.innerHTML = `<div class="cpanel">
       <div class="cpanel-head"><div><p class="kicker">${esc([c.exchange, c.currency].filter(Boolean).join(', '))}</p><h3>${esc(c.name)}</h3><span class="sub">Local time ${x.localNow} (${off})${times[0] ? `, prices as of ${timeEAT(times[0])} EAT, ${fmtEAT(times[0], { day: 'numeric', month: 'short' })}` : ''}</span></div>
         <div class="hours"><span class="st ${x.st}">${x.st === 'open' ? 'Open now' : x.st === 'lunch' ? 'Lunch break' : 'Closed'}</span><span>Opens ${x.openEAT} EAT</span><span>Closes ${x.closeEAT} EAT</span>${x.lunchEAT ? `<span class="muted">Lunch ${x.lunchEAT} EAT</span>` : ''}</div></div>
-      ${idx.length ? `<div class="cards">${idx.map((q) => `<div class="card"><div class="c-top"><span class="c-name">${esc(q.name)}</span><span class="c-sym">${esc(q.symbol)}</span></div><div class="c-val">${fmt(q.price)}</div><div class="c-row ${cls(q.pct)}">${arrow(q.pct)} ${pct(q.pct)}</div>${spark(q.spark, { w: 220, h: 40 })}</div>`).join('')}</div>` : ''}
+      ${idx.length ? `<div class="cards">${idx.map((q) => `<div class="card"${ov(`q:${q.symbol}`)}><div class="c-top"><span class="c-name">${esc(q.name)}</span><span class="c-sym">${esc(q.symbol)}</span></div><div class="c-val">${fmt(q.price)}</div><div class="c-row ${cls(q.pct)}">${arrow(q.pct)} ${pct(q.pct)}</div>${spark(q.spark, { w: 220, h: 40 })}</div>`).join('')}</div>` : ''}
       <p class="group-title">Largest listed companies</p>${updLine(firstTime(current?.sections?.world?.updatedAt, current?.sections?.world?.fetchedAt), TIP.world)}
-      <div class="table-wrap"><table class="data"><thead><tr><th class="l">Company</th><th class="l hide-sm">Ticker</th><th>Price (${esc(c.currency || '')})</th><th>% Chg</th><th class="hide-sm">1M trend</th></tr></thead><tbody>${stk.map((q) => `<tr><td class="l">${esc(q.name)}</td><td class="l sym hide-sm">${esc(q.symbol)}</td><td>${q.missing ? '—' : fmt(q.price)}</td><td><span class="pct-pill ${cls(q.pct)}">${pct(q.pct)}</span></td><td class="hide-sm">${spark(q.spark, { w: 90, h: 24, area: false })}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <div class="table-wrap"><table class="data"><thead><tr><th class="l">Company</th><th class="l hide-sm">Ticker</th><th>Price (${esc(c.currency || '')})</th><th>% Chg</th><th class="hide-sm">1M trend</th></tr></thead><tbody>${stk.map((q) => `<tr${q.missing ? '' : ov(`q:${q.symbol}`)}><td class="l">${esc(q.name)}</td><td class="l sym hide-sm">${esc(q.symbol)}</td><td>${q.missing ? '—' : fmt(q.price)}</td><td><span class="pct-pill ${cls(q.pct)}">${pct(q.pct)}</span></td><td class="hide-sm">${spark(q.spark, { w: 90, h: 24, area: false })}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
 
   // ---------- load loop ----------

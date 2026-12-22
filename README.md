@@ -73,6 +73,19 @@ The **Historical prices** section shows daily closes, change % and volume for ev
 - Data: the sheet's `Hist_Price`, `Hist_Volume` and `Hist_ChangePct` tabs (LSEG Refinitiv backfill from 2010, then the sheet's daily archive). `scripts/history.mjs` turns them into `site/data/history/index.json` plus one `<SYMBOL>.json` per counter; they are re-read only when the sheet has a new day, otherwise copied from the live site. `HISTORY_FORCE=1` forces a rebuild.
 - The page loads a stock's file only when it is selected. The Excel and PDF libraries (SheetJS, jsPDF) load from their CDNs only when those buttons are pressed. PDFs are capped at 20,000 rows (use weekly or monthly for long ranges).
 
+## Data overview popup (added Dec 2026)
+
+Right-click (mouse), press and hold (touch) or Enter (keyboard) on any price opens its chart, highs and lows, key
+figures and past values; "Full screen" expands it inside the site. Shift + right-click keeps the browser's menu.
+- Page: `site/assets/js/overview.js` + `overview.css`. An element opens the popup when it has `data-ov="<ref>"`
+  (list of refs at the top of the file); `app.js` writes them with `ov(ref)`.
+- Data: NSE stocks use `site/data/history/`; everything else `site/data/assets/`, built by `scripts/assets.mjs`
+  twice a day from the sheet (`Mkt_History`, `Global_Index_History`, `Hist_Macro`, `Hist_World`, `Hist_CBK_FX`,
+  `Hist_NSE_Index`), then Yahoo and the CBK API for what is missing. Every run merges into the published files.
+  `ASSETS_FORCE=1` forces a rebuild.
+- Sheet store: `apps-script/HistoryStore.gs` fills the last three tabs. Setup: Extensions > Apps Script > + > Script,
+  name it `HistoryStore`, paste the file, save, choose `historyInstall`, Run. The site works without it.
+
 ## Personal portfolio (added Dec 2026)
 
 "My portfolio" (top bar and menu) opens a private view: sign in or create an account, then

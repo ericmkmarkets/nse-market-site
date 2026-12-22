@@ -24,10 +24,13 @@ jobs:
       - run: node --check site/assets/js/portfolio.js
       - run: node --check site/assets/js/tables.js
       - run: node --check site/assets/js/logos.js
+      - run: node --check site/assets/js/overview.js
       - run: node --check workers/refresh-timer/index.js
       - run: node --check site/assets/js/alerts.js
       - run: node --check site/sw.js
       - run: node test/portfolio-test.mjs
+      - run: node test/history-store-test.mjs
+      - run: node test/bad-ticks-test.mjs
       - run: node test/alerts-test.mjs
       - run: node test/tables-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json

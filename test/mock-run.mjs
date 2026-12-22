@@ -35,6 +35,12 @@ const sheets = {
     [S('SCOM'), N(900), null, N(1000), N(2000), N(3000), N(4000)], [S('ABSA'), N(5), null, N(10), N(20), N(30), N(40)]],
   Hist_ChangePct: [[S('Change % vs previous close'), S('Latest historical value'), S('Change vs latest history'), D(2026, 12, 11), D(2026, 12, 14), D(2026, 12, 15), D(2026, 12, 16)],
     [S('ABSA'), N(0), null, N(0.01), N(0.0333), N(-0.0161), N(-0.0164)], [S('SCOM'), N(0), null, N(0.002), N(0.0094), N(0.0062), N(0.0077)]],
+  // price history for the overview popup: long tab, one row per day and one column per index, one row per rate
+  Mkt_History: [[S('Date'), S('Asset Class'), S('Symbol'), S('Name'), S('Close'), S('Currency'), S('Source')],
+    ...[['2010-01-04', 'BTC', 1], ['2026-12-15', 'BTC', 97100], ['2026-12-16', 'BTC', 98000], ['2026-12-16', 'BZ=F', 9999]].map(([a, b, c]) => [S(a), S('x'), S(b), S(b), N(c), S('USD'), S('x')])],
+  Hist_NSE_Index: [[S('Date'), S('NASI'), S('NSE 20')], [S('2026-12-14'), N(233), N(4080)], [S('2026-12-15'), N(231.57), null]],
+  Hist_Macro: [[S('Macro indicator'), S('Latest historical value'), S('Change vs latest history'), D(2010, 1, 4), D(2026, 12, 16), D(2026, 12, 17)],
+    [S('USD/KES'), N(130.41), S('x'), N(75.9), N(130.34), N(130.41)], [S('KESONIA (%)'), N(8.75), S('-'), null, null, N(8.75)]],
   CBK_FX: [[S('Date'), S('Code'), S('Currency'), S('Rate'), S('Previous'), S('Change %')], [S('2026-12-18'), S('USD'), S('US Dollar'), N(130.49), N(130.41), N(0.0613)], [S('2026-12-18'), S('GBP'), S('Sterling Pound'), N(166.13), N(166.52), N(-0.2342)]],
   Mkt_Crypto: [[S('Rank'), S('Name'), S('Symbol'), S('Price (USD)'), S('Change % 24h'), S('7D %'), S('Market Cap (USD)'), S('Price (KES)'), S('Market Time (EAT)'), S('Status'), S('Source'), S('Spark 7D')],
     [N(1), S('Bitcoin'), S('BTC'), N(98250.5), N(1.8), N(-2.1), N(1.94e12), N(12812000), S('2026-12-17 11:30'), S('OK'), S('CoinGecko'), S('95000,96000,97100,98250.5')],
@@ -54,7 +60,8 @@ function gvizResponse(sheet, range, tq) {
     const maj = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0];
     grid.forEach((row) => { const x = row[c]; if (x && x.v !== null) { const t = typeof x.v === 'string' && x.v.startsWith('Date(') ? 'date' : typeof x.v; if (t !== maj) row[c] = null; } });
   }
-  if (tq) { // only "select A,D,E" is used
+  if (tq && / where C='/.test(tq)) { const want = /where C='([^']+)'/.exec(tq)[1]; return wrap(g.filter((row) => row[2]?.v === want).map((row) => [row[0], row[4]])); }
+  if (tq) { // otherwise only "select A,D,E" is used
     const m = /^select\s+(.+)$/i.exec(tq); const ids = m[1].split(',').map((x) => x.trim());
     const bad = ids.find((x) => /^(BY|AS|OR|AND|ASC|NOT|MAX|MIN|AVG|SUM|NOW|DAY)$/.test(x)); // real gviz: PARSE_ERROR on unquoted keywords
     if (bad) return wrap(null, `Invalid query: PARSE_ERROR: Encountered " "${bad}"`);
@@ -72,7 +79,7 @@ function wrap(grid, err) {
   const body = { version: '0.6', status: 'ok', table: { cols: [], rows: grid.map((row) => ({ c: row.map((x) => (x ? { v: x.v, f: x.f ?? undefined } : null)) })) } };
   return `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify(body)});`;
 }
-const yahoo = (p, prev) => JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: p, chartPreviousClose: prev * 0.98, currency: 'USD', regularMarketTime: 1797500000 }, indicators: { quote: [{ close: [prev * 0.97, prev * 0.99, prev, p] }] } }] } });
+const yahoo = (p, prev) => JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: p, chartPreviousClose: prev * 0.98, currency: 'USD', regularMarketTime: 1797500000 }, timestamp: [1797240800, 1797327200, 1797413600, 1797500000], indicators: { quote: [{ close: [prev * 0.97, prev * 0.99, prev, p] }] } }] } });
 const NSE_HOME = `<div><h4>Market Statistics Summary</h4><p>Statistics As of 16-DEC-26</p><div><h6>NSE ALL SHARE INDEX</h6><p>230.88<span>-0.69</span></p></div><div><h6>NSE 20 SHARE INDEX</h6><p>4,065.82<span>-12.63</span></p></div><div><h6>NSE 25 SHARE INDEX</h6><p>6,544.36<span>-25.42</span></p></div></div>`;
 // CBK statistics API (POST admin-ajax.php, action=statistics_datatable, post_id per table)
 const CBK = {
@@ -198,4 +205,19 @@ assert.equal(mod.toIso('12/20/2026 20:57:09'), '2026-12-20T17:57:09.000Z');
 assert.equal(mod.toIso('2026-12-18'), null);
 assert.equal(mod.tableUpdated(['Name', 'Last Updated (EAT)'], [['A', '2026-12-20 11:27'], ['B', '2026-12-20 20:57']]), '2026-12-20T17:57:00.000Z');
 assert.equal(mod.tableUpdated(['Market', 'Updated EAT'], [['US', '2026-12-20 20:59']]), '2026-12-20T17:59:00.000Z');
+// overview history (site/data/assets): sheet first, then Yahoo / CBK, wrong instruments refused
+const A = await import('../scripts/assets.mjs');
+const asset = (id) => JSON.parse(readFileSync(process.env.OUT.replace(/[^/]+$/, 'assets/') + A.fileOf(id), 'utf8'));
+assert.deepEqual([asset('crypto:BTC').d, asset('crypto:BTC').c], [['2010-01-04', '2026-12-15', '2026-12-16'], [1, 97100, 98000]]);
+assert.equal(asset('q:BZ=F').c.at(-1), 74.2); // the sheet's 9999 is overwritten by the source that matches the quoted price
+assert.deepEqual([asset('index:NASI').d, asset('index:NASI').c], [['2026-12-14', '2026-12-15', '2026-12-16'], [233, 231.57, 230.88]]);
+assert.deepEqual([asset('fx:USD').d[0], asset('fx:USD').c.at(-1), asset('fx:USD').d.at(-1)], ['2010-01-04', 130.49, '2026-12-18']);
+assert.deepEqual(asset('cbk:kesonia').c, [8.75]);
+assert.deepEqual(asset('cbk:tbill364').c, [8.9871, 8.9987]);
+assert.equal(asset('cbk:gdp').d[0], '2026-Q1');
+assert.deepEqual(['USD/KES', 'JPY(100)/KES', 'KES/UGX', 'Inflation Rate (%)'].map(A.fxCode), ['USD', 'JPY', 'UGX', '']);
+assert.deepEqual(A.crossKes({ a: 130 }, { a: 155 }, 83.9), { a: 83.87097 }); // yen is quoted per 100
+assert.deepEqual(A.crossKes({ a: 130 }, { a: 3700 }, 28.4), { a: 28.46154 }); // Uganda shillings per KES
+assert.equal(A.crossKes({ a: 130 }, { a: 155 }, 50), null);
+assert.ok(d.assetsIndex.series > 100);
 console.log('mock test passed');

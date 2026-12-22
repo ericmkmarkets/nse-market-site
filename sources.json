@@ -204,35 +204,43 @@
         "stocks": [
           {
             "symbol": "AAPL",
-            "name": "Apple"
+            "name": "Apple",
+            "sector": "Information Technology"
           },
           {
             "symbol": "MSFT",
-            "name": "Microsoft"
+            "name": "Microsoft",
+            "sector": "Information Technology"
           },
           {
             "symbol": "NVDA",
-            "name": "Nvidia"
+            "name": "Nvidia",
+            "sector": "Information Technology"
           },
           {
             "symbol": "AMZN",
-            "name": "Amazon"
+            "name": "Amazon",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "GOOGL",
-            "name": "Alphabet"
+            "name": "Alphabet",
+            "sector": "Communication Services"
           },
           {
             "symbol": "META",
-            "name": "Meta Platforms"
+            "name": "Meta Platforms",
+            "sector": "Communication Services"
           },
           {
             "symbol": "TSLA",
-            "name": "Tesla"
+            "name": "Tesla",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "JPM",
-            "name": "JPMorgan Chase"
+            "name": "JPMorgan Chase",
+            "sector": "Financials"
           }
         ]
       },
@@ -267,35 +275,43 @@
         "stocks": [
           {
             "symbol": "600519.SS",
-            "name": "Kweichow Moutai"
+            "name": "Kweichow Moutai",
+            "sector": "Consumer Staples"
           },
           {
             "symbol": "601398.SS",
-            "name": "ICBC"
+            "name": "ICBC",
+            "sector": "Financials"
           },
           {
             "symbol": "601318.SS",
-            "name": "Ping An Insurance"
+            "name": "Ping An Insurance",
+            "sector": "Financials"
           },
           {
             "symbol": "600036.SS",
-            "name": "China Merchants Bank"
+            "name": "China Merchants Bank",
+            "sector": "Financials"
           },
           {
             "symbol": "300750.SZ",
-            "name": "CATL"
+            "name": "CATL",
+            "sector": "Industrials"
           },
           {
             "symbol": "601857.SS",
-            "name": "PetroChina"
+            "name": "PetroChina",
+            "sector": "Energy"
           },
           {
             "symbol": "000858.SZ",
-            "name": "Wuliangye Yibin"
+            "name": "Wuliangye Yibin",
+            "sector": "Consumer Staples"
           },
           {
             "symbol": "002594.SZ",
-            "name": "BYD"
+            "name": "BYD",
+            "sector": "Consumer Discretionary"
           }
         ]
       },
@@ -326,35 +342,43 @@
         "stocks": [
           {
             "symbol": "0700.HK",
-            "name": "Tencent"
+            "name": "Tencent",
+            "sector": "Communication Services"
           },
           {
             "symbol": "9988.HK",
-            "name": "Alibaba"
+            "name": "Alibaba",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "0939.HK",
-            "name": "China Construction Bank"
+            "name": "China Construction Bank",
+            "sector": "Financials"
           },
           {
             "symbol": "1299.HK",
-            "name": "AIA Group"
+            "name": "AIA Group",
+            "sector": "Financials"
           },
           {
             "symbol": "0005.HK",
-            "name": "HSBC Holdings"
+            "name": "HSBC Holdings",
+            "sector": "Financials"
           },
           {
             "symbol": "3690.HK",
-            "name": "Meituan"
+            "name": "Meituan",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "0941.HK",
-            "name": "China Mobile"
+            "name": "China Mobile",
+            "sector": "Communication Services"
           },
           {
             "symbol": "1810.HK",
-            "name": "Xiaomi"
+            "name": "Xiaomi",
+            "sector": "Information Technology"
           }
         ]
       },
@@ -381,35 +405,43 @@
         "stocks": [
           {
             "symbol": "7203.T",
-            "name": "Toyota Motor"
+            "name": "Toyota Motor",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "6758.T",
-            "name": "Sony Group"
+            "name": "Sony Group",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "8306.T",
-            "name": "Mitsubishi UFJ"
+            "name": "Mitsubishi UFJ",
+            "sector": "Financials"
           },
           {
             "symbol": "6861.T",
-            "name": "Keyence"
+            "name": "Keyence",
+            "sector": "Information Technology"
           },
           {
             "symbol": "9984.T",
-            "name": "SoftBank Group"
+            "name": "SoftBank Group",
+            "sector": "Communication Services"
           },
           {
             "symbol": "6501.T",
-            "name": "Hitachi"
+            "name": "Hitachi",
+            "sector": "Industrials"
           },
           {
             "symbol": "9983.T",
-            "name": "Fast Retailing"
+            "name": "Fast Retailing",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "8035.T",
-            "name": "Tokyo Electron"
+            "name": "Tokyo Electron",
+            "sector": "Information Technology"
           }
         ]
       },
@@ -436,35 +468,43 @@
         "stocks": [
           {
             "symbol": "RELIANCE.NS",
-            "name": "Reliance Industries"
+            "name": "Reliance Industries",
+            "sector": "Energy"
           },
           {
             "symbol": "HDFCBANK.NS",
-            "name": "HDFC Bank"
+            "name": "HDFC Bank",
+            "sector": "Financials"
           },
           {
             "symbol": "TCS.NS",
-            "name": "Tata Consultancy"
+            "name": "Tata Consultancy",
+            "sector": "Information Technology"
           },
           {
             "symbol": "BHARTIARTL.NS",
-            "name": "Bharti Airtel"
+            "name": "Bharti Airtel",
+            "sector": "Communication Services"
           },
           {
             "symbol": "ICICIBANK.NS",
-            "name": "ICICI Bank"
+            "name": "ICICI Bank",
+            "sector": "Financials"
           },
           {
             "symbol": "INFY.NS",
-            "name": "Infosys"
+            "name": "Infosys",
+            "sector": "Information Technology"
           },
           {
             "symbol": "SBIN.NS",
-            "name": "State Bank of India"
+            "name": "State Bank of India",
+            "sector": "Financials"
           },
           {
             "symbol": "HINDUNILVR.NS",
-            "name": "Hindustan Unilever"
+            "name": "Hindustan Unilever",
+            "sector": "Consumer Staples"
           }
         ]
       },
@@ -487,35 +527,43 @@
         "stocks": [
           {
             "symbol": "2330.TW",
-            "name": "TSMC"
+            "name": "TSMC",
+            "sector": "Information Technology"
           },
           {
             "symbol": "2317.TW",
-            "name": "Hon Hai (Foxconn)"
+            "name": "Hon Hai (Foxconn)",
+            "sector": "Information Technology"
           },
           {
             "symbol": "2454.TW",
-            "name": "MediaTek"
+            "name": "MediaTek",
+            "sector": "Information Technology"
           },
           {
             "symbol": "2308.TW",
-            "name": "Delta Electronics"
+            "name": "Delta Electronics",
+            "sector": "Information Technology"
           },
           {
             "symbol": "2382.TW",
-            "name": "Quanta Computer"
+            "name": "Quanta Computer",
+            "sector": "Information Technology"
           },
           {
             "symbol": "2881.TW",
-            "name": "Fubon Financial"
+            "name": "Fubon Financial",
+            "sector": "Financials"
           },
           {
             "symbol": "2412.TW",
-            "name": "Chunghwa Telecom"
+            "name": "Chunghwa Telecom",
+            "sector": "Communication Services"
           },
           {
             "symbol": "2891.TW",
-            "name": "CTBC Financial"
+            "name": "CTBC Financial",
+            "sector": "Financials"
           }
         ]
       },
@@ -542,35 +590,43 @@
         "stocks": [
           {
             "symbol": "AZN.L",
-            "name": "AstraZeneca"
+            "name": "AstraZeneca",
+            "sector": "Health Care"
           },
           {
             "symbol": "SHEL.L",
-            "name": "Shell"
+            "name": "Shell",
+            "sector": "Energy"
           },
           {
             "symbol": "HSBA.L",
-            "name": "HSBC"
+            "name": "HSBC",
+            "sector": "Financials"
           },
           {
             "symbol": "ULVR.L",
-            "name": "Unilever"
+            "name": "Unilever",
+            "sector": "Consumer Staples"
           },
           {
             "symbol": "RIO.L",
-            "name": "Rio Tinto"
+            "name": "Rio Tinto",
+            "sector": "Materials"
           },
           {
             "symbol": "BP.L",
-            "name": "BP"
+            "name": "BP",
+            "sector": "Energy"
           },
           {
             "symbol": "GSK.L",
-            "name": "GSK"
+            "name": "GSK",
+            "sector": "Health Care"
           },
           {
             "symbol": "REL.L",
-            "name": "RELX"
+            "name": "RELX",
+            "sector": "Industrials"
           }
         ]
       },
@@ -593,35 +649,43 @@
         "stocks": [
           {
             "symbol": "SAP.DE",
-            "name": "SAP"
+            "name": "SAP",
+            "sector": "Information Technology"
           },
           {
             "symbol": "SIE.DE",
-            "name": "Siemens"
+            "name": "Siemens",
+            "sector": "Industrials"
           },
           {
             "symbol": "ALV.DE",
-            "name": "Allianz"
+            "name": "Allianz",
+            "sector": "Financials"
           },
           {
             "symbol": "DTE.DE",
-            "name": "Deutsche Telekom"
+            "name": "Deutsche Telekom",
+            "sector": "Communication Services"
           },
           {
             "symbol": "MBG.DE",
-            "name": "Mercedes-Benz"
+            "name": "Mercedes-Benz",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "AIR.DE",
-            "name": "Airbus"
+            "name": "Airbus",
+            "sector": "Industrials"
           },
           {
             "symbol": "BAS.DE",
-            "name": "BASF"
+            "name": "BASF",
+            "sector": "Materials"
           },
           {
             "symbol": "MUV2.DE",
-            "name": "Munich Re"
+            "name": "Munich Re",
+            "sector": "Financials"
           }
         ]
       },
@@ -644,35 +708,43 @@
         "stocks": [
           {
             "symbol": "NPN.JO",
-            "name": "Naspers"
+            "name": "Naspers",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "FSR.JO",
-            "name": "FirstRand"
+            "name": "FirstRand",
+            "sector": "Financials"
           },
           {
             "symbol": "SBK.JO",
-            "name": "Standard Bank"
+            "name": "Standard Bank",
+            "sector": "Financials"
           },
           {
             "symbol": "CFR.JO",
-            "name": "Richemont"
+            "name": "Richemont",
+            "sector": "Consumer Discretionary"
           },
           {
             "symbol": "AGL.JO",
-            "name": "Anglo American"
+            "name": "Anglo American",
+            "sector": "Materials"
           },
           {
             "symbol": "MTN.JO",
-            "name": "MTN Group"
+            "name": "MTN Group",
+            "sector": "Communication Services"
           },
           {
             "symbol": "BTI.JO",
-            "name": "British American Tobacco"
+            "name": "British American Tobacco",
+            "sector": "Consumer Staples"
           },
           {
             "symbol": "SOL.JO",
-            "name": "Sasol"
+            "name": "Sasol",
+            "sector": "Materials"
           }
         ]
       },

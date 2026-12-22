@@ -14,6 +14,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { buildNews } from './news.mjs';
 import { buildHistory } from './history.mjs';
+import { buildAssets } from './assets.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
@@ -684,6 +685,10 @@ async function main() {
   }
   if (!out.status && prev?.status) out.status = { ...prev.status, stale: true };
 
+  // daily history for everything that is not an NSE stock (overview popup): data/assets/*.json
+  const assets = await step('asset history', () => buildAssets(out.sections, { sheet: !!SHEET_ID, gviz, tabExists, readColA, cellText, cellNum, colLetter, getJSON, outDir: join(dirname(OUT), 'assets'), pagesUrl: PAGES_URL, log, warn }));
+  out.assetsIndex = assets ? { updatedAt: assets.updatedAt, series: assets.items.length, misses: assets.misses.length } : null;
+
   await mkdir(dirname(OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(out));
 
@@ -708,7 +713,7 @@ async function main() {
   if (sb.problem && !process.env.CONFIG_OUT) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.tbills?.latest?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | auctions=${out.sections.fixedIncome?.auctions?.length ?? 'x'} (${out.sections.fixedIncome?.auctions?.filter((a) => a.status === 'open').length ?? 0} open) | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | assets=${out.assetsIndex ? `${out.assetsIndex.series} (${out.assetsIndex.misses} missing)` : 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | auctions=${out.sections.fixedIncome?.auctions?.length ?? 'x'} (${out.sections.fixedIncome?.auctions?.filter((a) => a.status === 'open').length ?? 0} open) | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
 }
 
 export { main };

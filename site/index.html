@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="assets/css/style.css">
   <link rel="stylesheet" href="assets/css/reports.css">
   <link rel="stylesheet" href="assets/css/portfolio.css">
+  <link rel="stylesheet" href="assets/css/overview.css">
   <link rel="stylesheet" href="assets/css/alerts.css">
   <link rel="stylesheet" href="assets/css/auctions.css">
   <script>try{const t=localStorage.getItem('nmp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
@@ -70,7 +71,9 @@
       <div class="tape" aria-label="NSE price ticker"><div class="tape-track" id="tape"></div></div>
     </section>
 
-    <div class="sections" id="sections"></div>
+    <div class="sections" id="sections">
+      <p class="ov-hint"><span class="m">Right-click any price for its chart, highs and lows, and history.</span><span class="t">Press and hold any price for its chart, highs and lows, and history.</span></p>
+    </div>
 
     <footer class="footer">
       <p id="footStamp"></p>
@@ -82,6 +85,7 @@
           <li>Market cap, P/E and dividend yield: LSEG Refinitiv. Historical prices: LSEG Refinitiv from 2010, then a daily archive. Closes are as traded, not adjusted for splits or bonus issues; the change column is adjusted.</li>
           <li>Rates, inflation, bond auctions and the shilling: Central Bank of Kenya. Bond yields are primary-auction rates, not secondary-market prices.</li>
           <li>Global markets, commodities and currency pairs: Yahoo Finance, delayed. Crypto: <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a> and Yahoo Finance.</li>
+          <li>Overview popup: highs, lows and returns use daily closing prices, not prices during the day, and leave out dividends. Other markets go back up to 10 years (world shares 5) from Yahoo Finance; older rates for some currencies are worked out from their US dollar rates and can differ slightly from the Central Bank's. Volatility is the yearly rate of daily moves over the last 12 months. Sector lines cover the stocks in the sector today, so past losers that left the market are missing.</li>
           <li>Sector moves and breadth are equal-weighted: each stock counts once, whatever its size. The heatmap reaches full colour at a 5% move.</li>
           <li>Portfolio: average-cost method. Buying fees are added to the cost of the shares and selling fees are taken off the proceeds.</li>
         </ul>
@@ -100,6 +104,7 @@
   <script src="assets/js/history.js" defer></script>
   <script src="assets/js/auctions.js" defer></script>
   <script src="assets/js/app.js" defer></script>
+  <script src="assets/js/overview.js" defer></script>
   <script src="assets/js/reports.js" defer></script>
   <script src="assets/js/pf-core.js" defer></script>
   <script src="assets/js/portfolio.js" defer></script>

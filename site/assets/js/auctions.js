@@ -20,9 +20,10 @@
     return n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
   }
 
+  const ov = (a, b) => ` data-ov="${esc(`bond:${b.isin || b.issue}|${a.settlementDate}`)}" tabindex="0"`; // opens the overview popup (overview.js)
   function card(a) {
     const from = a.sources?.length ? `<div class="au-from">Swap from ${a.sources.map(esc).join(', ')}</div>` : '';
-    const bonds = a.bonds.map((b) => `<div class="au-bond"><b>${esc(b.issue)}</b><span>${isNum(b.yearsLeft) ? `${b.yearsLeft} yrs` : ''}</span><span>${isNum(b.coupon) ? `${rate(b.coupon)} coupon` : ''}</span></div>`).join('');
+    const bonds = a.bonds.map((b) => `<div class="au-bond"${ov(a, b)}><b>${esc(b.issue)}</b><span>${isNum(b.yearsLeft) ? `${b.yearsLeft} yrs` : ''}</span><span>${isNum(b.coupon) ? `${rate(b.coupon)} coupon` : ''}</span></div>`).join('');
     const upcoming = a.saleStart && a.saleStart > today();
     return `<div class="au-card"><div class="au-head"><h4>${esc(TYPES[a.type] || a.type)}${a.type === 'primary' || a.type === 'switch' ? ' auction' : ''}</h4><span>${isNum(a.offeredM) ? `<b>KES ${bn(a.offeredM)} bn</b> on offer` : 'Amount in prospectus'}</span></div>${from}${bonds}
       <dl class="au-dates">${upcoming ? `<div><dt>Bids open</dt><dd>${day(a.saleStart)}</dd></div>` : ''}<div><dt>Bids close</dt><dd>${day(closes(a))} <span class="muted">${left(closes(a))}</span></dd></div>${a.auctionDate && a.auctionDate !== closes(a) ? `<div><dt>Auction</dt><dd>${day(a.auctionDate)}</dd></div>` : ''}<div><dt>Settlement</dt><dd>${day(a.settlementDate)}</dd></div></dl>
@@ -37,12 +38,12 @@
 
   let filter = 'all';
   let rows = [];
-  const stack = (a, f) => a.bonds.map((b) => `<div>${f(b)}</div>`).join('');
+  const stack = (a, f, at) => a.bonds.map((b) => `<div${at ? ov(a, b) : ''}>${f(b)}</div>`).join('');
   function tableHtml() {
     const xs = rows.filter((a) => filter === 'all' || a.type === filter);
     if (!xs.length) return '<div class="empty">No auctions of this type.</div>';
     const pending = (a) => (a.status === 'result' ? '' : '<span class="muted">Results not posted</span>');
-    return `<div class="table-wrap"><table class="data au-table"><thead><tr><th class="l" data-tx-default="desc">Settlement</th><th class="l hide-sm">Type</th><th class="l">Bond</th><th>Avg rate</th><th class="hide-sm">Coupon</th><th class="hide-sm">Offered</th><th class="hide-sm">Bids</th><th>Accepted</th><th class="hide-sm">Subscribed</th><th class="l hide-sm nosort">Notice</th></tr></thead><tbody>${xs.map((a) => `<tr><td class="l" data-sort="${esc(a.settlementDate)}">${day(a.settlementDate)}<div class="au-type">${esc(TYPES[a.type] || a.type)}</div></td><td class="l hide-sm">${esc(TYPES[a.type] || a.type)}</td><td class="l sym" data-sort="${esc(a.issues[0])}"${a.sources?.length ? ` title="Swapped from ${esc(a.sources.join(', '))}"` : ''}>${stack(a, (b) => esc(b.issue))}</td><td data-sort="${esc(a.bonds[0].avgRate ?? '')}">${pending(a) || stack(a, (b) => rate(b.avgRate))}</td><td class="hide-sm" data-sort="${esc(a.bonds[0].coupon ?? '')}">${stack(a, (b) => rate(b.coupon))}</td><td class="hide-sm">${bn(a.offeredM)}</td><td class="hide-sm">${bn(a.bidsM)}</td><td>${bn(a.acceptedM)}</td><td class="hide-sm">${isNum(a.performance) ? `${Math.round(a.performance)}%` : '—'}</td><td class="l hide-sm">${link(a.resultsUrl, 'Results') || link(a.prospectusUrl, 'Prospectus')}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="table-wrap"><table class="data au-table"><thead><tr><th class="l" data-tx-default="desc">Settlement</th><th class="l hide-sm">Type</th><th class="l">Bond</th><th>Avg rate</th><th class="hide-sm">Coupon</th><th class="hide-sm">Offered</th><th class="hide-sm">Bids</th><th>Accepted</th><th class="hide-sm">Subscribed</th><th class="l hide-sm nosort">Notice</th></tr></thead><tbody>${xs.map((a) => `<tr${a.bonds.length ? ov(a, a.bonds[0]).replace(' tabindex="0"', '') : ''}><td class="l" data-sort="${esc(a.settlementDate)}">${day(a.settlementDate)}<div class="au-type">${esc(TYPES[a.type] || a.type)}</div></td><td class="l hide-sm">${esc(TYPES[a.type] || a.type)}</td><td class="l sym" data-sort="${esc(a.issues[0])}"${a.sources?.length ? ` title="Swapped from ${esc(a.sources.join(', '))}"` : ''}>${stack(a, (b) => esc(b.issue), true)}</td><td data-sort="${esc(a.bonds[0].avgRate ?? '')}">${pending(a) || stack(a, (b) => rate(b.avgRate))}</td><td class="hide-sm" data-sort="${esc(a.bonds[0].coupon ?? '')}">${stack(a, (b) => rate(b.coupon))}</td><td class="hide-sm">${bn(a.offeredM)}</td><td class="hide-sm">${bn(a.bidsM)}</td><td>${bn(a.acceptedM)}</td><td class="hide-sm">${isNum(a.performance) ? `${Math.round(a.performance)}%` : '—'}</td><td class="l hide-sm">${link(a.resultsUrl, 'Results') || link(a.prospectusUrl, 'Prospectus')}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
   function results(list, updated = '') {
