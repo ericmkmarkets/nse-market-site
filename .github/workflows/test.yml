@@ -27,4 +27,6 @@ jobs:
       - run: node --check site/sw.js
       - run: node test/portfolio-test.mjs
       - run: node test/alerts-test.mjs
+      - run: node test/tables-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
+      - run: node test/pricelist-test.mjs

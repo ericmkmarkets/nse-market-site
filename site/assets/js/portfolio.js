@@ -150,7 +150,7 @@
     root.innerHTML = `
       <div class="pf-top">
         <button class="pf-back" data-act="close" aria-label="Back to markets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Markets</span></button>
-        <h2 class="pf-title">My <em>Portfolio</em> <span class="pf-verified" title="Private to your account" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 2.1 3.2-.4.9 3.1 2.8 1.6-1 3 1 3-2.8 1.6-.9 3.1-3.2-.4L12 22l-2.4-2.1-3.2.4-.9-3.1L2.7 15.6l1-3-1-3 2.8-1.6.9-3.1 3.2.4z"/><path class="tick" d="M8 12.5l2.6 2.5L16 9.5"/></svg></span></h2>
+        <h2 class="pf-title">My portfolio <span class="pf-verified" title="Private to your account" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 2.1 3.2-.4.9 3.1 2.8 1.6-1 3 1 3-2.8 1.6-.9 3.1-3.2-.4L12 22l-2.4-2.1-3.2.4-.9-3.1L2.7 15.6l1-3-1-3 2.8-1.6.9-3.1 3.2.4z"/><path class="tick" d="M8 12.5l2.6 2.5L16 9.5"/></svg></span></h2>
         <p class="pf-hello" id="pfHello" aria-live="polite"></p>
         <div class="pf-actions">
           <div class="pf-bpick" id="pfBrokerFilter"></div>
@@ -310,7 +310,7 @@
     const cloud = !!(SB.url && SB.key);
     const m = modal(`
       <div class="pf-auth">
-        <div class="pf-auth-art" aria-hidden="true"><span class="brand-mark"></span><p class="kicker">Market Pulse · Private</p><h3>Your portfolio,<br><em>kept private.</em></h3><p class="muted small">Track every deposit, trade and withdrawal across your brokers, with live NSE prices. Only you can see your account.</p></div>
+        <div class="pf-auth-art" aria-hidden="true"><span class="brand-mark"><i></i><i></i><i></i></span><h3>Your portfolio, kept private</h3><p class="muted small">Track every deposit, trade and withdrawal across your brokers, with live NSE prices. Only you can see your account.</p></div>
         <div class="pf-auth-form">
           ${cloud ? `<div class="seg pf-tabs" role="tablist"><button data-t="in" class="${tab === 'in' ? 'on' : ''}">Sign in</button><button data-t="up" class="${tab === 'up' ? 'on' : ''}">Create account</button></div>
           <form novalidate>
@@ -563,7 +563,7 @@
     const fh = $('#pfBrokerFilter', root);
     root.classList.toggle('signed-out', !S.user);
     const hello = $('#pfHello', root); if (hello) { if (S.user) { if (!hello.dataset.u || hello.dataset.u !== S.user.id) { hello.dataset.u = S.user.id; hello.textContent = greeting(firstName()); } } else { hello.textContent = ''; hello.dataset.u = ''; } }
-    if (!S.user) { fh.innerHTML = ''; body.innerHTML = `<div class="pf-locked"><span class="brand-mark" aria-hidden="true"></span><h3>Sign in to see your portfolio</h3><p class="muted">Your holdings, profit and loss and transaction history are private to your account.</p><button class="pf-btn" data-act="signin">Sign in or create account</button></div>`; return; }
+    if (!S.user) { fh.innerHTML = ''; body.innerHTML = `<div class="pf-locked"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><h3>Sign in to see your portfolio</h3><p class="muted">Your holdings, profit and loss and transaction history are private to your account.</p><button class="pf-btn" data-act="signin">Sign in or create account</button></div>`; return; }
     const brokersUsed = [...new Set([...(S.profile.brokers || []), ...S.txns.map((t) => t.broker)])];
     if (S.broker !== 'all' && !brokersUsed.includes(S.broker)) S.broker = 'all';
     brokerPicker(fh, { value: S.broker, all: true, mine: true, onChange: (id) => { S.broker = id; draw(); } });
@@ -580,8 +580,7 @@
         <div class="pf-card hero">
           <p class="kicker">Overall portfolio value</p>
           <div class="pf-big">${money(c.accountValue)}</div>
-          <p class="pf-gain ${cls(c.gain)}">${money(c.gain, { sign: true })} <span>(${pctTxt(c.gainPct)})</span> <em class="muted">All time</em></p>
-          <p class="muted tiny">Shares at market value plus cash at the broker, minus what you put in (deposits − withdrawals = ${money(c.netContrib)}).${asOf ? ` Prices as of ${esc(asOf)}.` : ''}</p>
+          <p class="pf-gain ${cls(c.gain)}">${money(c.gain, { sign: true })} <span>(${pctTxt(c.gainPct)})</span> <em class="muted">All time</em></p>${asOf ? `<p class="muted tiny">Prices as of ${esc(asOf)}</p>` : ''}
         </div>
         <div class="pf-card today"><p class="kicker">Today's gain</p><div class="pf-mid ${cls(c.today)}">${money(c.today, { sign: true })}</div><p class="${cls(c.today)} small">${c.holdings.length ? `(${pctTxt(c.todayPct)})` : 'No open positions'}</p></div>
         <div class="pf-card axys">
@@ -612,8 +611,7 @@
 
       <div class="pf-card"><div class="pf-card-h"><h4>Transactions</h4><div class="pf-row"><select class="select" id="pfKind" aria-label="Filter by type"><option value="all">All types</option>${C.KINDS.map((k) => `<option value="${k}" ${S.txKind === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select><button class="pill-btn" data-act="export">Export CSV</button></div></div>${txTable(tx)}</div>
 
-      <div class="pf-totals"><div><span>Total invested</span><b>${money(c.netContrib)}</b></div><div><span>Total current value</span><b>${money(c.accountValue)}</b></div><div><span>Total gain</span><b class="${cls(c.gain)}">${money(c.gain, { sign: true })} <small>(${pctTxt(c.gainPct)})</small></b></div></div>
-      <p class="muted tiny pf-foot">Average-cost method: buying fees are added to the cost of the shares and selling fees are taken off the proceeds, the way broker apps show “invested value”. Performance before the sheet's daily price history uses the prices of your own trades. Not investment advice.</p>`;
+      <div class="pf-totals"><div><span>Total invested</span><b>${money(c.netContrib)}</b></div><div><span>Total current value</span><b>${money(c.accountValue)}</b></div><div><span>Total gain</span><b class="${cls(c.gain)}">${money(c.gain, { sign: true })} <small>(${pctTxt(c.gainPct)})</small></b></div></div>`;
     wireLogos(body);
     $('#pfKind', body)?.addEventListener('change', (e) => { S.txKind = e.target.value; draw(); });
     wireChart(body.querySelector('.pf-chart'), ser);
@@ -632,14 +630,15 @@
     const total = [...items.values()].reduce((a, b) => a + b, 0);
     return [...items.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, label: S.alloc === 'broker' ? C.brokerById(k).name : k, v, p: total ? v / total * 100 : 0 }));
   }
-  const PAL = ['#FF6B1A', '#C8A96A', '#3FB68B', '#4F8EF7', '#E5534B', '#A78BFA', '#2DD4BF', '#F472B6', '#FACC15', '#94A3B8'];
+  const PAL = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `var(--c${n})`); const REST = 'var(--c-rest)';
   function donut(items) {
     if (!items.length) return '<div class="empty">Nothing to show</div>';
     const R = 54, L = 2 * Math.PI * R; let off = 0;
-    const top = items.slice(0, 9); if (items.length > 9) top.push({ label: 'Other', v: items.slice(9).reduce((a, b) => a + b.v, 0), p: items.slice(9).reduce((a, b) => a + b.p, 0) });
-    const arcs = top.map((it, i) => { const len = (it.p / 100) * L; const s = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${it.label === 'Cash' ? '#6B6459' : PAL[i % PAL.length]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5).toFixed(2)} ${L.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" style="--d:${i * 80}ms"><title>${esc(it.label)} ${it.p.toFixed(1)}%</title></circle>`; off += len; return s; }).join('');
+    const N = PAL.length; const top = items.slice(0, N); if (items.length > N) top.push({ label: 'Other', v: items.slice(N).reduce((a, b) => a + b.v, 0), p: items.slice(N).reduce((a, b) => a + b.p, 0) });
+    const colour = (it, i) => (it.label === 'Cash' || i >= N ? REST : PAL[i]);
+    const arcs = top.map((it, i) => { const len = (it.p / 100) * L; const s = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${colour(it, i)}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5).toFixed(2)} ${L.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" style="--d:${i * 80}ms"><title>${esc(it.label)} ${it.p.toFixed(1)}%</title></circle>`; off += len; return s; }).join('');
     return `<div class="pf-donut"><svg viewBox="0 0 140 140" role="img" aria-label="Allocation chart"><g transform="rotate(-90 70 70)">${arcs}</g></svg>
-      <ul>${top.map((it, i) => `<li><i style="background:${it.label === 'Cash' ? '#6B6459' : PAL[i % PAL.length]}"></i><span>${esc(it.label)}</span><b>${it.p.toFixed(1)}%</b></li>`).join('')}</ul></div>`;
+      <ul>${top.map((it, i) => `<li><i style="background:${colour(it, i)}"></i><span>${esc(it.label)}</span><b>${it.p.toFixed(1)}%</b></li>`).join('')}</ul></div>`;
   }
 
   function rangeSlice(ser) {
@@ -661,7 +660,7 @@
     const nx = Math.min(6, ser.length - 1); let xt = '';
     for (let i = 0; i <= nx; i++) { const j = Math.round((i / nx) * (ser.length - 1)); const d = ser[j].date; xt += `<text x="${x(j).toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === nx ? 'end' : 'middle'}">${+d.slice(8, 10)} ${MONTHS[+d.slice(5, 7) - 1]}${S.range === 'ALL' || S.range === '1Y' ? " '" + d.slice(2, 4) : ''}</text>`; }
     return `<svg class="pf-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Portfolio value over time">
-      <defs><linearGradient id="pfg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${up ? '#3FB68B' : '#E5534B'}" stop-opacity=".38"/><stop offset="1" stop-color="${up ? '#3FB68B' : '#E5534B'}" stop-opacity="0"/></linearGradient></defs>
+      <defs><linearGradient id="pfg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".16"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
       <g class="grid">${grid}</g><g class="xt">${xt}</g>
       <path d="${line('value')}L${x(ser.length - 1)},${H - B}L${Lp},${H - B}Z" fill="url(#pfg)" class="area"/>
       <path d="${line('contrib')}" class="contrib"/>
@@ -723,8 +722,7 @@
     const items = [['Realised P/L (after fees)', c.realisedTotal], ['Unrealised P/L', c.unrealised], ['Dividends', c.dividends], ['Other income', c.income], ['Other charges', -c.fees.other]].filter(([, v]) => Math.abs(v) > 0.004);
     const max = Math.max(1, ...items.map(([, v]) => Math.abs(v)));
     return `<div class="pf-bridge">${items.map(([l, v]) => `<div class="pf-br"><span>${l}</span><div class="trk"><i class="${v >= 0 ? 'pos' : 'neg'}" style="--w:${(Math.abs(v) / max * 100).toFixed(1)}%"></i></div><b class="${cls(v)}">${money(v, { sign: true, cur: false })}</b></div>`).join('')}
-      <div class="pf-br total"><span>All-time gain</span><div></div><b class="${cls(c.gain)}">${money(c.gain, { sign: true })}</b></div>
-      <p class="muted tiny">Trading fees are already inside realised and unrealised P/L (total ${money(c.fees.trading)}).</p></div>`;
+      <div class="pf-br total"><span>All-time gain</span><div></div><b class="${cls(c.gain)}">${money(c.gain, { sign: true })}</b></div></div>`;
   }
   function txTable(tx) {
     const list = C.sortTx(tx).reverse().filter((t) => S.txKind === 'all' || t.kind === S.txKind);

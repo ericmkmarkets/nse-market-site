@@ -13,6 +13,7 @@ WORKFLOW = "deploy.yml"
 BRANCH = "main"
 
 [triggers]
-# UTC times. NSE session 09:30-15:00 EAT = 06:30-12:00 UTC: every 5 min on weekdays 06:00-12:59 UTC,
+# UTC times. NSE session 09:30-15:00 EAT (to 16:00 from 4 Jan 2027), then the official price list about
+# 40 min after the close: every 5 min on weekdays 06:00-13:59 UTC,
 # every 15 min the rest of the time (crypto, commodities and world markets keep moving).
-crons = ["*/5 6-12 * * MON-FRI", "*/15 0-5,13-23 * * *", "*/15 6-12 * * SAT,SUN"]
+crons = ["*/5 6-13 * * MON-FRI", "*/15 0-5,14-23 * * *", "*/15 6-13 * * SAT,SUN"]
