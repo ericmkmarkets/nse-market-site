@@ -160,7 +160,7 @@
   const HOME = 'equities';
   function buildShell() {
     const menu = $('#navMenu'); const wrap = $('#sections');
-    const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span class="mi-title">${esc(s.menu)}</span><span class="mi-chg" data-chg="${s.id}"></span></a></li>`;
+    const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span class="mi-title">${esc(s.menu)}</span></a></li>`;
     const order = [...GROUPS.map((g) => [g, SECTIONS.filter((s) => s.group === g)]), ['More', SECTIONS.filter((s) => !GROUPS.includes(s.group))]].filter(([, l]) => l.length);
     menu.innerHTML = `<li role="none"><a role="menuitem" href="#portfolio" class="mi-pf">${icon('portfolio')}<span class="mi-title">My portfolio</span></a></li>`
       + order.map(([g, l]) => `<li class="mi-group" role="presentation">${g}</li>${l.map(item).join('')}`).join('');
@@ -281,9 +281,9 @@
     const spx = find(d.sections.global?.quotes, /S&P 500|\^GSPC|\.SPX/i);
     $('#heroTitle').textContent = headline(eq, S);
     const kpis = [
-      idx[0] && { ov: `index:${idx[0].name.toUpperCase().replace(/\s+/g, '')}`, hue: 'orange', name: idx[0].name, val: idx[0].level, chg: idx[0].pct, asof: `Close ${prettyDate(idx[0].asOf)}`, spark: idx[0].h, to: 'indices' },
-      v.length && { ov: 'breadth:NSE', hue: 'cream', name: 'Breadth', html: `${adv}<small>up</small> ${dec}<small>down</small>`, sub: `${pct(ew)} average move`, asof: `${v.length} stocks`, to: 'sectors' },
-      usd && { ov: 'fx:USD', hue: 'brass', name: 'USD/KES', val: usd.value, chg: usd.pct, asof: `CBK, ${prettyDate(usd.asOf)}`, to: 'macro' },
+      idx[0] && { ov: `index:${idx[0].name.toUpperCase().replace(/\s+/g, '')}`, hue: 'orange', img: 'skyline', name: idx[0].name, val: idx[0].level, chg: idx[0].pct, asof: `Close ${prettyDate(idx[0].asOf)}`, spark: idx[0].h, to: 'indices' },
+      v.length && { ov: 'breadth:NSE', hue: 'cream', img: 'towers', name: 'Breadth', html: `${adv}<small>up</small> ${dec}<small>down</small>`, sub: `${pct(ew)} average move`, asof: `${v.length} stocks`, to: 'sectors' },
+      usd && { ov: 'fx:USD', hue: 'brass', img: 'nairobi', name: 'USD/KES', val: usd.value, chg: usd.pct, asof: `CBK, ${prettyDate(usd.asOf)}`, to: 'macro' },
       spx && { ov: `q:${spx.symbol || spx.name}`, hue: 'photo', img: 'earth', name: 'S&P 500', val: spx.price, chg: spx.pct, asof: 'US index', spark: spx.spark, to: 'global' },
       brent && { ov: `q:${brent.symbol || brent.name}`, hue: 'photo', img: 'rig', name: 'Brent', val: brent.price, chg: brent.pct, asof: 'USD per barrel', spark: brent.spark, to: 'commodities' },
       gold && { ov: `q:${gold.symbol || gold.name}`, hue: 'photo', img: 'gold', name: 'Gold', val: gold.price, chg: gold.pct, asof: 'USD per ounce', spark: gold.spark, to: 'commodities' },
@@ -354,8 +354,9 @@
 
     function drawEq() {
       const view = el.querySelector('.eq-view');
-      let list = rows.filter((r) => (eqState.sector === 'All' || r.sec === eqState.sector) && (!eqState.q || r.s.includes(eqState.q) || coName(r.s).toUpperCase().includes(eqState.q)));
-      if (eqState.view === 'heat') { view.innerHTML = heatmap(list); view.classList.remove('in'); observe(view); return; }
+      const match = (r) => (eqState.sector === 'All' || r.sec === eqState.sector) && (!eqState.q || r.s.includes(eqState.q) || (r.name || coName(r.s)).toUpperCase().includes(eqState.q));
+      const list = rows.filter(match);
+      if (eqState.view === 'heat') { const known = new Set(rows.map((r) => r.s)); view.innerHTML = heatmap([...list, ...(S.suspended || []).filter((r) => !known.has(r.s) && match(r))], new Set((S.suspended || []).map((r) => r.s))); view.classList.remove('in'); observe(view); return; }
       const cols = [['s', 'Ticker', 'l'], ['sec', 'Sector', 'l hide-sm'], ['p', 'Price'], ['c', 'Chg', 'hide-sm'], ['pct', '% Chg', '', 'desc'], ['h', `${(S.histDates || []).length || ''}D trend`, 'hide-sm nosort'], ['mc', 'Mkt cap', 'hide-sm'], ['pe', 'P/E', 'hide-sm'], ['dy', 'Div yld', 'hide-sm']];
       // sorting and the 10-row collapse come from tables.js (state survives the 30 s refresh)
       const th = cols.map(([k, t, c = '', def]) => `<th class="${c}" data-k="${k}"${def ? ` data-tx-default="${def}"` : ''} scope="col">${t}</th>`).join('');
@@ -370,21 +371,28 @@
     prevPrices = new Map(rows.map((r) => [r.s, r.p]));
   }
 
-  // full colour at a 5% move; the label turns white once the fill is dark enough to carry it
+  // four steps each way, so neighbouring tiles are easy to tell apart; colours are --hu1..4 / --hd1..4 in style.css
+  const HEAT_STEPS = [1, 3, 5];
   function heatStyle(p) {
-    if (!isNum(p) || p === 0) return 'background:var(--panel-2)';
-    const k = Math.round(14 + Math.min(1, Math.abs(p) / 5) * 86);
-    return `background:color-mix(in srgb, var(--heat-${p > 0 ? 'up' : 'down'}) ${k}%, var(--bg));color:${k > 78 ? '#fff' : 'var(--text)'}`;
+    const k = !isNum(p) ? 'none' : p === 0 ? 'flat' : `${p > 0 ? 'u' : 'd'}${1 + HEAT_STEPS.filter((x) => Math.abs(p) >= x).length}`;
+    return `background:var(--h${k});color:var(--h${k}-t)`;
   }
-  function heatmap(list) {
+  function heatKey() {
+    const sw = (k, t) => `<span><i style="background:var(--h${k})"></i>${t}</span>`;
+    return `<div class="heat-key" aria-label="Heat map colours">${sw('d4', '−5% or more')}${sw('d3', '−3 to −5%')}${sw('d2', '−1 to −3%')}${sw('d1', 'under −1%')}${sw('flat', 'Unchanged')}${sw('u1', 'under +1%')}${sw('u2', '+1 to +3%')}${sw('u3', '+3 to +5%')}${sw('u4', '+5% or more')}${sw('susp', 'Suspended')}</div>`;
+  }
+  function heatmap(list, suspended) {
     const by = {}; list.forEach((r) => (by[r.sec] ||= []).push(r));
+    const halted = (r) => suspended.has(r.s);
     const secs = Object.entries(by).sort((a, b) => (sum(b[1], 'mc') - sum(a[1], 'mc')) || b[1].length - a[1].length);
     let i = 0;
-    return `<div class="heat">${secs.map(([s, rs]) => {
-      const avg = mean(rs.map((r) => r.pct));
-      rs.sort((a, b) => (b.mc || 0) - (a.mc || 0));
+    return `${heatKey()}<div class="heat">${secs.map(([s, rs]) => {
+      const avg = mean(rs.filter((r) => !halted(r)).map((r) => r.pct));
+      rs.sort((a, b) => halted(a) - halted(b) || (b.mc || 0) - (a.mc || 0));
       const maxMc = Math.max(...rs.map((r) => r.mc || 0), 1);
-      return `<div class="heat-sector"><h4><span>${esc(s)}</span><span class="${cls(avg)}">${pct(avg)}</span></h4><div class="heat-grid">${rs.map((r) => `<div class="tile"${ov(`stock:${r.s}`)} title="${esc(coName(r.s) || r.s)} ${fmt(r.p)} (${pct(r.pct)})" style="--i:${i++};${heatStyle(r.pct)};--basis:${Math.round(70 + 140 * Math.sqrt((r.mc || 0) / maxMc))}px">${logo(r.s, 18)}<b>${esc(r.s)}</b><span>${pct(r.pct)}</span></div>`).join('')}</div></div>`;
+      return `<div class="heat-sector"><h4><span>${esc(s)}</span><span class="${cls(avg)}">${pct(avg)}</span></h4><div class="heat-grid">${rs.map((r) => (halted(r)
+        ? `<div class="tile halted" title="${esc(r.name || coName(r.s) || r.s)}: trading suspended${isNum(r.p) ? `, last price ${fmt(r.p)}` : ''}" style="--i:${i++};--basis:104px"><b>${esc(r.s)}</b><span>Suspended</span></div>`
+        : `<div class="tile"${ov(`stock:${r.s}`)} title="${esc(coName(r.s) || r.s)} ${fmt(r.p)} (${pct(r.pct)})" style="--i:${i++};${heatStyle(r.pct)};--basis:${Math.round(70 + 140 * Math.sqrt((r.mc || 0) / maxMc))}px">${logo(r.s, 18)}<b>${esc(r.s)}</b><span>${pct(r.pct)}</span></div>`)).join('')}</div></div>`;
     }).join('')}</div>`;
   }
   const sum = (a, k) => a.reduce((s, r) => s + (isNum(r[k]) ? r[k] : 0), 0);
@@ -600,17 +608,6 @@
     AU?.bind(el); bindCurve(el);
     el.querySelectorAll('.cards, .chart-card').forEach(observe);
   }
-
-  // ---------- menu change badges ----------
-  function renderMenuBadges(d) {
-    const set = (id, v) => { const e = document.querySelector(`[data-chg="${id}"]`); if (e) { e.className = `mi-chg ${cls(v)}`; e.textContent = isNum(v) ? pct(v) : ''; } };
-    set('equities', mean((d.sections.equities?.rows || []).map((r) => r.pct)));
-    set('indices', d.sections.indices?.rows?.[0]?.pct);
-    set('global', mean((d.sections.global?.quotes || []).map((q) => q.pct)));
-    set('commodities', (d.sections.commodities?.quotes || []).find((q) => /brent/i.test(q.name))?.pct);
-    set('crypto', (d.sections.crypto?.quotes || []).find((q) => /bitcoin|btc/i.test(q.name))?.pct);
-  }
-
 
   // ---------- market clock (NSE session countdown) ----------
   // Continuous trading 09:30-15:00 EAT; the NSE moves the close to 16:00 from Mon 4 Jan 2027.
@@ -839,7 +836,7 @@
   function render(d, { live = false } = {}) {
     d.sections ||= {};
     clockStatus = d.status || null;
-    renderHero(d); renderMenuBadges(d);
+    renderHero(d); 
     for (const s of SECTIONS) {
       if (live && !['equities', 'indices', 'sectors', 'macro'].includes(s.id)) continue;
       const body = document.querySelector(`#${s.id} [data-body]`);
