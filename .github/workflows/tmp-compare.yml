@@ -1,0 +1,8 @@
+name: Compare with the second price source (temporary)
+on: { push: { branches: ['claude/project-thread-a4dvth'], paths: ['tmp/compare.py'] } }
+permissions: { contents: read }
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps: [{ uses: actions/checkout@v4 }, { run: python3 -u tmp/compare.py }]

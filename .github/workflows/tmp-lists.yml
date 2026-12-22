@@ -1,5 +1,5 @@
 name: Read price lists (temporary)
-on: { push: { branches: ['claude/project-thread-a4dvth'], paths: ['tmp/**'] } }
+on: { push: { branches: ['claude/project-thread-a4dvth'], paths: ['tmp/days.json'] } }
 permissions: { contents: read }
 jobs:
   pages:
