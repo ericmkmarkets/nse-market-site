@@ -178,6 +178,7 @@
     else if (a === 'link') linkModal(b.dataset.name);
     else if (a === 'export') exportCsv();
     else if (a === 'brokers') brokersModal();
+    else if (a === 'feerate') feeRateModal(b.dataset.id);
     else if (a === 'rl') { const tr = b.closest('tr'); const open = tr.classList.toggle('open'); $$(`tr[data-parent="${CSS.escape(tr.dataset.sym)}"]`, root).forEach((r) => (r.hidden = !open)); }
   }
 
@@ -294,7 +295,7 @@
     root.append(modalEl); wireLogos(modalEl);
     requestAnimationFrame(() => modalEl.classList.add('show'));
     if (!locked) { modalEl.querySelector('.pf-x').addEventListener('click', closeModal); modalEl.addEventListener('mousedown', (e) => { if (e.target === modalEl) closeModal(); }); }
-    modalEl.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !locked) closeModal(); if (e.key === 'Tab') trap(e); });
+    modalEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (!locked) closeModal(); } if (e.key === 'Tab') trap(e); });
     setTimeout(() => modalEl?.querySelector('input:not([type=hidden]),select,button:not(.pf-x)')?.focus(), 60);
     return modalEl.querySelector('.pf-modal');
   }
@@ -438,17 +439,24 @@
         <div class="pf-row end"><button type="button" class="pill-btn" data-more>Save &amp; add another</button><button class="pf-btn" type="submit">Save</button></div>
       </form>`, { wide: true });
     let kind = 'buy'; let broker = defBroker;
-    brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => (broker = id) });
+    brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; sync(); } });
     const f = m.querySelector('form'); const hint = m.querySelector('.pf-hint');
+    let feesTouched = false; f.fees.addEventListener('input', () => (feesTouched = f.fees.value !== ''));
     const sync = () => {
       const trade = kind === 'buy' || kind === 'sell';
       $$('.trade', m).forEach((x) => (x.hidden = !trade)); m.querySelector('.div').hidden = !(trade || kind === 'dividend');
       m.querySelector('.amt-l').textContent = { buy: 'Total paid (KES)', sell: 'Net received (KES)', deposit: 'Amount deposited (KES)', withdrawal: 'Amount withdrawn (KES)', dividend: 'Dividend received (KES)', fee: 'Charge (KES)' }[kind];
-      if (trade) { const q = +f.qty.value, p = +f.price.value, fe = +f.fees.value || 0; if (q && p) { f.amount.value = (kind === 'buy' ? q * p + fe : q * p - fe).toFixed(2); hint.textContent = `${nq(q)} × ${n2(p)} = KES ${n2(q * p)} ${kind === 'buy' ? '+' : '−'} fees KES ${n2(fe)}`; } else hint.textContent = 'Total fills in from shares × price ± fees. Your contract note shows the exact fees.'; }
+      if (trade) {
+        const q = +f.qty.value, p = +f.price.value; let est = null;
+        if (q && p && !feesTouched && broker) { est = feeEst(broker, q * p, f.date.value); f.fees.value = est.total.toFixed(2); }
+        const fe = +f.fees.value || 0;
+        if (q && p) { f.amount.value = (kind === 'buy' ? q * p + fe : q * p - fe).toFixed(2); hint.textContent = `${nq(q)} × ${n2(p)} = KES ${n2(q * p)} ${kind === 'buy' ? '+' : '−'} fees KES ${n2(fe)}${est ? ` (estimated ${est.pct.toFixed(2)}%, ${BASIS[est.basis] || ''}; type the contract-note figure if it differs)` : ''}`; }
+        else hint.textContent = 'Fees fill in from your broker’s rate and the total from shares × price ± fees. Your contract note shows the exact fees.';
+      }
       else hint.textContent = '';
     };
     $$('.pf-kinds button', m).forEach((b) => b.addEventListener('click', () => { kind = b.dataset.k; $$('.pf-kinds button', m).forEach((x) => x.classList.toggle('on', x === b)); sync(); }));
-    ['qty', 'price', 'fees'].forEach((k) => f[k].addEventListener('input', sync)); sync();
+    ['qty', 'price', 'fees', 'date'].forEach((k) => f[k].addEventListener('input', sync)); sync();
     const save = async (again) => {
       const er = m.querySelector('.pf-err'); er.textContent = '';
       const t = { broker, kind, date: f.date.value, amount: +f.amount.value, note: f.note.value.trim(), source: 'manual' };
@@ -464,13 +472,20 @@
         if (kind === 'sell') { const held = C.compute(S.txns.filter((x) => x.broker === broker && x.date <= t.date)).holdings.find((h) => h.symbol === t.symbol)?.qty || 0; if (held + 1e-9 < t.qty) return (er.textContent = `You only hold ${nq(held)} ${t.symbol} at ${C.brokerById(broker).name} on that date.`); }
       }
       if (!(t.amount > 0)) return (er.textContent = 'Enter the amount.');
-      try { await S.store.add([t]); await reload(); toast(`${KIND_LABEL[kind]} saved`); if (again) { f.qty.value = f.price.value = f.fees.value = f.amount.value = f.note.value = ''; f.symbol.value = ''; sync(); } else closeModal(); }
+      try { await S.store.add([t]); await reload(); toast(`${KIND_LABEL[kind]} saved`); if (again) { feesTouched = false; f.qty.value = f.price.value = f.fees.value = f.amount.value = f.note.value = ''; f.symbol.value = ''; sync(); } else closeModal(); }
       catch (x) { er.textContent = friendly(x); }
     };
     f.addEventListener('submit', (e) => { e.preventDefault(); save(false); });
     m.querySelector('[data-more]').addEventListener('click', () => save(true));
   }
-  const alias = (raw) => { const k = C.cleanName(raw); return (S.profile.aliases || {})[k] || C.resolveTicker(raw, liveSymbols()); };
+  const alias = (raw) => { const k = C.cleanName(raw); const v = (S.profile.aliases || {})[k]; return typeof v === 'string' ? v : C.resolveTicker(raw, liveSymbols()); };
+  // ---------- trading costs ----------
+  // Own rates live in the profile's aliases JSON under '__fees' (no schema change needed).
+  const customFees = () => { const f = (S.profile.aliases || {}).__fees; return f && typeof f === 'object' ? f : {}; };
+  let fitCache = { key: '', fits: {} };
+  const fits = () => { const key = `${S.txns.length}|${S.txns.at(-1)?.id || ''}`; if (fitCache.key !== key) fitCache = { key, fits: C.fitFees(S.txns) }; return fitCache.fits; };
+  const feeEst = (broker, value, date) => C.estimateFee(broker, value, date || C.isoToday(), { custom: customFees(), fit: customFees()[broker] ? null : fits()[broker] });
+  const BASIS = { fitted: 'from your trades', published: 'published rate', cap: 'regulatory maximum', yours: 'your rate' };
 
   // Statement import
   function importModal() {
@@ -570,7 +585,7 @@
 
     const tx = filtered(); const Q = quotes();
     if (!tx.length) { body.innerHTML = `<div class="pf-locked"><h3>No transactions yet</h3><p class="muted">Upload a client statement or add your deposits and trades one by one.</p><div class="pf-row center"><button class="pf-btn" data-act="import">Upload statement</button><button class="pill-btn" data-act="add">Add manually</button></div></div>`; return; }
-    const c = C.compute(tx, Q);
+    const c = C.compute(tx, Q, { feeFor: (b, v) => feeEst(b, v).total });
     const ser = C.series(tx, Q, hist());
     const asOf = S.data?.sections?.equities?.asOf;
     const alloc = allocation(c);
@@ -587,6 +602,7 @@
           <div><span class="muted small">Invested value</span><b>${money(c.invested)}</b></div>
           <div><span class="muted small">Current value</span><b>${money(c.marketValue)}</b></div>
           <div class="full"><span class="muted small">Net gain / loss on holdings</span><b class="${cls(c.unrealised)}">${money(c.unrealised, { sign: true, cur: false })} <small>(${pctTxt(c.openPct)})</small></b></div>
+          ${c.exitFees > 0 ? `<div class="full"><span class="muted small">If you sold everything now (after ≈${money(c.exitFees, { cur: false })} selling fees)</span><b class="${cls(c.marketValue - c.exitFees - c.invested)}">${money(c.marketValue - c.exitFees - c.invested, { sign: true, cur: false })}</b></div>` : ''}
         </div>
       </div>
 
@@ -606,6 +622,8 @@
         <div class="pf-card"><div class="pf-card-h"><h4>Cash &amp; costs</h4></div>${cashBlock(c)}</div>
         <div class="pf-card"><div class="pf-card-h"><h4>Where the gain came from</h4></div>${bridge(c)}</div>
       </div>
+
+      <div class="pf-card"><div class="pf-card-h"><h4>Trading costs by broker</h4></div>${costsTable(tx)}</div>
 
       ${c.warnings.length ? `<div class="pf-card warnbox">${c.warnings.map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}</div>` : ''}
 
@@ -719,10 +737,41 @@
       ${row('<b>Cash at broker</b>', `<b>${money(c.cash)}</b>`)}</div>`;
   }
   function bridge(c) {
-    const items = [['Realised P/L (after fees)', c.realisedTotal], ['Unrealised P/L', c.unrealised], ['Dividends', c.dividends], ['Other income', c.income], ['Other charges', -c.fees.other]].filter(([, v]) => Math.abs(v) > 0.004);
+    const items = [['Share price moves', c.priceGain], ['Trading fees', -c.fees.trading], ['Dividends', c.dividends], ['Other income', c.income], ['Other charges', -c.fees.other]].filter(([, v]) => Math.abs(v) > 0.004);
     const max = Math.max(1, ...items.map(([, v]) => Math.abs(v)));
     return `<div class="pf-bridge">${items.map(([l, v]) => `<div class="pf-br"><span>${l}</span><div class="trk"><i class="${v >= 0 ? 'pos' : 'neg'}" style="--w:${(Math.abs(v) / max * 100).toFixed(1)}%"></i></div><b class="${cls(v)}">${money(v, { sign: true, cur: false })}</b></div>`).join('')}
       <div class="pf-br total"><span>All-time gain</span><div></div><b class="${cls(c.gain)}">${money(c.gain, { sign: true })}</b></div></div>`;
+  }
+  function costsTable(tx) {
+    const by = new Map();
+    for (const t of tx) { if (t.kind !== 'buy' && t.kind !== 'sell') continue; const g = by.get(t.broker) || { n: 0, val: 0, fees: 0, small: 0, smallFees: 0, smallVal: 0 }; const v = +t.qty * +t.price; g.n++; g.val += v; g.fees += +t.fees || 0; if (v < 1000) { g.small++; g.smallFees += +t.fees || 0; g.smallVal += v; } by.set(t.broker, g); }
+    const ids = [...new Set([...by.keys(), ...(S.profile.brokers || [])])];
+    if (!ids.length) return '<div class="empty">No trades yet.</div>';
+    const F = fits();
+    const rows = ids.map((id) => {
+      const g = by.get(id) || { n: 0, val: 0, fees: 0, small: 0 }; const e = feeEst(id, 10000); const e1 = feeEst(id, 1000);
+      const fit = F[id]; const rate = e.basis === 'fitted' ? `${fit.pct.toFixed(2)}% + KES ${n2(fit.fixed)}` : isNum(C.feeSchedule(id, customFees()).allIn) ? `${e.pct.toFixed(2)}% flat` : `${(e.brokerage / 100).toFixed(2)}% + levies`;
+      const smallTxt = g.small ? `<small class="warn-t">${g.small} trade${g.small > 1 ? 's' : ''} under KES 1,000 paid ${(g.smallFees / g.smallVal * 100).toFixed(1)}% on average</small>` : '';
+      return `<tr><td class="l"><span class="pf-bname">${logo(id, 18)}${esc(C.brokerById(id).name)}</span>${smallTxt}</td><td class="hide-sm">${g.n}</td><td class="hide-sm">${money(g.val, { cur: false })}</td><td>${money(g.fees, { cur: false })}</td><td>${g.val ? (g.fees / g.val * 100).toFixed(2) + '%' : '—'}</td>
+        <td class="l"><b>${rate}</b> <button class="pf-link" data-act="feerate" data-id="${esc(id)}" aria-label="Edit ${esc(C.brokerById(id).name)} rate">Edit</button><small class="muted" title="${esc(e.src || '')}">${BASIS[e.basis] || ''} · KES 1,000 trade ≈ ${n2(e1.total)} · round trip on 10,000 ≈ ${n2(2 * e.total)}</small></td></tr>`;
+    }).join('');
+    return `<div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Broker</th><th class="hide-sm">Trades</th><th class="hide-sm">Traded</th><th>Fees paid</th><th>Effective rate</th><th class="l">Rate used for estimates</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function feeRateModal(id) {
+    const cur = customFees()[id] || {}; const sch = C.FEE_SCHEDULES[id]; const fit = fits()[id];
+    const m = modal(`<h3>${esc(C.brokerById(id).name)} charges</h3>
+      <p class="muted small">${esc((fit && fit.ok ? fit.src + ' ' : '') + (sch ? sch.src : 'This broker publishes no retail rate, so the regulatory maximum is used.'))}</p>
+      <form class="pf-form" novalidate><div class="pf-grid2">
+        <label class="pf-f"><span>Brokerage commission (%) — levies are added</span><input class="input" name="b" type="number" min="0" max="5" step="0.01" value="${isNum(cur.brokerage) ? cur.brokerage : ''}" placeholder="e.g. 1.20"></label>
+        <label class="pf-f"><span>…or one flat all-in rate (%)</span><input class="input" name="a" type="number" min="0" max="5" step="0.01" value="${isNum(cur.allIn) ? cur.allIn : ''}" placeholder="e.g. 1.00"></label>
+      </div><p class="muted tiny">Every NSE trade also pays levies of ${C.levies(C.isoToday()).total.toFixed(2)}% (NSE 0.12, CMA 0.12, CDSC ${C.levies(C.isoToday()).parts['CDSC levy'].toFixed(2)}, investor funds 0.02; CDSC rises to 0.12% on 1 Jan 2027) and KES 2 stamp duty per KES 10,000. Leave both empty to go back to the default. This only changes estimates (new manual trades, selling costs); fees you already recorded stay as they are.</p>
+      <div class="pf-row end"><button class="pf-btn" type="submit">Save</button></div></form>`);
+    m.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault(); const f = e.target; const b = f.b.value === '' ? null : +f.b.value, a = f.a.value === '' ? null : +f.a.value;
+      const all = { ...customFees() }; if (isNum(a)) all[id] = { allIn: a }; else if (isNum(b)) all[id] = { brokerage: b }; else delete all[id];
+      S.profile.aliases = { ...(S.profile.aliases || {}), __fees: all };
+      try { await S.store.saveProfile(S.profile); } catch (x) { toast(friendly(x)); } closeModal(); draw();
+    });
   }
   function txTable(tx) {
     const list = C.sortTx(tx).reverse().filter((t) => S.txKind === 'all' || t.kind === S.txKind);
