@@ -25,3 +25,28 @@ jobs:
       - run: node --check workers/refresh-timer/index.js
       - run: node test/portfolio-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
+  # TEMPORARY: checks the asset history against the real sheet, Yahoo and CBK from a runner
+  probe:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          PAGES_URL: https://ericmkmarkets.github.io/nse-market-site
+          OUT: /tmp/out/data/latest.json
+          CONFIG_OUT: /tmp/out/cfg.js
+        run: |
+          time node scripts/fetch-data.mjs > /tmp/log.txt 2>&1 || true
+          grep -E "assets|warning|Data snapshot" /tmp/log.txt | grep -v "^::notice" | cut -c1-900 | head -40 | sed 's/::warning:://' | awk '{printf "%s%%0A", $0}' | sed 's/^/::notice title=log::/' ; echo
+          node -e '
+          const fs=require("fs"),D="/tmp/out/data/assets/";const I=JSON.parse(fs.readFileSync(D+"index.json"));
+          const L=I.items.map(x=>{const j=JSON.parse(fs.readFileSync(D+x.f));let big=0,at="";for(let i=1;i<j.c.length;i++){const r=Math.abs(j.c[i]/j.c[i-1]-1);if(r>big&&x.id.slice(0,3)!=="cbk"){big=r;at=j.d[i]}}return `${x.id} ${x.n} ${x.first} ${x.last} ${j.c.at(-1)} jump ${(big*100).toFixed(0)}% ${at}`});
+          for(let i=0;i<L.length;i+=45)console.log(`::notice title=series ${i}::`+L.slice(i,i+45).join("%0A"))'
+          du -sh /tmp/out/data/assets
+      - uses: actions/upload-artifact@v4
+        with: { name: data, path: /tmp/out/data, retention-days: 1 }
