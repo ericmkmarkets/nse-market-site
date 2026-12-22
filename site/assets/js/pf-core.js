@@ -34,6 +34,10 @@
     { id: 'sterling', name: 'Sterling Capital', domain: 'sterlingib.com', color: '#8B6D2F' },
     { id: 'suntra', name: 'Suntra Investment Bank', domain: 'suntra.co.ke', color: '#F2A900' },
     { id: 'victoria', name: 'Victoria Wealth Management', domain: 'victoriabank.co.ke', color: '#6A1B9A' },
+    // Apps and newer licensees that place NSE orders for retail clients
+    { id: 'hisa', name: 'Hisa (app)', domain: 'hisa.co', color: '#0F9D58' },
+    { id: 'dosikaa', name: 'Dosikaa (app)', domain: 'dosikaa.com', color: '#1565C0' },
+    { id: 'fintrust', name: 'Fintrust Securities', domain: 'fintrust.co.ke', color: '#0B4F6C' },
   ];
   const brokerById = (id) => BROKERS.find((b) => b.id === id) || { id, name: String(id || 'Unknown broker').replace(/^custom:/, ''), domain: '', color: '#5A544B' };
 
@@ -189,10 +193,70 @@
   }
   const sortTx = (txns) => [...txns].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (ORDER[a.kind] - ORDER[b.kind]) || ((a.seq ?? 0) - (b.seq ?? 0)));
 
+  // ---------- trading costs ----------
+  /* What one NSE equity trade costs, as % of the deal value (shares x price), plus stamp duty.
+     Statutory levies are the same at every broker; only brokerage differs.
+     CDSC levy goes from 0.08% to 0.12% on 1 Jan 2027 (Legal Notice 197 of 2025). */
+  const CDSC_RISE = '2027-01-01';
+  function levies(date) {
+    const cdsc = (date || isoToday()) >= CDSC_RISE ? 0.12 : 0.08;
+    const parts = { 'NSE levy': 0.12, 'CMA levy': 0.12, 'CDSC levy': cdsc, 'Investor compensation fund': 0.01, 'CDSC guarantee fund': 0.01 };
+    return { parts, total: Object.values(parts).reduce((a, b) => a + b, 0) };
+  }
+  // Stamp duty on the contract note: KES 2 per KES 10,000 (or part) of deal value.
+  const stampDuty = (value) => (value > 0 ? 2 * Math.ceil(value / 10000) : 0);
+  /* Brokerage by broker. basis: 'fitted' = worked out from real contract notes, 'published' = the firm's or a
+     review site's published rate, 'cap' = regulatory maximum (used when the firm publishes no retail rate). */
+  const CAP = { brokerage: (v) => (v <= 100000 ? 1.76 : 1.5), basis: 'cap', src: 'Regulatory maximum: 1.76% up to KES 100,000, negotiable (≤1.5%) above. Edit it to your contract-note rate.' };
+  const FEE_SCHEDULES = {
+    'aib-axys': { brokerage: 1.30, basis: 'fitted', src: 'AIB-AXYS: 1.30% brokerage + levies + KES 2 stamp duty, worked out from AIB-AXYS contract notes (2026).' },
+    ziidi: { brokerage: 1.14, basis: 'published', src: 'Ziidi Trader (M-PESA): 1.14% brokerage + levies + stamp duty (kenyammfcalculator.co.ke, Sep 2026).' },
+    hisa: { allIn: 1.0, basis: 'published', src: 'Hisa: flat 1% per trade, levies included (Kenyan Wall Street, Aug 2026). Another review quotes ~0.5% plus a monthly fee, so check your app.' },
+  };
+  const feeSchedule = (brokerId, custom) => {
+    const c = custom && custom[brokerId];
+    if (c && (isNum(c.brokerage) || isNum(c.allIn))) return { ...c, basis: 'yours', src: 'Your own rate.' };
+    return FEE_SCHEDULES[brokerId] || CAP;
+  };
+  /* Estimated cost of one trade. fit (from fitFees) wins over the schedule because it is what this
+     client actually paid. Returns { total, brokerage, levies, stamp, pct }. */
+  function estimateFee(brokerId, value, date, { custom, fit } = {}) {
+    value = Math.abs(+value || 0);
+    if (!value) return { total: 0, brokerage: 0, levies: 0, stamp: 0, pct: 0, basis: 'none' };
+    const L = levies(date);
+    if (fit && fit.ok) { const t = fit.fixed + fit.pct / 100 * value + (date >= CDSC_RISE && !fit.post ? 0.04 / 100 * value : 0); return { total: r2(t), brokerage: null, levies: r2(L.total / 100 * value), stamp: stampDuty(value), pct: t / value * 100, basis: 'fitted', src: fit.src }; }
+    const sch = feeSchedule(brokerId, custom);
+    if (isNum(sch.allIn)) { const t = sch.allIn / 100 * value; return { total: r2(t), brokerage: r2(t), levies: 0, stamp: 0, pct: sch.allIn, basis: sch.basis, src: sch.src }; }
+    const bp = typeof sch.brokerage === 'function' ? sch.brokerage(value) : sch.brokerage;
+    const b = bp / 100 * value, l = L.total / 100 * value, st = stampDuty(value);
+    return { total: r2(b + l + st), brokerage: r2(b), levies: r2(l), stamp: st, pct: (b + l + st) / value * 100, basis: sch.basis, src: sch.src };
+  }
+  /* Learn a broker's real charges from the client's own trades: fee = fixed + pct% x value (least squares).
+     Needs 4+ trades with fees and a spread of sizes; ok only if every trade is within max(KES 0.5, 3%). */
+  function fitFees(txns) {
+    const out = {};
+    const by = new Map();
+    for (const t of txns) { if ((t.kind !== 'buy' && t.kind !== 'sell') || !(+t.fees > 0) || !(+t.qty > 0) || !(+t.price > 0)) continue; const b = t.broker || ''; (by.get(b) || by.set(b, []).get(b)).push({ v: +t.qty * +t.price, f: +t.fees, d: t.date }); }
+    for (const [b, pts] of by) {
+      const n = pts.length; if (n < 4) continue;
+      const sx = pts.reduce((a, p) => a + p.v, 0), sy = pts.reduce((a, p) => a + p.f, 0), sxx = pts.reduce((a, p) => a + p.v * p.v, 0), sxy = pts.reduce((a, p) => a + p.v * p.f, 0);
+      const den = n * sxx - sx * sx; if (den <= 0 || Math.max(...pts.map((p) => p.v)) < 2 * Math.min(...pts.map((p) => p.v))) continue;
+      let slope = (n * sxy - sx * sy) / den, fixed = (sy - slope * sx) / n;
+      if (fixed < 0) { fixed = 0; slope = sxy / sxx; }
+      const err = Math.max(...pts.map((p) => Math.abs(p.f - (fixed + slope * p.v))));
+      const ok = pts.every((p) => Math.abs(p.f - (fixed + slope * p.v)) <= Math.max(0.5, p.f * 0.03));
+      const pct = slope * 100; const lev = levies(pts[pts.length - 1].d).total;
+      const post = pts.some((p) => p.d >= CDSC_RISE);
+      out[b] = { ok, n, pct: +pct.toFixed(4), fixed: +fixed.toFixed(2), maxErr: r2(err), post, brokerage: +(pct - lev).toFixed(2),
+        src: `From your ${n} trades: ${pct.toFixed(2)}% of value + KES ${fixed.toFixed(2)} per trade (within KES ${err.toFixed(2)}).` };
+    }
+    return out;
+  }
+
   /* quotes: Map symbol -> { p, c, pc, pct, sec, h:[closes], name }
      Average-cost method (as Kenyan broker apps report "invested value"): buy fees are added to cost,
      sale fees are taken from proceeds, so realised P/L = net proceeds - average cost of the shares sold. */
-  function compute(txns, quotes = new Map()) {
+  function compute(txns, quotes = new Map(), opts = {}) {
     const pos = new Map(); // broker|symbol -> {qty,cost,...}
     const realised = []; const warnings = [];
     let cash = 0, deposits = 0, withdrawals = 0, tradeFees = 0, otherFees = 0, income = 0, dividends = 0, bought = 0, sold = 0;
@@ -204,15 +268,17 @@
       else if (t.kind === 'fee') otherFees += a; else if (t.kind === 'income') income += a; else if (t.kind === 'dividend') dividends += a;
       if (t.kind !== 'buy' && t.kind !== 'sell') continue;
       const sym = t.symbol || cleanName(t.name); const key = `${t.broker || ''}|${sym}`;
-      const p = pos.get(key) || { symbol: sym, name: t.name || sym, broker: t.broker || '', qty: 0, cost: 0, first: t.date, lots: 0 };
+      const p = pos.get(key) || { symbol: sym, name: t.name || sym, broker: t.broker || '', qty: 0, cost: 0, bfees: 0, first: t.date, lots: 0 };
       tradeFees += +t.fees || 0; if (t.price) lastPrice.set(sym, { p: +t.price, date: t.date });
-      if (t.kind === 'buy') { if (p.qty <= 1e-9) p.first = t.date; p.qty += +t.qty; p.cost += a; p.lots++; bought += +t.qty * +t.price; }
+      if (t.kind === 'buy') { if (p.qty <= 1e-9) p.first = t.date; p.qty += +t.qty; p.cost += a; p.bfees += +t.fees || 0; p.lots++; bought += +t.qty * +t.price; }
       else {
         sold += +t.qty * +t.price;
         const q = +t.qty; let cost;
-        if (p.qty + 1e-9 < q) { warnings.push(`${sym}: sold ${q} on ${t.date} but only ${fmtQ(p.qty)} were bought before that date in ${brokerById(t.broker).name}. Add the earlier purchase so the profit is right.`); cost = p.qty > 0 ? p.cost : 0; p.qty = 0; p.cost = 0; }
-        else { cost = p.qty ? (p.cost / p.qty) * q : 0; p.qty -= q; p.cost -= cost; if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; } }
-        realised.push({ date: t.date, symbol: sym, name: t.name || sym, broker: t.broker || '', qty: q, price: +t.price, proceeds: a, fees: +t.fees || 0, cost: r2(cost), pl: r2(a - cost), plPct: cost ? (a - cost) / cost * 100 : null, held: daysBetween(p.first, t.date) });
+        let bf;
+        if (p.qty + 1e-9 < q) { warnings.push(`${sym}: sold ${q} on ${t.date} but only ${fmtQ(p.qty)} were bought before that date in ${brokerById(t.broker).name}. Add the earlier purchase so the profit is right.`); cost = p.qty > 0 ? p.cost : 0; bf = p.qty > 0 ? p.bfees : 0; p.qty = 0; p.cost = 0; p.bfees = 0; }
+        else { const sh = p.qty ? q / p.qty : 0; cost = p.cost * sh; bf = p.bfees * sh; p.qty -= q; p.cost -= cost; p.bfees -= bf; if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; p.bfees = 0; } }
+        const sf = +t.fees || 0;
+        realised.push({ date: t.date, symbol: sym, name: t.name || sym, broker: t.broker || '', qty: q, price: +t.price, proceeds: a, fees: sf, buyFees: r2(bf), cost: r2(cost), pl: r2(a - cost), plPct: cost ? (a - cost) / cost * 100 : null, pricePL: r2(a + sf - (cost - bf)), held: daysBetween(p.first, t.date) });
       }
       pos.set(key, p);
     }
@@ -220,8 +286,8 @@
     const bySym = new Map();
     for (const p of pos.values()) {
       if (p.qty <= 1e-9) continue;
-      const s = bySym.get(p.symbol) || { symbol: p.symbol, name: p.name, brokers: new Set(), qty: 0, cost: 0, first: p.first };
-      s.qty += p.qty; s.cost += p.cost; s.brokers.add(p.broker); if (p.first < s.first) s.first = p.first; bySym.set(p.symbol, s);
+      const s = bySym.get(p.symbol) || { symbol: p.symbol, name: p.name, brokers: new Set(), qty: 0, cost: 0, bfees: 0, parts: [], first: p.first };
+      s.qty += p.qty; s.cost += p.cost; s.bfees += p.bfees; s.parts.push({ broker: p.broker, qty: p.qty }); s.brokers.add(p.broker); if (p.first < s.first) s.first = p.first; bySym.set(p.symbol, s);
     }
     let invested = 0, marketValue = 0, today = 0, todayBase = 0;
     const holdings = [...bySym.values()].map((s) => {
@@ -230,9 +296,14 @@
       const value = price !== null ? s.qty * price : s.cost;
       const day = q && isNum(q.c) ? s.qty * q.c : 0;
       invested += s.cost; marketValue += value; today += day; if (q && isNum(q.pc)) todayBase += s.qty * q.pc;
-      return { ...s, brokers: [...s.brokers], avg: s.cost / s.qty, price, priceSrc: q && isNum(q.p) ? 'live' : lp ? `last trade ${lp.date}` : 'cost', value, upl: value - s.cost, uplPct: s.cost ? (value - s.cost) / s.cost * 100 : null, day, dayPct: q && isNum(q.pct) ? q.pct : null, sec: q?.sec || '' };
+      // cost to sell everything today, broker by broker (estimate)
+      const exit = opts.feeFor && price !== null ? s.parts.reduce((x, pt) => x + opts.feeFor(pt.broker, pt.qty * price), 0) : 0;
+      const { parts, ...rest } = s;
+      return { ...rest, brokers: [...s.brokers], buyFees: r2(s.bfees), priceGain: r2(value - (s.cost - s.bfees)), exitFees: r2(exit), netIfSold: r2(value - exit), netUpl: r2(value - exit - s.cost), avg: s.cost / s.qty, price, priceSrc: q && isNum(q.p) ? 'live' : lp ? `last trade ${lp.date}` : 'cost', value, upl: value - s.cost, uplPct: s.cost ? (value - s.cost) / s.cost * 100 : null, day, dayPct: q && isNum(q.pct) ? q.pct : null, sec: q?.sec || '' };
     }).sort((a, b) => b.value - a.value);
     const realisedTotal = realised.reduce((x, r) => x + r.pl, 0);
+    const exitFees = holdings.reduce((x, h) => x + h.exitFees, 0);
+    const priceGain = realised.reduce((x, r) => x + r.pricePL, 0) + holdings.reduce((x, h) => x + h.priceGain, 0);
     const netContrib = deposits - withdrawals;
     const accountValue = cash + marketValue;
     const gain = accountValue - netContrib;
@@ -243,6 +314,7 @@
       holdings, realised, realisedTotal: r2(realisedTotal), invested: r2(invested), marketValue: r2(marketValue), unrealised: r2(marketValue - invested),
       openPct: invested ? (marketValue - invested) / invested * 100 : null,
       accountValue: r2(accountValue), gain: r2(gain), gainPct: netContrib > 0 ? gain / netContrib * 100 : (deposits ? gain / deposits * 100 : null),
+      priceGain: r2(priceGain), exitFees: r2(exitFees),
       today: r2(today), todayPct: todayBase ? today / todayBase * 100 : null, warnings,
       first: txns.length ? sortTx(txns)[0].date : null,
     };
@@ -283,6 +355,6 @@
   // Template CSV people can fill for brokers whose statements we don't read yet (e.g. Ziidi).
   const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA\n`;
 
-  const API = { BROKERS, brokerById, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.PFCore = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -57,4 +57,23 @@ assert.equal(gc.realisedTotal, 355.4);
 const s = P.series(tx, quotes, new Map(), '2026-03-20');
 assert.equal(s[0].date, '2026-01-05');
 assert.equal(s.at(-1).value, 9478.9);
+
+// ---------- trading costs ----------
+for (const id of ['faida', 'hisa', 'dosikaa', 'fintrust', 'ziidi']) assert.ok(P.BROKERS.some((b) => b.id === id), id);
+assert.equal(new Set(P.BROKERS.map((b) => b.id)).size, P.BROKERS.length, 'broker ids unique');
+assert.equal(P.levies('2026-12-31').total.toFixed(2), '0.34');
+assert.equal(P.levies('2027-01-01').total.toFixed(2), '0.38'); // CDSC 0.08 -> 0.12
+assert.equal(P.stampDuty(9999), 2); assert.equal(P.stampDuty(10001), 4);
+assert.equal(P.estimateFee('ziidi', 1000, '2026-12-01').total, 16.8); // 1.14% + 0.34% + KES 2
+assert.equal(P.estimateFee('aib-axys', 5000, '2026-12-01').total, 84); // 1.30% + 0.34% + KES 2
+assert.equal(P.estimateFee('hisa', 5000, '2026-12-01').total, 50);
+assert.equal(P.estimateFee('faida', 1000, '2026-12-01').basis, 'cap');
+assert.equal(P.estimateFee('faida', 1000, '2026-12-01', { custom: { faida: { brokerage: 1.2 } } }).total, 17.4);
+// fitted rate recovers fee = 2 + 1.64% x value
+const synth = [500, 900, 2500, 4000, 8000].map((v, i) => ({ broker: 'x', kind: 'buy', date: '2026-05-0' + (i + 1), qty: v / 10, price: 10, fees: Math.round((2 + 0.0164 * v) * 100) / 100 }));
+const fx = P.fitFees(synth).x; assert.ok(fx.ok); assert.ok(Math.abs(fx.pct - 1.64) < 0.01); assert.ok(Math.abs(fx.fixed - 2) < 0.05);
+// price moves - trading fees = realised + unrealised; exit fees estimated per broker
+const cf = P.compute(tx, quotes, { feeFor: (b, v) => P.estimateFee(b, v, '2026-12-01').total });
+assert.equal(Math.round((cf.priceGain - cf.fees.trading) * 100) / 100, Math.round((cf.realisedTotal + cf.unrealised) * 100) / 100);
+assert.ok(cf.exitFees > 0 && cf.holdings.every((h) => h.netIfSold < h.value));
 console.log('portfolio engine: all checks passed');

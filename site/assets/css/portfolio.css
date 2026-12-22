@@ -241,3 +241,7 @@ body.pf-on { overflow: hidden; }
 .pf-hello { margin: 0; font: italic 500 15px var(--serif); color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; animation: pfIn .5s var(--ease) both; }
 .pf-hello:empty { display: none; }
 @media (max-width: 720px) { .pf-hello { order: 3; max-width: 100%; flex-basis: 100%; } }
+
+/* Trading costs by broker */
+.pf-t td.l > small { display: block; margin-top: 2px; font-size: 11px; }
+.pf-t td.l .pf-bname + small { margin-top: 4px; }
