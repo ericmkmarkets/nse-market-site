@@ -45,3 +45,10 @@ Notes
 - The push signing key is made on first use and stays in `alert_state`. Deleting it silently breaks every
   registered phone until each one switches Phone off and on again.
 - Is it running? `select * from alert_state where key = 'last_run'`. Rules are tested by `node test/alerts-test.mjs`.
+- An alert that fails to send is tried again, only on the channel that failed, for about five hours
+  (`tries`, `push_result` and `email_result` in `alert_log`). Test alerts are limited to 10 a person and 40 in total a day.
+- `functions/watchdog` runs from its own job (`site-watchdog`, every 10 minutes) and tells the owner's phone, or email if the
+  phone cannot be reached, when prices, the site's updates, the alerts or the daily report stop on a trading day, and when they
+  are back. `migrations/20261223_alerts_watchdog.sql` creates the job and says how to set the owner. Deploy it like `alerts`.
+  Its last look is `select * from alert_state where key = 'health'`. It runs on Supabase, so it cannot report Supabase itself being down.
+  Rules are tested by `node test/watchdog-test.mjs`.
