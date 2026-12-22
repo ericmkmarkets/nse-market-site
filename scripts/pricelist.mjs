@@ -88,8 +88,9 @@ export function parseIndexText(headText, lineText = headText) {
   const names = [['NASI', /ALL\s*SHARE/i], ['NSE 20', /NSE\s*20/i], ['NSE 25', /NSE\s*25/i], ['NSE 10', /NSE\s*10/i], ['NSE Banking', /BANKING\s*SECTOR/i]];
   const heads = String(headText).split('\n').map((l) => names.find(([, re]) => re.test(l))?.[0]).filter(Boolean);
   const lines = String(lineText).split('\n').map((l) => /(up|down|unchanged)?\W*([\d,.]*)\s*(?:points?)?\s*to\s*close\s*at\s*([\d,]+\.\d{2})/i.exec(l)).filter(Boolean);
-  const out = {}; if (!heads.length || heads.length !== lines.length) return out; // never guess which number belongs to which index
-  heads.forEach((n, i) => {
+  // The box has had the same five lines in the same order on every list, and OCR often skips the white-on-grey headings.
+  const order = lines.length === names.length ? names.map(([n]) => n) : heads.length === lines.length ? heads : [];
+  const out = {}; order.forEach((n, i) => {
     const m = lines[i]; const level = +m[3].replace(/,/g, ''); const size = +m[2].replace(/,/g, '');
     const c = !m[1] || !Number.isFinite(size) || (!size && !/unch/i.test(m[1])) ? null : /down/i.test(m[1]) ? -size : size;
     if (level > 0 && (c === null || Math.abs(c) < level * 0.1)) out[n] = { l: level, c };
@@ -212,17 +213,18 @@ async function fetchPdf(url) {
 /**
  * Bring the official record up to date.
  *   store    previous data/official.json (or null)
- *   days     trading days that should have a record (yyyy-mm-dd, ascending); at most `max` missing lists are read per run
+ *   days     trading days that should have a record (yyyy-mm-dd, ascending); the last 12 are checked, at most `max` lists are read per run
  *   feed     { day, regular, rows:[{s,p,pc}] } the live feed: last trades of `day`, and pc = official close of the session before
  */
 export async function updateOfficial({ store, days, feed, max = 3, log = () => {}, warn = () => {}, getPdf = fetchPdf, read = readPriceList }) {
   const out = store?.schema === 1 ? store : { schema: 1, days: {} };
   let changed = false, tried = 0;
-  for (const day of [...days].sort()) {
+  for (const day of [...days].sort().slice(-12)) {
     if (out.days[day]?.url || tried >= max) continue;
     try {
-      const f = await getPdf(listUrl(day)); tried++;
+      const f = await getPdf(listUrl(day));
       if (!f) { log(`price list ${day}: not posted yet`); continue; }
+      tried++;
       const r = await read(f.pdf, { log });
       const pd = dayBefore(out.days, day); const adjacent = pd && days.includes(pd) && !days.some((d) => d > pd && d < day);
       const prev = adjacent ? closesOf(out.days[pd]) : {};
@@ -230,6 +232,7 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
       const dm = dateMatches(r.dateText, day);
       if (dm === false || (dm === null && !(same.length >= 30 && agree / same.length > 0.85))) throw new Error(`date on the list ("${r.dateText}") does not match`);
       const v = validateRows(r.raw, { prev });
+      if (adjacent) for (const [k, x] of Object.entries(r.idx)) { const p = out.days[pd].idx?.[k]?.l; if (p && x.c !== null && Math.abs(x.l - x.c - p) > 0.021) { log(`price list ${day}: ${k} ${x.l} (${x.c}) does not follow from ${p}, left out`); delete r.idx[k]; } }
       const n = Object.keys(v.rows).length; if (n < 45) throw new Error(`only ${n} usable rows`);
       if (v.rejected.length) log(`price list ${day}: left out ${v.rejected.join('; ')}`);
       const old = out.days[day]?.rows || {}; for (const [s, x] of Object.entries(old)) { if (!v.rows[s]) v.rows[s] = x; }
@@ -254,4 +257,27 @@ export function confirmWithFeed(out, days, feed, log = () => {}) {
     else if (r[5] === 1) { log(`${s} ${day}: list read ${r[0]}, feed previous close ${c}; using the feed`); r[0] = c; r[5] = 3; changed = true; }
   }
   return changed;
+}
+
+/** After the list is out, a day's price is the official close; the last trade is kept as `last`. */
+export function applyToEquities(section, store) {
+  const day = String(section?.asOf || '').slice(0, 10); const rec = store?.days?.[day]; if (!rec?.url) return false;
+  for (const r of section.rows) {
+    const o = rec.rows[r.s]; if (!o) continue;
+    const pc = o[1] > 0 ? o[1] : r.pc; r.last = r.p; r.p = o[0]; if (o[4] !== null) r.vol = o[4];
+    if (pc > 0) { r.pc = pc; r.c = +(o[0] - pc).toFixed(4); r.pct = +((o[0] / pc - 1) * 100).toFixed(4); }
+  }
+  section.official = { day, publishedAt: rec.publishedAt || null };
+  return true;
+}
+/** Replace last-trade values in the archived series ({dates, series}) with official closes. */
+export function applyToSeries(hist, store) {
+  if (!hist?.series || !store?.days) return;
+  hist.dates.forEach((d, i) => { const rec = store.days[String(d).slice(0, 10)]; if (rec) for (const [s, v] of Object.entries(hist.series)) if (rec.rows[s]) v[i] = rec.rows[s][0]; });
+}
+/** Index rows of the newest list, in the shape mergeIndices() takes, plus the levels of earlier lists. */
+export function indexRows(store) {
+  const days = Object.keys(store?.days || {}).filter((d) => Object.keys(store.days[d].idx || {}).length).sort(); const day = days[days.length - 1]; if (!day) return [];
+  const rec = store.days[day];
+  return Object.entries(rec.idx).map(([name, x]) => ({ name, level: x.l, chg: x.c, pct: x.c !== null ? +((x.c / (x.l - x.c)) * 100).toFixed(4) : null, asOf: day, src: 'NSE price list', upd: rec.readAt, levels: days.map((d) => store.days[d].idx[name]?.l ?? null) }));
 }
