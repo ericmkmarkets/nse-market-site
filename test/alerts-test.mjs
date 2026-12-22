@@ -103,4 +103,8 @@ assert.ok(calls <= 10); assert.deepEqual(Object.keys(sn.items), ['SCOM']);
 assert.equal(await buildStockNews({ prev: sn, now: now0 + 10 * 60e3, getter: () => assert.fail('too soon') }), sn);
 const bad = await buildStockNews({ prev: sn, now: now0 + 40 * 60e3, pause: 0, getter: async () => { throw new Error('HTTP 503'); } });
 assert.equal(bad.fetchedAt, sn.fetchedAt); assert.equal(bad.items.SCOM.length, 1, 'kept when the search fails');
+// TRFC is the TRIFIC dollar REIT; TransCentury trades as TCL
+assert.ok(mentions('TRFC', 'TRIFIC REIT pays first distribution'));
+assert.ok(!mentions('TRFC', 'TransCentury creditors meet'));
+assert.ok(mentions('TCL', 'TransCentury creditors meet'));
 console.log('alert rules: all checks passed');

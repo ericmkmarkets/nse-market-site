@@ -27,7 +27,7 @@ export const NEWS_WORDS = {
   QMRT: ['Quickmart', 'QuickMart'], SASN: ['Sasini'], SBIC: ['Stanbic Holdings', 'Stanbic Bank Kenya', 'Stanbic Kenya'], SCAN: ['Scangroup'],
   SCBK: ['Standard Chartered Kenya', 'StanChart Kenya', 'Standard Chartered Bank Kenya'], SCOM: ['Safaricom', 'M-Pesa', 'M-PESA'],
   SGL: ['Standard Group'], SKL: ['Shri Krishana'], SLAM: ['Sanlam Kenya', 'Sanlam Allianz'], SMER: ['Sameer Africa'],
-  TOTL: ['TotalEnergies Marketing Kenya', 'TotalEnergies Kenya'], TPSE: ['TPS Eastern', 'Serena Hotels'], TRFC: ['TransCentury'],
+  TOTL: ['TotalEnergies Marketing Kenya', 'TotalEnergies Kenya'], TPSE: ['TPS Eastern', 'Serena Hotels'], TRFC: ['TRIFIC'], TCL: ['TransCentury', 'Trans-Century'],
   UCHM: ['Uchumi'], UMME: ['Umeme'], UNGA: ['Unga Group'], WTK: ['Williamson Tea'], BAMB: ['Bamburi'], XPRS: ['Express Kenya'],
   HBE: ['Homeboyz Entertainment'], ILAM: ['ILAM Fahari', 'Fahari I-REIT'], LAPR: ['Laptrust Imara', 'Imara I-REIT'],
 };
