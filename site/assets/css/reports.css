@@ -1,0 +1,18 @@
+/* Market Pulse: daily email and on-demand report dialogs (colours and controls come from style.css / portfolio.css) */
+.rp-pick { border: 0; margin: 14px 0 8px; padding: 0; display: grid; gap: 8px; }
+.rp-pick legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.rp-pick label { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); cursor: pointer; }
+.rp-pick label:has(:checked) { border-color: var(--accent); }
+.rp-pick input { margin: 3px 0 0; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.rp-pick b { display: block; font-weight: 600; font-size: 14px; }
+.rp-pick small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.rp-state { margin: 10px 0 0; font-size: 14px; font-weight: 600; }
+.rp-state.on { color: var(--up); }
+.rp-busy { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; font-size: 13px; }
+.rp-busy i { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: rpSpin .9s linear infinite; }
+@keyframes rpSpin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .rp-busy i { animation-duration: 3s; } }
+.rp-list h4 { margin: 20px 0 0; font-size: 14px; }
+.rp-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.rp-row span:last-child { display: flex; gap: 16px; }
+.rp-unsub { z-index: 120; }
