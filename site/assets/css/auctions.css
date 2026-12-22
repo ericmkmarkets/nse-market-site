@@ -1,6 +1,6 @@
 /* Treasury bond auctions (auctions.js). Colours and type come from the theme variables. */
-.au-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 0 40px; }
-.au-card { font-family: var(--ui); padding: 12px 0 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.au-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px; }
+.au-card { font-family: var(--ui); padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); box-shadow: var(--lift); font-size: 14px; }
 .au-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; margin-bottom: 6px; color: var(--muted); }
 .au-head h4 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
 .au-head b { font-size: 17px; font-weight: 600; color: var(--text); }

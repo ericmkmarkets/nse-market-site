@@ -41,6 +41,18 @@ export const LISTED = {
   GLD: ['ZAE000060067', 'ABSA New Gold ETF'], SMWF: ['ZAE000246104', 'Satrix MSCI World Feeder ETF'], WSAB: ['KE9940002216', 'Wall Street Africa Banking ETF'], DNTE: ['KE9940002109', 'Dangote PRP GDR'],
 };
 
+// Counters marked S (suspended) in the "Trading status" column of the 22 Dec 2026 list, with the sector heading they are printed under
+const SUSPENDED = { DCON: 'Commercial & Services', ARM: 'Construction & Allied', BAMB: 'Construction & Allied', CABL: 'Construction & Allied', TCL: 'Investment', MSC: 'Manufacturing & Allied' };
+/** Suspended now: the known ones, plus any marked S since, less any that has traded since. One letter is easy for OCR to miss, so a missing S alone does not clear a counter. */
+export function suspendedNow(store) {
+  const set = new Set(Object.keys(SUSPENDED)); const last = {};
+  for (const d of Object.keys(store?.days || {}).sort()) {
+    const { rows = {}, susp = [] } = store.days[d]; susp.forEach((s) => set.add(s));
+    for (const [s, r] of Object.entries(rows)) { if (r[4] > 0) set.delete(s); if (r[0] > 0) last[s] = r[0]; }
+  }
+  return [...set].sort().map((s) => ({ s, name: LISTED[s]?.[1].replace(/\s+Ord\b.*$/i, '') || s, sec: SUSPENDED[s] || null, p: last[s] ?? null }));
+}
+
 /** NSE price tick at a price level (observed on the price lists; used only to reject misreads). */
 export const tick = (p) => (p < 5 ? 0.01 : p < 10 ? 0.02 : p < 50 ? 0.05 : p < 500 ? 0.25 : p < 1000 ? 1 : 5);
 const onTick = (p) => { const t = tick(p); return Math.abs(p / t - Math.round(p / t)) < 1e-6 * Math.max(1, p / t); };
@@ -74,7 +86,7 @@ export function parseRows(words, W) {
     const isin = normIsin(pick(0.36, 0.435, 'x0')); const name = normName(pick(0.138, 0.365, 'x0'));
     if (isin.length < 9 || name.length < 6) continue;
     const cell = {}; for (const [k, [a, b]] of Object.entries(COL)) cell[k] = pick(a, b);
-    const row = { high: price(cell.high), low: price(cell.low), close: price(cell.close), prev: price(cell.prev), vol: /\d/.test(cell.vol) ? +cell.vol.replace(/[^0-9]/g, '') : 0, status: pick(0.43, 0.5, 'x0').replace(/[^a-zA-Z*]/g, '').toLowerCase() };
+    const row = { high: price(cell.high), low: price(cell.low), close: price(cell.close), prev: price(cell.prev), vol: /\d/.test(cell.vol) ? +cell.vol.replace(/[^0-9]/g, '') : 0, status: pick(0.43, 0.5, 'x0').replace(/^[5$]$/, 's').replace(/[^a-zA-Z*]/g, '').toLowerCase() };
     for (const [s, [i, n]] of Object.entries(LISTED)) { const nn = normName(n); const score = sim(isin.slice(0, 12), i) + sim(name.slice(0, nn.length), nn); if (score > 1.35) cand.push({ s, score, row, ws }); }
   }
   cand.sort((a, b) => b.score - a.score);
@@ -236,7 +248,7 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
       const n = Object.keys(v.rows).length; if (n < 45) throw new Error(`only ${n} usable rows`);
       if (v.rejected.length) log(`price list ${day}: left out ${v.rejected.join('; ')}`);
       const old = out.days[day]?.rows || {}; for (const [s, x] of Object.entries(old)) { if (!v.rows[s]) v.rows[s] = x; }
-      out.days[day] = { url: listUrl(day), publishedAt: f.publishedAt, readAt: new Date().toISOString(), idx: r.idx, ...r.totals, rows: v.rows };
+      out.days[day] = { url: listUrl(day), publishedAt: f.publishedAt, readAt: new Date().toISOString(), idx: r.idx, ...r.totals, rows: v.rows, susp: Object.entries(r.raw).filter(([s, x]) => x.status === 's' && !x.vol && LISTED[s]).map(([s]) => s) };
       changed = true; log(`price list ${day}: ${n} closes, ${Object.keys(r.idx).length} indices`);
     } catch (e) { tried++; warn(`price list ${day}: ${e.message}`); }
   }
@@ -272,6 +284,7 @@ export function confirmWithFeed(out, days, feed, log = () => {}) {
 
 /** After the list is out, a day's price is the official close; the last trade is kept as `last`. */
 export function applyToEquities(section, store) {
+  if (section?.rows) section.suspended = suspendedNow(store).map((x) => ({ ...x, sec: section.rows.find((r) => r.s === x.s)?.sec || x.sec || 'Other' }));
   const day = String(section?.asOf || '').slice(0, 10); const rec = store?.days?.[day]; if (!rec?.url) return false;
   for (const r of section.rows) {
     const o = rec.rows[r.s]; if (!o) continue;

@@ -54,3 +54,13 @@ const gap = { days: { '2026-12-10': { url: 'x', rows: {} }, '2026-12-11': { url:
 assert.equal(fillFromNext(gap, ['2026-12-11', '2026-12-10']), true); assert.equal(gap.days['2026-12-10'].rows.WSAB[0], 12.95);
 const ih = indexHistory(st).NASI; assert.deepEqual([ih.s, ih.sec, ih.d.at(-1), ih.c.at(-1), ih.p.at(-1)], ['NASI', 'Index', '2026-12-21', 230.1, 0.2614]);
 console.log('price list test passed');
+
+// suspended counters: known ones, plus new S marks, until they trade again
+const { suspendedNow } = await import('../scripts/pricelist.mjs'); const names = (x) => suspendedNow(x).map((r) => r.s);
+assert.equal(raw.ARM.status, 's');
+assert.deepEqual(names(null), ['ARM', 'BAMB', 'CABL', 'DCON', 'MSC', 'TCL']);
+const sus = { days: { '2027-01-04': { rows: { KQ: [5, 5, null, null, 0, 1], ARM: [5.55, 5.55, null, null, 0, 1] }, susp: ['KQ'] }, '2027-01-05': { rows: { BAMB: [55, 54, 55, 54, 900, 1] } } } };
+assert.deepEqual(names(sus), ['ARM', 'CABL', 'DCON', 'KQ', 'MSC', 'TCL']);
+assert.deepEqual(suspendedNow(sus)[0], { s: 'ARM', name: 'ARM Cement Plc', sec: 'Construction & Allied', p: 5.55 });
+const secS = { asOf: '2027-01-05 10:00:00 EAT', rows: [{ s: 'KQ', sec: 'Commercial & Services', p: 5 }] }; applyToEquities(secS, sus);
+assert.equal(secS.suspended.find((x) => x.s === 'KQ').sec, 'Commercial & Services'); // listed even before the day's price list is out
