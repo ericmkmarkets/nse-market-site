@@ -6,7 +6,7 @@
   'use strict';
   const P = () => window.MPPortfolio;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const DEF = { auction: true, cbr: true, tbill: false, news: true, quiet: true, price: { on: true, at: 8, rise: false, all: false }, oil: { on: true, at: 3, fall: false } };
+  const DEF = { auction: true, cbr: true, tbill: false, news: true, quiet: true, targets: {}, price: { on: true, at: 8, rise: false, all: false }, oil: { on: true, at: 3, fall: false } };
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -60,15 +60,16 @@
   // ---------- data ----------
   async function load() {
     const { state } = P(); const sb = state.store.sb; const uid = state.user.id;
-    const [s, d, l, sub] = await Promise.all([
+    const [s, d, l, hit, sub] = await Promise.all([
       sb.from('notification_settings').select('alert_push, alert_email, alerts, watch').eq('user_id', uid).maybeSingle(),
       sb.from('push_subscriptions').select('id, endpoint, device, created_at').order('created_at'),
       sb.from('alert_log').select('title, body, url, sent_at, push_result, email_result').order('sent_at', { ascending: false }).limit(15),
+      sb.from('alert_log').select('key, sent_at').eq('kind', 'target'),
       currentSub().catch(() => null),
     ]);
     if (s.error) throw s.error;
     const a = s.data?.alerts || {};
-    return { push: !!s.data?.alert_push, email: !!s.data?.alert_email, watch: s.data?.watch || [], a: { ...DEF, ...a, price: { ...DEF.price, ...a.price }, oil: { ...DEF.oil, ...a.oil } }, devices: d.data || [], log: l.data || [], here: sub?.endpoint || '' };
+    return { push: !!s.data?.alert_push, email: !!s.data?.alert_email, watch: s.data?.watch || [], a: { ...DEF, ...a, price: { ...DEF.price, ...a.price }, oil: { ...DEF.oil, ...a.oil } }, devices: d.data || [], log: l.data || [], hit: new Map((hit.data || []).map((x) => [x.key, x.sent_at])), here: sub?.endpoint || '' };
   }
   async function save(v) {
     const { state } = P();
@@ -103,6 +104,10 @@
       <h4 class="al-h">Stocks to follow</h4>
       <div class="al-chips" data-al-chips></div>
       <div class="al-add"><input class="input" list="alSyms" data-al-in placeholder="Ticker or company, e.g. SCOM" autocomplete="off" aria-label="Add a stock to follow"><datalist id="alSyms">${symbols.map((s) => `<option value="${esc(s)}">${esc(name(s))}</option>`).join('')}</datalist><button type="button" class="pill-btn" data-al-add>Add</button>${held.length ? '<button type="button" class="pill-btn" data-al-held>Add the stocks I hold</button>' : ''}</div>
+      <h4 class="al-h">Target prices</h4>
+      <p class="muted small">One alert when a stock reaches your price, whether it rises or falls to it.</p>
+      <ul class="al-targets" data-al-targets></ul>
+      <div class="al-add"><input class="input" list="alSyms" data-al-ts placeholder="Stock" autocomplete="off" aria-label="Stock for the target price"><input class="input" data-al-tp type="number" min="0" step="any" inputmode="decimal" placeholder="Price in KES" aria-label="Target price in KES"><button type="button" class="pill-btn" data-al-tadd>Add target</button></div>
       <h4 class="al-h">Tell me about</h4>
       ${row('price', 'Price falls near the 10% limit', 'Once at your level, and again at the limit', v.a.price.on, `<label class="al-opt">Falls of <select class="select" data-k="price.at">${opts([5, 6, 7, 8, 9], v.a.price.at)}</select> or more</label><label class="al-opt"><input type="checkbox" data-k="price.rise" ${v.a.price.rise ? 'checked' : ''}> Rises too</label><label class="al-opt"><input type="checkbox" data-k="price.all" ${v.a.price.all ? 'checked' : ''}> Every NSE stock, not only the ones I follow</label>`)}
       ${row('news', 'News on the stocks I follow', 'Headlines naming the company, checked about every half hour', v.a.news)}
@@ -130,9 +135,10 @@
     };
     drawChips(); drawDevices();
 
+    const find = (q) => symbols.find((x) => x === q.toUpperCase()) || symbols.find((x) => name(x).toLowerCase().includes(q.toLowerCase()));
     const add = () => {
       const i = $('[data-al-in]'); const q = i.value.trim(); if (!q) return;
-      const s = symbols.find((x) => x === q.toUpperCase()) || symbols.find((x) => name(x).toLowerCase().includes(q.toLowerCase()));
+      const s = find(q);
       if (!s) { say(`No NSE stock matches \u201c${q}\u201d.`); return; }
       watch.add(s); i.value = ''; say(''); drawChips();
     };
@@ -150,6 +156,28 @@
         v.devices = v.devices.filter((x) => x.id !== id); drawDevices();
       } catch (x) { oops(x); }
     });
+    const targets = structuredClone(v.a.targets || {});
+    const last = (s) => (state.data?.sections?.equities?.rows || []).find((r) => r.s === s)?.p;
+    const kes = (x) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const drawTargets = () => {
+      const all = Object.entries(targets).flatMap(([s, t]) => ['up', 'down'].filter((d) => t[d]).map((d) => ({ s, d, ...t[d] }))).sort((a, b) => a.s.localeCompare(b.s));
+      $('[data-al-targets]').innerHTML = all.map((t) => { const done = v.hit.get(`target:${t.s}:${t.d}:${t.at}:${t.set}`); const p = last(t.s); return `<li><span><b>${esc(t.s)}</b> ${t.d === 'up' ? 'rises to' : 'falls to'} KES ${kes(t.at)}<small>${done ? `Reached, alert sent ${when(done)}` : p ? `Now KES ${kes(p)}` : ''}</small></span><button type="button" class="pf-link" data-tr="${esc(t.s)}|${t.d}" aria-label="Remove the ${esc(t.s)} target">Remove</button></li>`; }).join('');
+    };
+    drawTargets();
+    const addTarget = () => {
+      const si = $('[data-al-ts]'); const pi = $('[data-al-tp]'); const s = si.value.trim() && find(si.value.trim()); const at = +pi.value;
+      if (!s) return say('Choose an NSE stock for the target price.');
+      if (!(at > 0)) return say('Enter the target price in KES.');
+      const now = last(s);
+      if (!now) return say(`There is no price for ${s} right now. Try again in a few minutes.`);
+      if (at === now) return say(`${s} is already at KES ${kes(now)}.`);
+      if (Object.keys(targets).length >= 40 && !targets[s]) return say('That is the most targets one account can hold. Remove one first.');
+      targets[s] = { ...targets[s], [at > now ? 'up' : 'down']: { at, set: new Date().toISOString().slice(0, 19) } };
+      si.value = pi.value = ''; say(''); drawTargets();
+    };
+    $('[data-al-tadd]').addEventListener('click', addTarget);
+    [$('[data-al-ts]'), $('[data-al-tp]')].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTarget(); } }));
+    $('[data-al-targets]').addEventListener('click', (e) => { const b = e.target.closest('[data-tr]'); if (!b) return; const [s, d] = b.dataset.tr.split('|'); delete targets[s][d]; if (!Object.keys(targets[s]).length) delete targets[s]; drawTargets(); });
     // Ask for permission straight from the tap: browsers refuse the question otherwise
     const push = $('[data-k="push"]');
     push.addEventListener('change', async () => {
@@ -162,7 +190,7 @@
 
     const collect = () => {
       const on = (k) => $(`[data-k="${k}"]`).checked; const val = (k) => +$(`[data-k="${k}"]`).value;
-      return { push: on('push'), email: on('email'), watch: [...watch].sort(), a: { auction: on('auction'), cbr: on('cbr'), tbill: on('tbill'), news: on('news'), quiet: on('quiet'), price: { on: on('price'), at: val('price.at'), rise: on('price.rise'), all: on('price.all') }, oil: { on: on('oil'), at: val('oil.at'), fall: on('oil.fall') } } };
+      return { push: on('push'), email: on('email'), watch: [...watch].sort(), a: { auction: on('auction'), cbr: on('cbr'), tbill: on('tbill'), news: on('news'), quiet: on('quiet'), targets, price: { on: on('price'), at: val('price.at'), rise: on('price.rise'), all: on('price.all') }, oil: { on: on('oil'), at: val('oil.at'), fall: on('oil.fall') } } };
     };
     const busy = (b) => m.querySelectorAll('[data-al-save],[data-al-test]').forEach((x) => (x.disabled = b));
     $('[data-al-save]').addEventListener('click', async () => {
