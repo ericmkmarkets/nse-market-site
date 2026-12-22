@@ -168,14 +168,14 @@ function mpCompose_(n, it, manual, pf, manageUrl) {
   };
   if (!s.t) return out;
   try {
-    var h = rptMailHtml_(s, date, ''), link = function (u, t) { return '<a href="' + rptMailEsc_(u) + '" style="color:#D9520B;">' + t + '</a>'; };
-    var foot = (pf ? pf.html : '') + '<tr><td style="padding:4px 24px 20px 24px;font:12px Inter,Arial,sans-serif;color:#6F685F;">' +
+    var h = rptMailHtml_(s, date, ''), link = function (u, t) { return '<a href="' + rptMailEsc_(u) + '" style="color:#002060;">' + t + '</a>'; };
+    var foot = (pf ? pf.html : '') + '<tr><td style="padding:0 24px 20px 24px;font:13px/20px Archivo,Arial,Helvetica,sans-serif;color:#566482;">' +
       (it.unsubscribeUrl ? 'You get this because you subscribed to the daily report. ' + link(it.unsubscribeUrl, 'Unsubscribe') + ' &middot; ' : '') + link(manageUrl, 'Manage reports') + '</td></tr>';
     // The Drive file is private to the workbook's owner, so its button gives way to the portfolio block and the links.
     var i = h.indexOf('Open the PDF in Drive'), a = h.lastIndexOf('<tr>', i), z = h.indexOf('</tr>', i) + 5;
     if (i < 0) throw new Error('button not found');
     h = h.slice(0, a) + foot + h.slice(z);
-    out.html = h.replace("Today's report is attached as a PDF. The key numbers:", rptMailEsc_(intro)).replace('>NSE MARKET PULSE<', '>NSE MARKET PULSE &middot; ' + (manual ? 'ON-DEMAND REPORT' : 'DAILY REPORT') + '<');
+    out.html = h.replace("Today's report is attached as a PDF. The key numbers:", rptMailEsc_(intro)).replace('>Market Pulse<', '>Market Pulse <span style="font-weight:normal;font-size:13px;color:#C6D3EE;">' + (manual ? 'on-demand report' : 'daily report') + '</span><');
   } catch (e) { log_('WARN', 'Report HTML failed, plain text sent: ' + e.message); }
   return out;
 }
