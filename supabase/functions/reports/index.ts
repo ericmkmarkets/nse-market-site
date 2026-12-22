@@ -84,7 +84,8 @@ async function claim(body: any) {
       suppress.push(a.email.toLowerCase());               // these addresses follow their own setting, not the script's fixed list
       if (s.daily_report === 'off') continue;
       people.set(s.user_id, a); tokens.set(s.user_id, s.unsub_token);
-      must(await db.from('report_deliveries').upsert({ user_id: s.user_id, kind, scope: s.daily_report, report_date: today }, { onConflict: 'user_id,report_date', ignoreDuplicates: true }));
+      const { error } = await db.from('report_deliveries').insert({ user_id: s.user_id, kind, scope: s.daily_report, report_date: today });
+      if (error && error.code !== '23505') throw new Error(error.message);     // 23505: today's row is already there
     }
   } else await expireStale();
   // take everything waiting, plus daily e-mails an earlier run left unfinished
