@@ -689,7 +689,7 @@
   }
   const kfmt = (v) => { const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'k' : v.toFixed(0); };
   function wireChart(box, full) {
-    const svg = box?.querySelector('svg'); if (!svg) return; const ser = rangeSlice(full); const tip = box.querySelector('.pf-tip'); const g = svg.querySelector('.hover');
+    const svg = box?.querySelector('svg'); if (!svg) return; if (window.MPMotion?.recent(2500)) window.MPMotion.draw(svg); const ser = rangeSlice(full); const tip = box.querySelector('.pf-tip'); const g = svg.querySelector('.hover');
     const W = 760, H = 260, Lp = 56, Rp = 12, T = 14, B = 28;
     const vals = ser.flatMap((p) => [p.value, p.contrib]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad; if (lo > 0 && lo < (hi - lo) * 0.25) lo = 0;
     const move = (ev) => {
@@ -750,7 +750,7 @@
     const F = fits();
     const rows = ids.map((id) => {
       const g = by.get(id) || { n: 0, val: 0, fees: 0, small: 0 }; const e = feeEst(id, 10000); const e1 = feeEst(id, 1000);
-      const fit = F[id]; const rate = e.basis === 'fitted' ? `${fit.pct.toFixed(2)}% + KES ${n2(fit.fixed)}` : isNum(C.feeSchedule(id, customFees()).allIn) ? `${e.pct.toFixed(2)}% flat` : `${(e.brokerage / 100).toFixed(2)}% + levies`;
+      const fit = F[id]; const rate = e.basis === 'fitted' && fit?.ok ? `${fit.pct.toFixed(2)}% + KES ${n2(fit.fixed)}` : isNum(C.feeSchedule(id, customFees()).allIn) ? `${e.pct.toFixed(2)}% flat` : `${(e.brokerage / 100).toFixed(2)}% + levies`;
       const smallTxt = g.small ? `<small class="warn-t">${g.small} trade${g.small > 1 ? 's' : ''} under KES 1,000 paid ${(g.smallFees / g.smallVal * 100).toFixed(1)}% on average</small>` : '';
       return `<tr><td class="l"><span class="pf-bname">${logo(id, 18)}${esc(C.brokerById(id).name)}</span>${smallTxt}</td><td class="hide-sm">${g.n}</td><td class="hide-sm">${money(g.val, { cur: false })}</td><td>${money(g.fees, { cur: false })}</td><td>${g.val ? (g.fees / g.val * 100).toFixed(2) + '%' : '—'}</td>
         <td class="l"><b>${rate}</b> <button class="pf-link" data-act="feerate" data-id="${esc(id)}" aria-label="Edit ${esc(C.brokerById(id).name)} rate">Edit</button><small class="muted" title="${esc(e.src || '')}">${BASIS[e.basis] || ''} · KES 1,000 trade ≈ ${n2(e1.total)} · round trip on 10,000 ≈ ${n2(2 * e.total)}</small></td></tr>`;
