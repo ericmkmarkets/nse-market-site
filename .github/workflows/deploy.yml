@@ -50,6 +50,12 @@ jobs:
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
           OUT: site/data/latest.json
         run: node scripts/fetch-data.mjs
+      # Company headlines for the phone and email alerts (at most every 25 minutes)
+      - name: Fetch company headlines
+        continue-on-error: true
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: node scripts/stock-news.mjs
       # Second copy on Cloudflare Pages (nse-market-site.pages.dev). Deployed only when the code
       # changes; that copy reads its data from GitHub Pages, so it stays as fresh as the main site.
       - name: Deploy copy to Cloudflare Pages

@@ -33,3 +33,15 @@ Notes
   under *Authentication* → *Emails*.
 - Free projects pause after about a week with no activity; un-pause from the dashboard.
 - To delete a user and all their data: *Authentication* → *Users* → delete (rows cascade).
+
+## Market alerts (phone and email)
+
+- `migrations/20261222_alerts_tables.sql` then `migrations/20261222_alerts_settings_cron.sql` create the tables
+  and the five-minute job (`market-alerts`, pg_cron). They need `notification_settings` from the report emails.
+- `functions/alerts` is the checker. It is deployed with JWT checking off because it checks callers itself:
+  the job sends a secret kept in `alert_state`, browsers send their sign-in token.
+- Deploy it by pointing a one-line function at a commit, so what runs is exactly what is in this repository:
+  `import 'https://raw.githubusercontent.com/ericmkmarkets/nse-market-site/<commit>/supabase/functions/alerts/index.ts';`
+- The push signing key is made on first use and stays in `alert_state`. Deleting it silently breaks every
+  registered phone until each one switches Phone off and on again.
+- Is it running? `select * from alert_state where key = 'last_run'`. Rules are tested by `node test/alerts-test.mjs`.

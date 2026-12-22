@@ -271,7 +271,7 @@
   function acctMenu() {
     const m = $('.pf-acct-menu', root); const open = !m.classList.contains('open');
     m.innerHTML = S.user ? `<p class="small"><b>${esc(S.profile.display_name || S.user.user_metadata?.display_name || '')}</b><br><span class="muted">${esc(S.user.email || '')}</span></p>
-      <button data-m="brokers">My brokers</button><button data-m="export">Export transactions (CSV)</button>${S.store?.kind === 'local' ? '<button data-m="wipe" class="danger">Delete all data on this device</button>' : ''}<button data-m="out">Sign out</button>`
+      <button data-m="brokers">My brokers</button><button data-open-alerts>Alerts</button><button data-m="export">Export transactions (CSV)</button>${S.store?.kind === 'local' ? '<button data-m="wipe" class="danger">Delete all data on this device</button>' : ''}<button data-m="out">Sign out</button>`
       : `<button data-m="in">Sign in</button>`;
     m.classList.toggle('open', open);
     m.onclick = async (e) => {
