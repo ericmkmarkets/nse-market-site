@@ -22,6 +22,7 @@ jobs:
       - run: node --check site/assets/js/portfolio.js
       - run: node --check site/assets/js/tables.js
       - run: node --check site/assets/js/logos.js
+      - run: node --check site/assets/js/auctions.js
       - run: node --check workers/refresh-timer/index.js
       - run: node test/portfolio-test.mjs
-      - run: node test/mock-run.mjs /tmp/mock.json
+      - run: node test/auctions-test.mjs && node test/mock-run.mjs /tmp/mock.json
