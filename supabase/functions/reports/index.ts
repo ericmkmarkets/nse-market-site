@@ -6,6 +6,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 import * as pdfLib from 'npm:pdf-lib@1.17.1';
+import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { overview, overviewHtml, overviewPdf } from './overview.js';
 import { ask, relay } from '../_shared/relay.ts';
@@ -121,6 +122,17 @@ async function cleanup() {
 
 async function delivery(id: string) { return UUID.test(id || '') ? must(await db.from('report_deliveries').select('*').eq('id', id).maybeSingle()) : null; }
 
+// Fonts and photograph for the portfolio PDF, from the website. A file that does not arrive is left out and overviewPdf uses a built-in font.
+let look: Promise<any> | null = null;
+async function loadLook() {
+  const get = async (path: string) => {
+    try { const r = await fetch(`${SITE}assets/report/${path}`, { signal: AbortSignal.timeout(8_000) }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; } catch { return null; }
+  };
+  const [display, title, text, ui, uiBold, photo] = await Promise.all(['fonts/playfair-600.ttf', 'fonts/baskerville-700.ttf', 'fonts/lora-400.ttf', 'fonts/roboto-400.ttf', 'fonts/roboto-700.ttf', 'portfolio.jpg'].map(get));
+  if (!display || !title || !text || !ui || !uiBold || !photo) look = null;      // try again on the next report
+  return { fontkit, fonts: { display, title, text, ui, uiBold }, photo };
+}
+
 async function portfolio(body: any) {
   const d = await delivery(body.id); if (!d || d.scope !== 'portfolio' || d.status !== 'building') return json({ error: 'no such report' }, 404);
   const tx: any[] = [];
@@ -132,7 +144,7 @@ async function portfolio(body: any) {
   const res = await fetch(`${SITE}data/latest.json?t=${Date.now()}`, { signal: AbortSignal.timeout(20_000) }); if (!res.ok) throw new Error(`prices: HTTP ${res.status}`);
   const o = overview(tx, (await res.json())?.sections?.equities || {});
   const long = new Date(`${d.report_date}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const bytes = await overviewPdf(o, { name: prof?.display_name || '', date: long, generatedAt: `${eat().slice(0, 16).replace('T', ' ')} EAT` }, pdfLib);
+  const bytes = await overviewPdf(o, { name: prof?.display_name || '', date: long, generatedAt: `${eat().slice(0, 16).replace('T', ' ')} EAT` }, pdfLib, await (look ??= loadLook()));
   if (d.kind === 'manual') must(await db.storage.from('reports').upload(`${d.user_id}/${d.id}/portfolio.pdf`, bytes, { contentType: 'application/pdf', upsert: true }));
   return json({ ok: true, html: overviewHtml(o, SITE), pdf: encodeBase64(bytes) });
 }
