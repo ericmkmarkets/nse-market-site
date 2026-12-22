@@ -6,9 +6,11 @@
 //
 // The tabs are large (~4,300 date columns), so they are rebuilt only when the sheet has a new
 // day; otherwise the previous files are copied from the live site.
+// With the price history store (scripts/vault.mjs) connected, the past comes from there and the sheet only adds its latest days.
 
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { STOCK_TABS } from './vault.mjs';
 
 const CHUNK = +process.env.HISTORY_CHUNK || 700; // date columns per gviz request
 // Bump when the file contents change meaning, so the next run rebuilds instead of carrying old files forward.
@@ -16,7 +18,7 @@ const CHUNK = +process.env.HISTORY_CHUNK || 700; // date columns per gviz reques
 //    a newly listed counter onto its neighbour's prices in the older chunks).
 const SCHEMA = 2;
 
-export async function buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors = {}, outDir, pagesUrl = '', log = () => {}, official = null }) {
+export async function buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors = {}, outDir, pagesUrl = '', log = () => {}, official = null, vault = null }) {
   // Days whose archived value was the last trade get the NSE's official close (VWAP) and volume; a new or corrected list triggers a rebuild.
   const offDays = official?.days || {}; const officialAt = official?.updatedAt || null;
   const tabs = { c: 'Hist_Price', v: 'Hist_Volume', p: 'Hist_ChangePct' };
@@ -31,8 +33,15 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
     const syms = colA.slice(h + 1, end);
     return { syms, cols, hdr, start: h + 2, end };
   };
-  const block = async (sheet, meta) => {
+  const block = async (sheet, meta, key) => {
     const out = {}; meta.syms.forEach((s) => (out[s] = {}));
+    let kept = null;
+    if (vault) { try { kept = await vault.tab(STOCK_TABS[key]); } catch (e) { log(`history: ${e.message}; reading ${sheet} instead`); } }
+    if (kept) {
+      // the store holds change % in percent units, the sheet as a fraction
+      const lastDay = Object.values(kept).flatMap((o) => Object.keys(o)).reduce((a, b) => (b > a ? b : a), '');
+      if (lastDay) meta = { ...meta, cols: meta.cols.filter((ci) => meta.hdr[ci] > new Date(Date.parse(lastDay) - 20 * 864e5).toISOString().slice(0, 10)) };
+    }
     let positional = 0;
     for (let k = 0; k < meta.cols.length; k += CHUNK) {
       const part = meta.cols.slice(k, k + CHUNK);
@@ -51,6 +60,7 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
       }
       meta.syms.forEach((s) => { const r = rows.get(s); if (r) part.forEach((ci, j) => { const v = cellNum(r[j] ?? null); if (v !== null) out[s][meta.hdr[ci]] = v; }); });
     }
+    if (kept) for (const s of meta.syms) { const o = kept[`stock:${s}`]; if (o) for (const d of Object.keys(o)) out[s][d] = key === 'p' ? o[d] / 100 : o[d]; }
     if (positional) log(`history: ${sheet} read by row position in ${positional} chunk(s)`);
     return out;
   };
@@ -81,14 +91,14 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
   }
 
   let close;
-  try { close = await block(tabs.c, P); } catch (e) {
+  try { close = await block(tabs.c, P, 'c'); } catch (e) {
     // keep the section online with the last published files; the error still shows in the run's notices
     if (await carry('rebuild failed, kept previous', () => true)) throw new Error(`${e.message} (previous files kept)`);
     throw e;
   }
   let vol = {}, chg = {};
-  try { vol = await block(tabs.v, await read(tabs.v)); } catch (e) { log(`history: volume skipped (${e.message})`); }
-  try { chg = await block(tabs.p, await read(tabs.p)); } catch (e) { log(`history: change % skipped (${e.message})`); }
+  try { vol = await block(tabs.v, await read(tabs.v), 'v'); } catch (e) { log(`history: volume skipped (${e.message})`); }
+  try { chg = await block(tabs.p, await read(tabs.p), 'p'); } catch (e) { log(`history: change % skipped (${e.message})`); }
 
   await mkdir(outDir, { recursive: true });
   const symbols = [];

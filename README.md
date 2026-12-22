@@ -162,3 +162,12 @@ Setup: Extensions > Apps Script > + > Script, name it `CbkFeeds`, paste the file
 names A–Z, numbers largest first; click again to reverse) and collapses tables longer than 10
 rows behind a "Show all" button. `site/assets/js/logos.js` maps NSE tickers to company websites
 for logos (initials when there is none); fix a company there.
+
+## Price history store
+
+The long price history lives in its own Google Sheet, "Market Pulse - Price History" (owner ericmk.markets), one worksheet per
+data type, with a Catalogue worksheet that names the source of every series. Its script is `apps-script/HistoryVault.gs`: it updates
+the sheet after each market close and serves it to the build as JSON (`scripts/vault.mjs`).
+
+- Repo secret `HISTORY_URL` = the script's web app address (ends in `/exec`). Without it the build uses the live sheet, Yahoo and CBK.
+- `sources.json` > `"hideHistoryFrom": ["Refinitiv"]` takes every imported Refinitiv value off the site at the next build.
