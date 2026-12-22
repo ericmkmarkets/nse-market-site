@@ -210,9 +210,10 @@
     } catch (e) { console.error(e); toast(friendly(e)); }
     if (!S.data) { try { S.data = await (await fetch(`data/latest.json?t=${Date.now()}`, { cache: 'no-store' })).json(); } catch {} }
     touch(); draw();
+    const ready = new CustomEvent('mp:pf-ready', { cancelable: true });
     const first = firstName();
     if (!first && S.store.kind === 'cloud') nameModal();
-    else { greetToast(); if (!S.txns.length) onboardModal(); }
+    else { greetToast(); if (window.dispatchEvent(ready) && !S.txns.length) onboardModal(); }
   }
 
   // ---------- greeting ----------
@@ -233,7 +234,7 @@
     m.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault(); const n = e.target.n.value.trim(); if (n.length < 2) { m.querySelector('.pf-err').textContent = 'Enter your name.'; return; }
       S.profile.display_name = n; try { await S.store.saveProfile(S.profile); await S.store.setName(n); } catch (x) { console.warn(x); }
-      closeModal(); draw(); greetToast(); if (!S.txns.length) onboardModal();
+      closeModal(); draw(); greetToast(); if (window.dispatchEvent(new CustomEvent('mp:pf-ready', { cancelable: true })) && !S.txns.length) onboardModal();
     });
   }
 
@@ -735,6 +736,8 @@
   document.addEventListener('click', (e) => { const a = e.target.closest('a[href="#portfolio"],[data-open-portfolio]'); if (a) { e.preventDefault(); openPortfolio(); } });
   window.addEventListener('popstate', () => { if (location.hash === '#portfolio') openPortfolio(); else if (S.open) closePortfolio(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.open && !modalEl && !document.querySelector('.pf-dd.open')) closePortfolio(); });
+  // Used by alerts.js, which shows its settings inside this signed-in view
+  window.MPPortfolio = { state: S, modal, closeModal, toast, ensureStore, open: openPortfolio };
   const fromEmail = /[?&]pf=1/.test(location.search) || /access_token=|type=recovery|error_description=/.test(location.hash);
   if (location.hash === '#portfolio' || fromEmail) openPortfolio();
 })();
