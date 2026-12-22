@@ -1,14 +1,14 @@
 // Report e-mails. Three kinds of caller:
 //   website, signed in : { action: 'request', scope }                     -> queue an on-demand report
 //   website, signed out: { action: 'unsubscribe', token, confirm }        -> link in every daily e-mail
-//   Apps Script relay  : pair | selftest | claim | portfolio | done       -> x-relay-secret header (pair: one-time code)
+//   Apps Script relay  : pair | selftest | claim | portfolio | done       -> x-relay-secret header (pair: proven by calling the web app back)
 // Deployed with verify_jwt off because of the last two; each action checks its own caller.
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 import * as pdfLib from 'npm:pdf-lib@1.17.1';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { overview, overviewHtml, overviewPdf } from './overview.js';
-import { relay } from '../_shared/relay.ts';
+import { ask, relay } from '../_shared/relay.ts';
 
 const SITE = 'https://ericmkmarkets.github.io/nse-market-site/';
 const db: any = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -68,9 +68,12 @@ async function unsubscribe(body: any) {
 // ---------- Apps Script relay ----------
 async function pair(body: any) {
   const row = must(await db.from('mail_relay').select('*').eq('id', 1).single());
-  if (!row.pair_hash || !row.pair_expires || row.pair_expires < new Date().toISOString() || (await sha(String(body.code || ''))) !== row.pair_hash) return json({ error: 'This pairing code is wrong, used or expired.' }, 403);
+  if (row.secret) return json({ error: 'Already paired.' }, 403);
   if (typeof body.secret !== 'string' || body.secret.length < 32) return json({ error: 'secret too short' }, 400);
-  must(await db.from('mail_relay').update({ secret: body.secret, pair_hash: null, pair_expires: null, paired_at: new Date().toISOString() }).eq('id', 1).eq('pair_hash', row.pair_hash));
+  // Anyone can call this, so the caller proves itself: the web app at the address stored here must hold the same secret.
+  const t = await ask(row.url, body.secret, 'ping', {}, 30_000);
+  if (!t.ok) return json({ error: t.error || 'refused' }, 403);
+  must(await db.from('mail_relay').update({ secret: body.secret, pair_hash: null, pair_expires: null, paired_at: new Date().toISOString() }).eq('id', 1).is('secret', null));
   return json({ ok: true });
 }
 

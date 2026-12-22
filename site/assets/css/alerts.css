@@ -25,3 +25,7 @@
 @media (prefers-reduced-motion: reduce) { .al-sw, .al-sw::after { transition: none; } }
 /* The bell takes the room the session wording had on small phones; the coloured dot stays */
 @media (max-width: 430px) { .rail .live-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .rail .live-pill { padding: 0 10px; } }
+.al-targets { list-style: none; margin: 8px 0 10px; padding: 0; }
+.al-targets:empty { display: none; }
+.al-targets li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.al-targets small { display: block; color: var(--muted); font-size: 12px; }

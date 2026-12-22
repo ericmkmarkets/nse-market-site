@@ -13,22 +13,25 @@
  */
 var MP_CFG = {
   API: 'https://gxevlmvpeydjoxwcyxuk.supabase.co/functions/v1/reports',
-  PAIR_CODE: 'PASTE-PAIRING-CODE',            // one-time code; useless after mpSetup has run
   BUILD_MAX_MS: 6 * 60000                     // a script can't run longer than 6 minutes, so an older build lock is dead
 };
 
-/** Run from the editor. Pairs this script with the website, then checks that the website can reach it. */
+var MP_OLD_ = 'The web app still runs the old code. Deploy > Manage deployments > pencil > Version: New version > Deploy, then run mpSetup again.';
+
+/** Run from the editor. Makes a secret and gives it to the website, which first calls this web app back
+ *  to check that it holds the same secret. No code to paste. Then checks both directions. */
 function mpSetup() {
   var p = PropertiesService.getScriptProperties();
   if (!p.getProperty('MP_RELAY_SECRET')) {
     var secret = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-    mpCall_({ action: 'pair', code: MP_CFG.PAIR_CODE, secret: secret });
-    p.setProperty('MP_RELAY_SECRET', secret);
+    p.setProperty('MP_RELAY_SECRET', secret);                                  // first, because the website's check needs it
+    try { mpCall_({ action: 'pair', secret: secret }); }
+    catch (e) { p.deleteProperty('MP_RELAY_SECRET'); var why = /not_connected/.test(e.message) ? MP_OLD_ : 'Not connected: ' + e.message; console.log(why); return why; }
   }
   var t = mpCall_({ action: 'selftest' }), msg, gap = mpFilesGap_();
   if (t.ok && gap) msg = 'CONNECTED, but on-demand reports are off: ' + gap;
   else if (t.ok) msg = 'CONNECTED. Subscriptions and on-demand reports are live.';
-  else if (t.error === 'not_connected') msg = 'Paired, but the web app still runs the old code. Deploy > Manage deployments > pencil > Version: New version > Deploy, then run mpSetup again.';
+  else if (t.error === 'not_connected') msg = MP_OLD_;
   else msg = 'Paired, but the website could not reach this script: ' + t.error;
   console.log(msg);
   return msg;

@@ -3,7 +3,6 @@
 In the "Live NSE Data v1" sheet: Extensions > Apps Script.
 
 1. **New file.** Files > + > Script, name it `MailRelay`, delete what is in it and paste all of `MailRelay.gs`.
-   Check that `PAIR_CODE` near the top holds a real code, not `PASTE-PAIRING-CODE`.
 2. **RefBridge.gs.** Find `function doPost(e) {` and add this as the first line inside it:
 
        var mp = mpRoute_(e); if (mp) return mp;
