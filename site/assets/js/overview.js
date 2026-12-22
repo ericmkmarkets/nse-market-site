@@ -49,11 +49,12 @@
     }
     return cache.get(key);
   }
+  /** daily values for a ref; the NSE Banking index is index:NSEBANKING here and NSEBANK.json with the stock files */
   function history(ref) {
     const D = data(); const stocks = (s) => getFile(`data/history/${encodeURIComponent(s)}.json`, D.historyIndex?.last);
     if (ref.startsWith('stock:')) return stocks(ref.slice(6));
     const own = getFile(`data/assets/${encodeURIComponent(fileOf(ref))}`, D.assetsIndex?.updatedAt);
-    return ref.startsWith('index:') ? nseIndex(own, stocks(ref.slice(6))) : own;
+    return ref.startsWith('index:') ? nseIndex(own, stocks(ref.slice(6).replace('BANKING', 'BANK'))) : own;
   }
   /** NSE indices are kept in two places (official closes with the stock files, daily levels with the rest): one line from both */
   async function nseIndex(a, b) {
@@ -69,6 +70,7 @@
     'index:NSE20': 'Twenty large, actively traded NSE companies, with a price-based weighting.',
     'index:NSE25': 'Twenty-five of the most liquid NSE companies, weighted by market value.',
     'index:NSE10': 'Ten of the most liquid NSE companies.',
+    'index:NSEBANKING': 'The banks listed on the NSE.',
     'q:^GSPC': 'About 500 large US companies, weighted by market value.', 'q:^DJI': 'Thirty large US companies, weighted by share price.',
     'q:^IXIC': 'Nearly every share listed on Nasdaq, weighted by market value.', 'q:^NDX': 'The 100 largest non-financial companies on Nasdaq.',
     'q:^RUT': 'About 2,000 smaller US companies.', 'q:^VIX': 'Expected 30-day swings in the S&P 500, taken from option prices. It usually rises when shares fall.',
