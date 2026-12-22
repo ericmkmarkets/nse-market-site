@@ -5,6 +5,7 @@
 //
 // Env:
 //   SHEET_ID      Google Sheet id (repo secret; never committed)
+//   HISTORY_URL   web app address of the price history store (repo secret, optional; see vault.mjs)
 //   PAGES_URL     deployed site base URL, used to carry the intraday series forward
 //   OUT           output path (default site/data/latest.json)
 //
@@ -14,7 +15,8 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { buildNews } from './news.mjs';
 import { buildHistory } from './history.mjs';
-import { buildAssets } from './assets.mjs';
+import { buildAssets, fileOf, idxId } from './assets.mjs';
+import { openVault } from './vault.mjs';
 import { buildLevels } from './levels.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
@@ -542,6 +544,7 @@ async function main() {
     catch (e) { warn(`${name}: ${e.message}`); out.errors.push({ section: name, message: e.message }); return null; }
   };
 
+  const vault = process.env.HISTORY_URL ? await step('history store', () => openVault({ url: process.env.HISTORY_URL, getJSON, hide: sources.hideHistoryFrom, log })) : null;
   if (SHEET_ID) {
     dashboardFingerprint = await step('fingerprint', () => fingerprint('Dashboard'));
     out.status = await step('status', sheetStatus);
@@ -553,7 +556,7 @@ async function main() {
     // Official closes (VWAP) from the NSE daily price list, see pricelist.mjs. The feed only knows the last trade.
     const official = await step('official closes', () => officialCloses(eq, hist, out.status));
     applyToSeries(hist, official);
-    out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log, official }))
+    out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log, official, vault }))
       .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
     await step('index history', async () => { for (const [s, f] of Object.entries(indexHistory(official))) await writeFile(join(dirname(OUT), 'history', `${s}.json`), JSON.stringify(f)); });
     if (out.historyIndex) await step('stock levels', () => buildLevels(join(dirname(OUT), 'history')));
@@ -699,8 +702,10 @@ async function main() {
   if (!out.status && prev?.status) out.status = { ...prev.status, stale: true };
 
   // daily history for everything that is not an NSE stock (overview popup): data/assets/*.json
-  const assets = await step('asset history', () => buildAssets(out.sections, { sheet: !!SHEET_ID, gviz, tabExists, readColA, cellText, cellNum, colLetter, getJSON, outDir: join(dirname(OUT), 'assets'), pagesUrl: PAGES_URL, log, warn }));
-  out.assetsIndex = assets ? { updatedAt: assets.updatedAt, series: assets.items.length, misses: assets.misses.length } : null;
+  const assets = await step('asset history', () => buildAssets(out.sections, { sheet: !!SHEET_ID, gviz, tabExists, readColA, cellText, cellNum, colLetter, getJSON, outDir: join(dirname(OUT), 'assets'), pagesUrl: PAGES_URL, log, warn, vault }));
+  // the small chart on each NSE index card: the last 60 closes, not only the days since the price lists were first read
+  if (assets) for (const r of out.sections.indices?.rows || []) { try { const f = JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf(idxId(r.name))), 'utf8')); if (f.c.length > (r.h?.length || 0)) r.h = f.c.slice(-60); } catch {} }
+  out.assetsIndex = assets ? { updatedAt: assets.updatedAt, series: assets.items.length, misses: assets.misses.length, ...(assets.vaultAt ? { storeUpdatedAt: assets.vaultAt } : {}) } : null;
 
   await mkdir(dirname(OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(out));

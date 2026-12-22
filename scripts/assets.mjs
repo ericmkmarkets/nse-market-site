@@ -14,6 +14,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cbkTable } from './cbk.mjs';
+import { extend } from './vault.mjs';
 
 const SCHEMA = 1;
 const MAX_AGE_H = 12;
@@ -133,7 +134,7 @@ async function cbkSeries(warn) {
 
 /** ctx: the sheet helpers of fetch-data.mjs (sheet = false when no sheet is configured). */
 export async function buildAssets(S, ctx) {
-  const { sheet, gviz, tabExists, cellText, cellNum, getJSON, outDir, pagesUrl = '', log = () => {}, warn = log, now = Date.now(), budgetMs = 200e3 } = ctx;
+  const { sheet, gviz, tabExists, cellText, cellNum, getJSON, outDir, pagesUrl = '', log = () => {}, warn = log, now = Date.now(), budgetMs = 200e3, vault = null } = ctx;
   const t0 = Date.now(); const late = () => Date.now() - t0 > budgetMs;
   const series = new Map(); // id -> {day: close}
   const merge = (id, o) => { if (o && Object.keys(o).length) series.set(id, { ...(series.get(id) || {}), ...o }); };
@@ -152,10 +153,13 @@ export async function buildAssets(S, ctx) {
   });
 
   // 2. rebuild twice a day; in between only fetch what the page shows for the first time (a coin entering the top 15)
-  const list = catalogue(S); const stale = !prev || lost || now - Date.parse(prev.builtAt) > MAX_AGE_H * 3600e3 || !!process.env.ASSETS_FORCE;
+  const list = catalogue(S); const stale = !prev || lost || (vault?.updatedAt && vault.updatedAt !== prev.vaultAt) || now - Date.parse(prev.builtAt) > MAX_AGE_H * 3600e3 || !!process.env.ASSETS_FORCE;
   const missed = new Set(stale ? [] : prev.misses || []);
   const want = stale ? list : list.filter((x) => !series.has(x.id) && !missed.has(x.id));
   const misses = new Set(missed);
+  const store = vault && (want.length || stale) ? await attempt('history store', () => vault.series(), null) : null;
+  // a series the store keeps up to date needs nothing from the other sources
+  const fresh = (id, days = 6) => { const d = Object.keys(store?.[id] || {}).sort().pop(); return !!d && d >= new Date(now - days * 864e5).toISOString().slice(0, 10); };
   if (want.length || stale) {
     const has = async (t) => sheet && (await attempt(t, () => tabExists(t), false));
     const world = (await has('Hist_World')) ? await attempt('Hist_World', () => readByColumn(ctx, 'Hist_World')) : {};
@@ -164,7 +168,7 @@ export async function buildAssets(S, ctx) {
     const recent = new Date(now - 6 * 864e5).toISOString().slice(0, 10);
     const yahoo = (sym, range) => attempt(`Yahoo ${sym}`, async () => parseChart(await getJSON(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=1d`)));
     const near = (o, price) => { const d = Object.keys(o).sort().pop(); return d && (!(price > 0) || Math.abs(o[d] / price - 1) < 0.3); }; // wrong instrument or unit
-    await pool(want.filter((x) => !x.fx), 5, async (x) => {
+    await pool(want.filter((x) => !x.fx && !fresh(x.id)), 5, async (x) => {
       if (late()) return;
       const got = { ...(x.gih ? gih[x.gih] : null) };
       if (mkt && x.mkt && /^[\w=.^-]+$/.test(x.mkt)) for (const r of await attempt(`Mkt_History ${x.mkt}`, () => gviz('Mkt_History', null, `select A,E where C='${x.mkt}'`), [])) { const d = cellText(r[0]).slice(0, 10), v = cellNum(r[1]); if (isDay(d) && isNum(v)) got[d] = v; }
@@ -173,7 +177,7 @@ export async function buildAssets(S, ctx) {
       if (x.y && (!deep || days[days.length - 1] < recent)) { const y = await yahoo(x.y, deep || (!stale && days.length) ? '1mo' : x.range); if (near(y, x.price)) Object.assign(got, y); }
       if (Object.keys(got).length && near(got, x.price)) merge(x.id, got); else if (!series.has(x.id)) misses.add(x.id);
     });
-    const fxs = want.filter((x) => x.fx);
+    const fxs = want.filter((x) => x.fx && !fresh(x.id));
     if (fxs.length && !late()) {
       const macro = (await has('Hist_Macro')) ? await attempt('Hist_Macro', () => readByRow(ctx, 'Hist_Macro')) : {};
       const cbkFx = (await has('Hist_CBK_FX')) ? await attempt('Hist_CBK_FX', () => readByColumn(ctx, 'Hist_CBK_FX')) : {};
@@ -187,11 +191,12 @@ export async function buildAssets(S, ctx) {
       });
     }
     if (stale) {
-      for (const [id, o] of Object.entries(await cbkSeries(warn))) merge(id, o);
+      if (!fresh('cbk:tbill91', 12)) for (const [id, o] of Object.entries(await cbkSeries(warn))) merge(id, o);
       if (await has('Hist_NSE_Index')) for (const [n, o] of Object.entries(await attempt('Hist_NSE_Index', () => readByColumn(ctx, 'Hist_NSE_Index')))) merge(idxId(n), o);
     }
   }
   for (const x of todays(S)) merge(x.id, { [x.d]: x.c });
+  for (const [id, o] of Object.entries(store || {})) if (Object.keys(o).length) series.set(id, extend(o, series.get(id)));
 
   // 3. write
   await mkdir(outDir, { recursive: true });
@@ -204,7 +209,7 @@ export async function buildAssets(S, ctx) {
   }
   const at = new Date(now).toISOString();
   const complete = stale && !late();
-  const index = { schema: SCHEMA, builtAt: complete ? at : prev?.builtAt || new Date(0).toISOString(), updatedAt: at, items, misses: [...misses].filter((id) => !series.has(id)) };
+  const index = { schema: SCHEMA, builtAt: complete ? at : prev?.builtAt || new Date(0).toISOString(), updatedAt: at, ...(store || prev?.vaultAt ? { vaultAt: store ? vault.updatedAt : prev.vaultAt } : {}), items, misses: [...misses].filter((id) => !series.has(id)) };
   await writeFile(join(outDir, 'index.json'), JSON.stringify(index));
   log(`assets: ${items.length} series (${want.length} refreshed, ${lost} not carried, missing ${index.misses.join(' ') || 'none'})`);
   return index;

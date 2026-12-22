@@ -38,13 +38,14 @@ jobs:
         with:
           node-version: 22
       - name: Offline parser test
-        run: node test/auctions-test.mjs && node test/mock-run.mjs /tmp/mock.json && node test/pricelist-test.mjs
+        run: node test/auctions-test.mjs && node test/mock-run.mjs /tmp/mock.json && node test/pricelist-test.mjs && node test/vault-test.mjs && node test/history-vault-test.mjs
       - id: pages
         uses: actions/configure-pages@v5
       - name: Fetch market data
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           FEED_URL: ${{ secrets.FEED_URL }}
+          HISTORY_URL: ${{ secrets.HISTORY_URL }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
