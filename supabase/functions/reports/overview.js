@@ -54,8 +54,8 @@ const signed = (x) => (isNum(x) ? `${x > 0.004 ? '+' : x < -0.004 ? '-' : ''}${n
 const pct = (x) => (isNum(x) ? `${signed(x)}%` : 'n/a');
 const qty = (x) => x.toLocaleString('en-US', { maximumFractionDigits: 4 });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// The website's colours (site/assets/css/style.css, light theme). Yellow is the portfolio's colour there.
-const C = { navy: '#002060', rail: '#C6D3EE', sun: '#F5D36C', sky: '#9CCBF2', clay: '#F0B27A', lilac: '#C4AEEB', page: '#FFFFFF', tint: '#F1F4FA', line: '#DAE1EE', ink: '#0B1533', muted: '#566482', bar: '#257DE0', rest: '#97A3BC', up: '#0A7344', down: '#BF2A2A' };
+// The website's light theme (DESIGN.md).
+const C = { char: '#17171A', cream: '#F3EDE2', orange: '#FF6B1A', brass: '#C8A96A', rail: '#CFC7BA', page: '#FCFAF6', tint: '#F3EDE2', line: '#DDD2BF', ink: '#17171A', muted: '#6A6359', link: '#B8430A', bar: '#D9520B', rest: '#A89E8E', up: '#17704A', down: '#B8322A' };
 const col = (x) => (!isNum(x) || Math.abs(x) < 0.005 ? C.muted : x > 0 ? C.up : C.down);
 const NOTE = 'Average-cost method: buying fees are part of the cost, selling fees are taken off the proceeds. Not investment advice.';
 /** 'yyyy-mm-dd hh:mm:ss EAT' -> the website's 'dd/mm/yyyy; hh:mm:ss EAT'; anything else unchanged. */
@@ -63,27 +63,32 @@ const stamp = (s) => String(s ?? '').replace(/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d:\d
 
 /** Table row for the market e-mail (600 px wide, inline styles only). */
 export function overviewHtml(o, siteUrl) {
-  const SANS = 'Archivo,Arial,Helvetica,sans-serif', T0 = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"';
+  const SANS = 'Roboto,Arial,Helvetica,sans-serif', TEXT = 'Lora,Georgia,serif', FIG = "'Playfair Display','Times New Roman',Times,serif;font-variant-numeric:lining-nums", T0 = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"';
   const wrap = (x) => `<tr><td style="padding:0 24px 24px 24px;">${x}</td></tr>`;
-  const block = (x) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${C.sun};border-radius:10px 10px 0 0;padding:8px 14px 2px 14px;font:bold 13px ${SANS};color:${C.ink};">Your portfolio</td></tr></table>${T0}><tr><td style="background:${C.sun};border-radius:0 10px 10px 10px;padding:6px 14px 14px 14px;font:14px ${SANS};color:${C.ink};">${x}</td></tr></table>`;
-  if (o.empty) return wrap(block(`No transactions saved yet. <a href="${esc(siteUrl)}#portfolio" style="color:${C.navy};font-weight:bold;">Add your trades</a> and the next report will include them.`));
+  const block = (x) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${C.orange};border-radius:10px 10px 0 0;padding:8px 14px 2px 14px;font:bold 14px ${TEXT};color:${C.ink};">Your portfolio</td></tr></table>${T0}><tr><td style="background:${C.orange};border-radius:0 10px 10px 10px;padding:6px 14px 14px 14px;font:14px ${SANS};color:${C.ink};">${x}</td></tr></table>`;
+  if (o.empty) return wrap(block(`No transactions saved yet. <a href="${esc(siteUrl)}#portfolio" style="color:${C.ink};font-weight:bold;">Add your trades</a> and the next report will include them.`));
   const th = (t, a = 'right') => `<th align="${a}" style="font:12px ${SANS};color:${C.muted};padding:4px 6px 6px 0;border-bottom:1px solid ${C.line};">${t}</th>`;
   const td = (t, a = 'right', c = C.ink) => `<td align="${a}" style="font:14px ${SANS};color:${c};padding:8px 6px 8px 0;border-bottom:1px solid ${C.line};">${t}</td>`;
-  // On the yellow block figures stay dark: green and red are hard to read there, so the sign carries the direction.
+  // On the orange block figures stay dark: green and red are hard to read there, so the sign carries the direction.
   const cell = (l, v) => `<td width="33%" valign="top" style="padding:12px 6px 0 0;font:12px ${SANS};color:${C.ink};">${l}<div style="font:bold 14px ${SANS};color:${C.ink};margin-top:2px;">${v}</div></td>`;
   const top = o.holdings.slice(0, 10);
-  return wrap(block(`<div style="font:bold 26px ${SANS};color:${C.ink};">${kes(o.accountValue)}</div><div style="font-weight:bold;margin-top:2px;">${signed(o.gain)} (${pct(o.gainPct)}) all time</div>
+  return wrap(block(`<div style="font:bold 28px ${FIG};color:${C.ink};">${kes(o.accountValue)}</div><div style="font-weight:bold;margin-top:2px;">${signed(o.gain)} (${pct(o.gainPct)}) all time</div>
 ${T0}><tr>${cell('Last session', o.holdings.length ? `${signed(o.day)} (${pct(o.dayPct)})` : 'no shares held')}${cell('Shares', kes(o.marketValue))}${cell('Cash', kes(o.cash))}</tr></table>`) + `
 ${top.length ? `${T0} style="border-collapse:collapse;margin-top:14px;"><tr>${th('Stock', 'left')}${th('Price')}${th('Value')}${th('Day')}${th('Gain')}</tr>${top.map((h) => `<tr>${td(`<b>${esc(h.symbol)}</b>`, 'left')}${td(n2(h.price) + (h.live ? '' : ' *'))}${td(n2(h.value))}${td(pct(h.dayPct), 'right', col(h.dayPct))}${td(`<b>${signed(h.gain)}</b><br><span style="font-size:12px;">${pct(h.gainPct)}</span>`, 'right', col(h.gain))}</tr>`).join('')}</table>` : ''}
-<div style="font:12px/18px ${SANS};color:${C.muted};margin-top:10px;">${o.holdings.length > top.length ? `Top ${top.length} of ${o.holdings.length} holdings. ` : ''}${top.some((h) => !h.live) ? '* last price you traded at; no live price. ' : ''}${o.asOf ? `Prices updated at ${esc(stamp(o.asOf))}. ` : ''}The full overview is in the second PDF.</div>`);
+<div style="font:13px/19px ${TEXT};color:${C.muted};margin-top:10px;">${o.holdings.length > top.length ? `Top ${top.length} of ${o.holdings.length} holdings. ` : ''}${top.some((h) => !h.live) ? '* last price you traded at; no live price. ' : ''}${o.asOf ? `Prices updated at ${esc(stamp(o.asOf))}. ` : ''}The full overview is in the second PDF.</div>`);
 }
 
-/** A4 PDF. `lib` is pdf-lib, passed in so this file has no imports. */
-export async function overviewPdf(o, { name = '', date, generatedAt }, lib) {
+/** A4 PDF. `lib` is pdf-lib, passed in so this file has no imports. `look` = { fontkit, fonts: { display, title, text, ui, uiBold }, photo }
+ *  (bytes from site/assets/report); whatever is missing falls back to the built-in Times and Helvetica and to plain charcoal. */
+export async function overviewPdf(o, { name = '', date, generatedAt }, lib, look = {}) {
   const { PDFDocument, StandardFonts, rgb } = lib;
   const hex = (h) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
   const doc = await PDFDocument.create(); doc.setTitle(`Portfolio overview ${date}`); doc.setCreator('NSE Market Pulse');
-  const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+  if (look.fontkit) doc.registerFontkit(look.fontkit);
+  const font = async (key, std) => { const b = look.fontkit && look.fonts?.[key]; if (b) try { return await doc.embedFont(b); } catch (e) { console.warn(`font ${key}: ${e.message}`); } return doc.embedFont(std); };
+  const F = await font('ui', StandardFonts.Helvetica), B = await font('uiBold', StandardFonts.HelveticaBold), X = await font('text', StandardFonts.TimesRoman);
+  const T = await font('title', StandardFonts.TimesRomanBold), D = await font('display', StandardFonts.TimesRomanBold);
+  let photo = null; if (look.photo) try { photo = await doc.embedJpg(look.photo); } catch (e) { console.warn(`photo: ${e.message}`); }
   const W = 595.28, H = 841.89, M = 36; const L = W - 2 * M; let pg, y;
   // The built-in fonts only cover Latin-1; anything else would throw.
   const safe = (s) => String(s ?? '').normalize('NFKD').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[^\x20-\x7e\xa0-\xff]/g, '');
@@ -91,23 +96,24 @@ export async function overviewPdf(o, { name = '', date, generatedAt }, lib) {
   const text = (s, x, yy, { f = F, size = 9, c = C.ink, right = false } = {}) => { s = safe(s); pg.drawText(s, { x: right ? x - f.widthOfTextAtSize(s, size) : x, y: yy, size, font: f, color: hex(c) }); };
   const rect = (x, yy, w, h, c) => pg.drawRectangle({ x, y: yy, width: w, height: h, color: hex(c) });
   const page = (first) => {
-    pg = doc.addPage([W, H]); rect(0, H - 34, W, 34, C.navy); rect(0, H - 37, W, 3, C.sun);
-    [[C.sky, 6], [C.clay, 10], [C.lilac, 14]].forEach(([c, h], i) => rect(M + i * 5, H - 24, 4, h, c));
-    text('Market Pulse', M + 21, H - 22, { f: B, size: 12, c: C.page }); text(date, W - M, H - 21, { right: true, c: C.rail });
-    text(first ? 'Portfolio overview' : 'Portfolio overview, continued', M, H - (first ? 70 : 62), { f: B, size: first ? 22 : 13 });
-    if (first && name) text(cut(name, F, 10, 200), W - M, H - 68, { right: true, c: C.muted, size: 10 });
-    y = H - (first ? 100 : 88);
+    pg = doc.addPage([W, H]); rect(0, 0, W, H, C.page); const band = first ? 104 : 34, ph = 74;
+    rect(0, H - band, W, band, C.char); rect(0, H - band - 3, W, 3, C.orange);
+    if (first && photo) { const pw = ph * photo.width / photo.height; pg.drawImage(photo, { x: W - pw, y: H - band, width: pw, height: ph }); }
+    [[C.cream, 6], [C.brass, 10], [C.orange, 14]].forEach(([c, h], i) => rect(M + i * 5, H - 24, 4, h, c));
+    text('Market Pulse', M + 21, H - 22, { f: D, size: 13, c: C.cream }); text(date, W - M, H - 21, { f: X, right: true, c: C.rail });
+    if (first) { text('Portfolio overview', M, H - 70, { f: D, size: 24, c: C.cream }); if (name) text(cut(name, X, 10, 220), M, H - 88, { f: X, c: C.rail, size: 10 }); } else text('Portfolio overview, continued', M, H - 62, { f: T, size: 12 });
+    y = H - (first ? 134 : 88);
   };
   const need = (h) => { if (y - h < 60) page(false); };
-  const head = (t) => { need(60); y -= 8; text(t, M, y, { f: B, size: 12 }); y -= 18; };
+  const head = (t) => { need(60); y -= 8; text(t, M, y, { f: T, size: 12 }); y -= 18; };
   page(true);
   if (o.empty) { text('No transactions are saved in your account yet, so there is nothing to report.', M, y, { size: 11 }); }
   else {
     // headline
-    // one colour block with a tab, like the website's board; dark figures on the yellow, the sign shows the direction
-    rect(M, y - 6, 118, 20, C.sun); rect(M, y - 60, L, 56, C.sun);
-    text('Portfolio value', M + 12, y, { f: B, size: 9 }); text(kes(o.accountValue), M + 12, y - 30, { f: B, size: 24 }); text(`Net money put in: ${kes(o.net)}`, M + 12, y - 48, { size: 8.5 });
-    text('All-time gain', W - M - 12, y - 14, { size: 9, right: true }); text(signed(o.gain), W - M - 12, y - 32, { f: B, size: 14, right: true }); text(pct(o.gainPct), W - M - 12, y - 48, { f: B, size: 10, right: true }); y -= 82;
+    // one colour block with a tab, like the website's board; dark figures on the orange, the sign shows the direction
+    rect(M, y - 6, 118, 20, C.orange); rect(M, y - 60, L, 56, C.orange);
+    text('Portfolio value', M + 12, y, { f: X, size: 10 }); text(kes(o.accountValue), M + 12, y - 30, { f: D, size: 25 }); text(`Net money put in: ${kes(o.net)}`, M + 12, y - 48, { size: 8.5 });
+    text('All-time gain', W - M - 12, y - 14, { size: 9, right: true }); text(signed(o.gain), W - M - 12, y - 33, { f: D, size: 16, right: true }); text(pct(o.gainPct), W - M - 12, y - 48, { f: B, size: 10, right: true }); y -= 82;
     const tiles = [['Shares at market', kes(o.marketValue)], ['Cost of shares held', kes(o.invested)], ['Gain on holdings', signed(o.unrealised), col(o.unrealised)], ['Last session', o.holdings.length ? signed(o.day) : '0.00', col(o.day)], ['Cash at broker', kes(o.cash)]];
     const tw = (L - 4 * 8) / 5; tiles.forEach(([l, v, c], i) => { const x = M + i * (tw + 8); rect(x, y - 24, tw, 0.6, C.line); text(l, x, y, { size: 8, c: C.muted }); let sz = 11; while (B.widthOfTextAtSize(safe(v), sz) > tw - 4) sz -= 0.5; text(v, x, y - 16, { f: B, size: sz, c: c || C.ink }); }); y -= 46;
     // holdings
