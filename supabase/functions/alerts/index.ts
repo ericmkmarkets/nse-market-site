@@ -5,7 +5,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 import webpush from 'npm:web-push@3.6.7';
 import { relay } from '../_shared/relay.ts';
-import { absolute, alertsFor, cleanSettings, eat, emailFor, isQuiet, mergeNews, NEWS_WORDS, newsUrl, parseRss, updateMemory } from './rules.js';
+import { absolute, alertsFor, eat, emailFor, updateMemory } from './rules.js';
 
 const SITE = 'https://ericmkmarkets.github.io/nse-market-site/';
 const ORIGINS = ['https://ericmkmarkets.github.io', 'https://nse-market-site.pages.dev'];
@@ -100,25 +100,14 @@ async function check() {
   if (error) throw error;
   const notes: string[] = [];
 
-  // Headlines for the followed stocks, at most every 25 minutes, none at night
-  const N = (await getState('news')) || { at: 0, items: {} };
-  const wanted = [...new Set((people || []).filter((p) => cleanSettings(p.alerts).news).flatMap((p) => p.watch || []))].filter((s) => NEWS_WORDS[s as keyof typeof NEWS_WORDS]) as string[];
-  if (wanted.length && now - N.at > 25 * 60e3 && !isQuiet(now)) {
-    const items: Record<string, unknown[]> = {};
-    for (let i = 0; i < wanted.length; i += 6) {
-      await Promise.all(wanted.slice(i, i + 6).map(async (s) => {
-        let got: unknown[] = [];
-        try { got = parseRss(await (await get(newsUrl(s))).text()); } catch (e) { notes.push(`news ${s}: ${(e as Error).message}`); }
-        items[s] = mergeNews(N.items[s], s, got as never[], now);
-      }));
-    }
-    N.at = now; N.items = items; await setState('news', N);
-  }
+  // Headlines per company, collected by the site build (scripts/stock-news.mjs)
+  let news = {};
+  try { news = (await (await get(`${SITE}data/stock-news.json?t=${now}`)).json()).items || {}; } catch (e) { notes.push(`news: ${(e as Error).message}`); }
 
   let sent = 0;
   for (const p of people || []) {
     try {
-      const list = alertsFor({ settings: p.alerts, watch: p.watch, since: p.alerts_since, snap, mem, news: N.items, now }) as Alert[];
+      const list = alertsFor({ settings: p.alerts, watch: p.watch, since: p.alerts_since, snap, mem, news, now }) as Alert[];
       if (!list.length) continue;
       // Claim first: only rows that did not exist come back, so overlapping runs cannot send twice
       const { data: claimed, error: e } = await db.from('alert_log')

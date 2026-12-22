@@ -165,7 +165,7 @@ const similar = (a, b) => { const A = stem(a), B = stem(b); if (!A.size || !B.si
 const hash = (s) => { let h = 5381; for (const c of s) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(36); };
 
 export const mentions = (sym, title) => (NEWS_WORDS[sym] || []).some((w) => ` ${plain(title)} `.includes(` ${plain(w)} `));
-export const newsUrl = (sym) => `https://news.google.com/rss/search?q=${encodeURIComponent(`(${NEWS_WORDS[sym].map((w) => `"${w}"`).join(' OR ')}) Kenya when:1d`)}&hl=en-KE&gl=KE&ceid=KE:en`;
+export const newsUrl = (syms) => `https://news.google.com/rss/search?q=${encodeURIComponent(`(${[syms].flat().flatMap((s) => NEWS_WORDS[s]).map((w) => `"${w}"`).join(' OR ')}) Kenya when:1d`)}&hl=en-KE&gl=KE&ceid=KE:en`;
 
 const unent = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').trim();
 export function parseRss(xml) {

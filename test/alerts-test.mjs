@@ -83,4 +83,12 @@ assert.equal(cleanSettings({ price: { at: 'x' }, oil: { at: 999 } }).price.at, 8
 assert.equal(cleanSettings(null).oil.at, 3);
 const m = emailFor([{ title: '<b>x</b>', body: 'y', url: 'javascript:alert(1)' }], 'https://example.org/');
 assert.ok(!m.html.includes('<b>x') && !m.html.includes('javascript:'));
+// ---- the build's headline collector ----
+const { buildStockNews } = await import('../scripts/stock-news.mjs');
+const now0 = at(`${D}T11:00:00`); let calls = 0;
+const sn = await buildStockNews({ now: now0, pause: 0, getter: async () => { calls++; return rss; } });
+assert.ok(calls <= 10); assert.deepEqual(Object.keys(sn.items), ['SCOM']);
+assert.equal(await buildStockNews({ prev: sn, now: now0 + 10 * 60e3, getter: () => assert.fail('too soon') }), sn);
+const bad = await buildStockNews({ prev: sn, now: now0 + 40 * 60e3, pause: 0, getter: async () => { throw new Error('HTTP 503'); } });
+assert.equal(bad.fetchedAt, sn.fetchedAt); assert.equal(bad.items.SCOM.length, 1, 'kept when the search fails');
 console.log('alert rules: all checks passed');
