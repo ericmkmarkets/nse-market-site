@@ -16,6 +16,7 @@ import { buildNews } from './news.mjs';
 import { buildHistory } from './history.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
+import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
 const PAGES_URL = (process.env.PAGES_URL || '').replace(/\/$/, '');
@@ -434,7 +435,7 @@ export function mergeIndices(cands) {
 // table's columns in CBK_TABLES order (year/month/quarter folded into Date).
 export const CBK_TABS = { tbills: 'CBK_TBills', bonds: 'CBK_Bonds', cbr: 'CBK_CBR', inflation: 'CBK_Inflation', bankRates: 'CBK_BankRates', remittances: 'CBK_Remittances', gdpQuarterly: 'CBK_GDP', trade: 'CBK_Trade' };
 export const cbkTabCols = (key) => ['date', ...CBK_TABLES[key].cols.filter((c) => !['date', 'year', 'month', 'quarter'].includes(c))];
-async function sheetCbk() {
+async function sheetCbk(auctionRows) {
   const T = {};
   for (const [key, tab] of Object.entries(CBK_TABS)) {
     if (!(await tabExists(tab))) continue;
@@ -444,7 +445,7 @@ async function sheetCbk() {
       .filter((o) => o.date).sort((a, b) => (a.date < b.date ? 1 : -1));
   }
   if (!Object.keys(T).length) throw new Error('no CBK_* tabs in the sheet yet');
-  return shapeCbk(T);
+  return shapeCbk(T, { auctionRows });
 }
 async function sheetCbkFx() {
   const t = await readTable('CBK_FX', { lastCol: 'F' });
@@ -580,16 +581,27 @@ async function main() {
     }
     const macro = await step('macro', sheetMacro);
     const macroReadAt = nowIso();
+    // Bond auctions from CBK's prospectus and result notices. Parsed notices are kept in
+    // data/bond-docs.json between builds, so only new PDFs are downloaded.
+    const seed = await readSeed();
+    const auc = await step('bond auctions (CBK notices)', async () => {
+      let kept = [];
+      if (PAGES_URL) { try { kept = (await getJSON(`${PAGES_URL}/data/bond-docs.json?ts=${Date.now()}`, { timeout: 15000 })).docs || []; } catch {} }
+      return buildAuctions({ cached: [...seed, ...kept], log, warn });
+    }) || { docs: seed, auctions: shapeAuctions(seed), complete: false };
+    await mkdir(dirname(OUT), { recursive: true });
+    await writeFile(join(dirname(OUT), 'bond-docs.json'), JSON.stringify({ docs: auc.docs }));
+    const auctionRows = auctionBondRows(auc.auctions);
     // CBK: the public statistics API answers runners (the HTML pages do not, see cbk.mjs);
     // the sheet's CBK_* tabs (apps-script/CbkFeeds.gs) are the fallback and the only FX list.
     let cbk = await step('cbk (statistics API)', async () => {
-      const r = await buildCbk({ log });
+      const r = await buildCbk({ log, auctionRows });
       if (!r.tables) throw new Error(r.errors.join('; ') || 'no tables');
       if (r.errors.length) warn(`cbk partial: ${r.errors.join('; ')}`);
       return r;
     });
     if (!cbk?.tbills || !cbk?.indicators?.length) {
-      const tabs = await step('cbk (sheet CBK_* tabs)', sheetCbk);
+      const tabs = await step('cbk (sheet CBK_* tabs)', () => sheetCbk(auctionRows));
       if (tabs?.tbills || tabs?.indicators?.length) cbk = { ...tabs, viaSheet: true, fetchedAt: nowIso() };
     }
     const cbkFx = (await tabExists('CBK_FX')) ? await step('cbk fx (CBK_FX tab)', sheetCbkFx) : null;
@@ -603,7 +615,7 @@ async function main() {
         rows: withFxChange(macro || [], cbkFx), indicators: cbk?.indicators || [], ...(cbkFx?.rows?.length ? { cbkFx } : {}),
       };
     }
-    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, updatedAt: cbk.fetchedAt || nowIso(), source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds };
+    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, updatedAt: cbk.fetchedAt || nowIso(), source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds, auctions: auc.auctions, auctionsUpdatedAt: auc.complete ? auc.fetchedAt : null };
 
     // optional tabs (global / commodities / crypto) written by other jobs
     for (const [section, names] of Object.entries(sources.sheetTabs)) {
@@ -696,7 +708,7 @@ async function main() {
   if (sb.problem && !process.env.CONFIG_OUT) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.tbills?.latest?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | auctions=${out.sections.fixedIncome?.auctions?.length ?? 'x'} (${out.sections.fixedIncome?.auctions?.filter((a) => a.status === 'open').length ?? 0} open) | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
 }
 
 export { main };

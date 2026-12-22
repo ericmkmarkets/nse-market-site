@@ -1,0 +1,70 @@
+        PROSPECTUS FOR RE-OPENED 15, 20 AND 25 YEARS FIXED COUPON
+                           TREASURY BONDS
+Central Bank of Kenya, acting in its capacity as fiscal agent for the Republic of Kenya, invites bids for the above
+bonds whose terms and conditions are as follows: -
+
+
+ BOND                                              FXD1/2022/015                          FXD1/2022/025                          FXD1/2012/020
+                                                      Fifteen                               Twenty-five                              Twenty
+ TENOR                                                                                (22.5 years to maturity)               (7.6 years to maturity)
+                                               (12 years to maturity)
+ ISIN                                              KE7000009329                             KE8000005093                          KE4000003949
+ COUPON RATES                                          13.9420%                                14.1880%                               12.0000%
+
+ WITHHOLDING TAX                                           10%                                     10%                                    10%
+ MATURITY DATES                                       06/04/2037                               23/09/2047                          01/11/2032
+ PERIOD OF SALE                                                 16/04/2025 to 30/04/2025                                    16/04/2025 to 07/05/2025
+
+ BID SUBMISSION                                                                                                             Wednesday, May 7,2025
+                                                      Wednesday, April 30, 2025, by 10.00 am
+ DEADLINE                                                                                                                        by 10.00 am
+                                                                                                                            Wednesday, May 7,2025
+ AUCTION DATE                                                  Wednesday, April 30, 2025
+                                                                                                                                 by 10.00 am
+ SETTLEMENT DATE                                                         05/05/2025                                            12/05/2025
+
+ AMOUNT                                                                   50 billion                                                  30 billion
+ PURPOSE                                                                                 Budgetary Support
+ NON-COMPETITIVE
+                                                              Minimum KES. 50,000.00, Maximum KES. 50,000,000.00
+ BID AMOUNT
+ COMPETITIVE BID
+                                                                     Minimum 2 million per CSD account per Tenor
+ AMOUNT
+
+Payments
+All successful bidders should obtain the payment key and amount payable from the CBK DhowCSD Investor
+Portal/App under the transactions tab on Friday, May 2, 2025, for FXD1/2022/015 and FXD1/2022/025 and
+Friday, May 9, 2025, for FXD1/2012/020.
+
+Defaulters may be suspended from subsequent investment in Government Securities.
+
+The Central Bank reserves the right to accept applications in full or part thereof or reject them in total without giving
+any reason.
+
+Secondary Trading
+Secondary trading in multiples of 50,000.00 commence on Monday, May 5, 2025 for FXD1/2022/015 and
+FXD1/2022/025 and Monday, May 12, for FXD1/2012/020
+
+Rediscounting
+The Central Bank will rediscount bonds as a last resort, at 3% above the prevailing market yield or coupon rate
+whichever is higher, upon receiving written instructions from investors via the email rediscounts@centralbank.go.ke
+
+Re-opening: The Bonds may be re-opened at a future date.
+For enquiries, please contact Central Bank of Kenya, Financial Markets Department on 2860000 or our Branches in Mombasa, Kisumu and Eldoret or Nyeri, Meru,
+Kisii and Nakuru Currency Centers or any Commercial Bank, Investment Bank, Stockbrokers or send an email to NDO@centralbank.go.ke or visit the CBK website
+on www.centralbank.go.ke
+
+                                                                    C2: CBK - Official
+                                            PRICING TABLES
+
+FXD1/2022/015                        FXD1/2022/025                             FXD1/2012/020
+                       CLEAN                                                                        CLEAN
+YIELD(YTM)             PRICE         YIELD(YTM)           CLEAN PRICE          YIELD(YTM)           PRICE
+    10.000%             127.1392       12.0000%               116.8882            10.000%            110.3797
+    10.125%             126.1194       12.1250%               115.7905            10.125%            109.6900
+    10.250%             125.1114       12.2500%               114.7106            10.250%            109.0059
+    10.375%             124.1150       12.3750%               113.6480            10.375%            108.3276
+    10.500%             123.1301       12.5000%               112.6023            10.500%            107.6548
+    10.625%             122.1566       12.6250%               111.5734            10.625%            106.9876
+    10.750%             121.1942       12.7500%               110.5607            10.750%            106.3259

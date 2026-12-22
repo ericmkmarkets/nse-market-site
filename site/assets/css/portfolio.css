@@ -231,3 +231,7 @@ body.pf-on { overflow: hidden; }
 .pf-card { border: 0; --panel-2: var(--panel); }
 .pf-card .input, .pf-card .select, .pf-card .pill-btn { background-color: var(--panel); }
 @media (min-width: 1000px) { .pf { left: var(--rail-w); } .pf-back { display: none; } .pf-body { margin: 0; } }
+
+/* Trading costs by broker */
+.pf-t td.l > small { display: block; margin-top: 2px; font-size: 11px; }
+.pf-t td.l .pf-bname + small { margin-top: 4px; }
