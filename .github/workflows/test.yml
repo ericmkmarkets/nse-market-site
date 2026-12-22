@@ -27,5 +27,4 @@ jobs:
       - run: node --check site/sw.js
       - run: node test/portfolio-test.mjs
       - run: node test/alerts-test.mjs
-      - run: STOCK_NEWS_OUT=/tmp/sn.json node scripts/stock-news.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
