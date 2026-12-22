@@ -49,7 +49,7 @@ const price = (s, t) => +((s === 'AAPL' ? 200 : 100) * scale).toFixed(4) + (s ==
 function yahoo(url) {
   const s = decodeURIComponent(/chart\/([^?]+)/.exec(url)[1]); const p1 = +/period1=(\d+)/.exec(url)[1]; asked.push([s, iso(p1 * 1000)]);
   const ts = []; for (let t = Math.ceil(p1 / 86400) * 86400 + 52200; t * 1000 <= now + DAY / 2; t += 86400) if (![0, 6].includes(new Date(t * 1000).getUTCDay())) ts.push(t);
-  if (s === 'SHORT') ts.splice(0, ts.length - 1);
+  if (s === 'SHORT') ts.splice(0, ts.length - 3);
   const today = Math.floor(now / DAY) * 86400;
   return { chart: { result: [{ meta: { gmtoffset: -18000, currentTradingPeriod: { regular: { start: today + 52200, end: today + 75600 } } }, timestamp: ts, indicators: { quote: [{ close: ts.map((t) => price(s, t * 1000)) }] } }] } };
 }
