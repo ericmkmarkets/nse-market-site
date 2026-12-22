@@ -20,6 +20,7 @@ var HV = {
   site: 'https://ericmkmarkets.github.io/nse-market-site/data/',
   cbk: 'https://centralbank.go.ke',
   start: '2010-01-01',
+  importId: '',                   // only for historyVaultImport
   ua: 'Mozilla/5.0 (compatible; MarketPulse-History/1.0)',
   budgetMs: 200 * 1000,           // stop starting new downloads after this long; the next run carries on
   cat: 'Catalogue',
@@ -63,6 +64,36 @@ function historyVaultUpdate() {
   P.setProperty('HV_LOG', log.join(' | ').slice(0, 8000));
   console.log(log.join(' | '));
   return log;
+}
+
+/**
+ * One-off import of older prices from another spreadsheet with the same layout (names in row 1, series ids in row 2, dates in column A).
+ * Put its id in HV.importId and run this. Values already here are never changed; only empty days are filled.
+ * Its own Catalogue worksheet says where each series came from, which is copied to "Backfill source / until".
+ */
+function historyVaultImport() {
+  if (!HV.importId) throw new Error('put the spreadsheet id in HV.importId first');
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) throw new Error('another run is busy, try again in a few minutes');
+  try {
+    var ss = SpreadsheetApp.getActive(), src = SpreadsheetApp.openById(HV.importId), cat = hvCatalogue_(ss), log = [];
+    var marks = hvCatalogue_(src).by;
+    Object.keys(HV.tabs).forEach(function (k) {
+      var name = HV.tabs[k], sh = src.getSheetByName(name); if (!sh || k === 'bonds') return;
+      var S = hvOpen_(sh); if (!S.dates.length || !S.ids.length) return;
+      var v = sh.getRange(3, 2, S.dates.length, S.ids.length).getValues(), here = ss.getSheetByName(name), have = here ? hvTabJson_(ss, name, '') : { ids: [], d: [], c: [] }, got = {};
+      S.ids.forEach(function (id, c) {
+        if (!cat.by[id] && !marks[id]) return;
+        var at = have.ids.indexOf(id), old = {}; if (at >= 0) have.d.forEach(function (d, i) { if (have.c[at][i] !== null) old[d] = 1; });
+        S.dates.forEach(function (d, i) { if (typeof v[i][c] === 'number' && !old[d]) (got[id] = got[id] || {})[d] = v[i][c]; });
+        var m = marks[id]; if (!m || !got[id]) return;
+        if (!cat.by[id]) hvAdd_(cat, id, m[1], m[2], m[3], m[4], m[5], m[6]);
+        if (m[7]) { cat.by[id][7] = m[7]; cat.by[id][8] = m[8]; }
+      });
+      log.push(name + ': ' + hvPut_(ss, name, got, cat) + ' values added');
+    });
+    hvSaveCatalogue_(ss, cat);
+  } finally { lock.releaseLock(); }
+  console.log(log.join(' | ')); return log;
 }
 
 // ---------- web app ----------

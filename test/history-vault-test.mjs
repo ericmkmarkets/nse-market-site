@@ -36,6 +36,9 @@ const sheets = {
   'Bond Auctions': new Sheet('b', [['Auction Date', 'Issue', 'ISIN', 'Tenor', 'Amount', 'Maturity', 'Coupon', 'Yield']]),
 };
 const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new Sheet(n)), getNumSheets: () => 9, getSpreadsheetTimeZone: () => 'UTC' };
+// an older history to import: it may only fill days the store does not have
+const older = { Catalogue: new Sheet('oc', [HEAD, row('index:NASI', 'NSE Indices', 'x', '', 'LSEG Refinitiv', '2026-12-18'), row('index:NSE25', 'NSE Indices', 'NSE daily price list', '', 'LSEG Refinitiv', '2026-12-18')]),
+  'NSE Indices': new Sheet('oi', store(['index:NASI', 'index:NSE25'], [['2009-12-31', 70, ''], ['2010-01-04', 999, 100], ['2015-09-18', 150, 200]])) };
 let official = { '2026-12-21': { idx: { NASI: { l: 230.1 } }, rows: { SCOM: [32.2, 32, 0, 0, 100, 1], KPLC: [1, 1, 1, 1, 1, 1] } }, '2026-12-22': { idx: { NASI: { l: 231.59 }, 'NSE Banking': { l: 274 } }, rows: { SCOM: [32.65, 32.2, 0, 0, 900, 1] } } };
 const latest = { sections: { crypto: { quotes: [{ name: 'Bitcoin', symbol: 'BTC', price: 100 }, { name: 'Wrong', symbol: 'HYPE', price: 9999 }] }, equities: { rows: [{ s: 'SCOM' }, { s: 'NEWL', n: 'New Listing' }] } } };
 const cbk = { 15360: [['08/12/2026', '8.75'], ['07/10/2026', '8.75']], 15331: [['08/12/2026', '9.25']], 30509: [['08/12/2026', '3.25']], 15362: [['21/12/2026', '8.7526']], 16267: [['21/12/2026', '2,643', '364', '8.9987'], ['21/12/2026', '2,700', '91', '8.7493']],
@@ -59,7 +62,7 @@ const get = (url, o) => {
 const trig = (fn) => { const b = { create: () => { triggers.push(fn); return {}; } }; for (const k of ['timeBased', 'everyDays', 'atHour', 'nearMinute', 'inTimezone', 'after']) b[k] = () => b; return b; };
 class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
 const ctx = vm.createContext({ console: { log() {} }, JSON, Math, Object, String, Number, encodeURIComponent, isFinite, parseFloat, Infinity, Date: FakeDate,
-  SpreadsheetApp: { getActive: () => ss, flush() {} }, LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Utilities: { sleep() {}, formatDate: (d) => iso(d.getTime()) },
+  SpreadsheetApp: { getActive: () => ss, openById: () => ({ getSheetByName: (n) => older[n] || null }), flush() {} }, LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Utilities: { sleep() {}, formatDate: (d) => iso(d.getTime()) },
   UrlFetchApp: { fetch: get, fetchAll: (a) => a.map((x) => get(x.url, x)) }, ContentService: { createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }), MimeType: {} },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
   ScriptApp: { newTrigger: trig, getProjectTriggers: () => triggers.map((f) => ({ getHandlerFunction: () => f })), deleteTrigger: (t) => { triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1); } } });
@@ -100,4 +103,8 @@ ctx.historyVaultRetry(); assert.equal(props.HV_OPEN, undefined); sorted('World S
 const T = ctx.doGet({ parameter: { v: 'tab', name: 'NSE Indices', from: '2026-12-01' } }); assert.deepEqual([T.d, T.c[T.ids.indexOf('index:NASI')]], [['2026-12-21', '2026-12-22'], [230.1, 231.59]]);
 assert.equal(ctx.doGet({ parameter: { v: 'tab', name: 'Secrets' } }).ok, false); assert.equal(ctx.doGet({}).series.find((r) => r[0] === 'q:AAPL')[9], 'yes');
 assert.deepEqual(vm.runInContext('Object.values(hvClean_({a:10,b:10.1,c:1010,d:10,e:10,f:10,g:10}))', ctx).join(), '10,10.1,,10,10,10,10');
+// one-off import of older prices
+assert.throws(() => ctx.historyVaultImport()); vm.runInContext("HV.importId = 'x'", ctx); ctx.historyVaultImport(); sorted('NSE Indices');
+assert.deepEqual([series('NSE Indices', 'index:NASI')['2009-12-31'], series('NSE Indices', 'index:NASI')['2010-01-04'], series('NSE Indices', 'index:NASI')['2015-09-18'], series('NSE Indices', 'index:NSE25')['2015-09-18']], [70, 71, 150, 200]);
+assert.deepEqual([cat('index:NSE25')[7], cat('index:NSE25')[10], cat('index:NASI')[8]], ['LSEG Refinitiv', '2010-01-04', '2026-12-18']);
 console.log('history vault: all checks passed');
