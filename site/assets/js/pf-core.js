@@ -298,8 +298,11 @@
       invested += s.cost; marketValue += value; today += day; if (q && isNum(q.pc)) todayBase += s.qty * q.pc;
       // cost to sell everything today, broker by broker (estimate)
       const exit = opts.feeFor && price !== null ? s.parts.reduce((x, pt) => x + opts.feeFor(pt.broker, pt.qty * price), 0) : 0;
+      // break-even: the price at which selling every share, after selling fees, gives back the full cost (buy fees included)
+      let be = null;
+      if (opts.feeFor && s.qty > 0) { be = s.cost / s.qty; for (let i = 0; i < 30; i++) { const nx = (s.cost + s.parts.reduce((x, pt) => x + opts.feeFor(pt.broker, pt.qty * be), 0)) / s.qty; if (Math.abs(nx - be) < 1e-6) { be = nx; break; } be = nx; } }
       const { parts, ...rest } = s;
-      return { ...rest, brokers: [...s.brokers], buyFees: r2(s.bfees), priceGain: r2(value - (s.cost - s.bfees)), exitFees: r2(exit), netIfSold: r2(value - exit), netUpl: r2(value - exit - s.cost), avg: s.cost / s.qty, price, priceSrc: q && isNum(q.p) ? 'live' : lp ? `last trade ${lp.date}` : 'cost', value, upl: value - s.cost, uplPct: s.cost ? (value - s.cost) / s.cost * 100 : null, day, dayPct: q && isNum(q.pct) ? q.pct : null, sec: q?.sec || '' };
+      return { ...rest, brokers: [...s.brokers], buyFees: r2(s.bfees), priceGain: r2(value - (s.cost - s.bfees)), exitFees: r2(exit), netIfSold: r2(value - exit), netUpl: r2(value - exit - s.cost), breakEven: be, toBreakEven: be && price ? (be / price - 1) * 100 : null, avg: s.cost / s.qty, price, priceSrc: q && isNum(q.p) ? 'live' : lp ? `last trade ${lp.date}` : 'cost', value, upl: value - s.cost, uplPct: s.cost ? (value - s.cost) / s.cost * 100 : null, day, dayPct: q && isNum(q.pct) ? q.pct : null, sec: q?.sec || '' };
     }).sort((a, b) => b.value - a.value);
     const realisedTotal = realised.reduce((x, r) => x + r.pl, 0);
     const exitFees = holdings.reduce((x, h) => x + h.exitFees, 0);
