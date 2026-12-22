@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node --check site/assets/js/reports.js
+      - run: node test/report-test.mjs
       - run: node --check site/assets/js/app.js
       - run: node --check site/assets/js/history.js
       - run: node --check site/assets/js/portfolio.js
