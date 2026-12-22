@@ -13,6 +13,10 @@
   const TZ = 'Africa/Nairobi';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Photographs (site/assets/img/photos, from Pexels): one at the top of every page, some on the board and beside headlines.
+  const photo = (name, w = 1600) => `assets/img/photos/${name}-${w}.webp`;
+  const NEWS_PHOTOS = { 'Kenya markets': ['nairobi-dusk', 'skyline', 'nairobi'], 'Kenya business': ['nairobi', 'towers', 'skyline'], 'Fixed income': ['skyline', 'towers'], 'Global markets': ['earth'], 'Commodities': ['rig', 'gold', 'coffee'], 'Crypto': ['bitcoin'] };
+
   // Line icons for the menu (24 x 24, drawn with currentColor). A section without one gets the plain dot.
   const ICONS = {
     equities: '<path d="M6 4v3m0 8v5M6 7h0a1.5 1.5 0 011.5 1.5v5A1.5 1.5 0 016 15a1.5 1.5 0 01-1.5-1.5v-5A1.5 1.5 0 016 7zM18 3v4m0 7v4M18 7a1.5 1.5 0 011.5 1.5v4a1.5 1.5 0 01-3 0v-4A1.5 1.5 0 0118 7zM12 6v5m0 7v2M12 11a1.5 1.5 0 011.5 1.5v4a1.5 1.5 0 01-3 0v-4A1.5 1.5 0 0112 11z"/>',
@@ -32,16 +36,16 @@
   const GROUPS = ['Nairobi', 'Kenya', 'World'];
 
   const SECTIONS = [
-    { id: 'equities', title: 'NSE stocks', menu: 'NSE stocks', group: 'Nairobi', hue: 'sky', render: renderEquities },
-    { id: 'indices', title: 'Indices and breadth', menu: 'Indices', group: 'Nairobi', hue: 'sky', render: renderIndices },
-    { id: 'sectors', title: 'Sectors', menu: 'Sectors', group: 'Nairobi', hue: 'sky', render: renderSectors },
-    { id: 'history', title: 'Historical prices', menu: 'Historical prices', group: 'Nairobi', hue: 'sky', render: (el) => window.MPHistory?.render(el, { setMeta, toast, updChip: (x) => updChip(x, TIP.history), updLine: (x) => updLine(x, TIP.history) }) },
-    { id: 'news', title: 'News', menu: 'News', group: 'World', hue: 'mist', render: renderNews },
-    { id: 'global', title: 'Global markets', menu: 'Global', group: 'World', hue: 'aqua', render: renderGlobal },
-    { id: 'commodities', title: 'Oil and commodities', menu: 'Commodities', group: 'World', hue: 'clay', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },
-    { id: 'crypto', title: 'Crypto', menu: 'Crypto', group: 'World', hue: 'rose', render: (el, d) => renderQuotes(el, d.sections.crypto, { kind: 'crypto' }) },
-    { id: 'fixed', title: 'Fixed income', menu: 'Fixed income', group: 'Kenya', hue: 'lilac', render: renderFixed },
-    { id: 'macro', title: 'Economy and shilling', menu: 'Economy and FX', group: 'Kenya', hue: 'lilac', render: renderMacro },
+    { id: 'equities', title: 'NSE stocks', menu: 'NSE stocks', group: 'Nairobi', img: 'nairobi-dusk', render: renderEquities },
+    { id: 'indices', title: 'Indices and breadth', menu: 'Indices', group: 'Nairobi', img: 'skyline', render: renderIndices },
+    { id: 'sectors', title: 'Sectors', menu: 'Sectors', group: 'Nairobi', img: 'towers', render: renderSectors },
+    { id: 'history', title: 'Historical prices', menu: 'Historical prices', group: 'Nairobi', img: 'nairobi', render: (el) => window.MPHistory?.render(el, { setMeta, toast, updChip: (x) => updChip(x, TIP.history), updLine: (x) => updLine(x, TIP.history) }) },
+    { id: 'news', title: 'News', menu: 'News', group: 'World', img: 'towers', render: renderNews },
+    { id: 'global', title: 'Global markets', menu: 'Global', group: 'World', img: 'earth', render: renderGlobal },
+    { id: 'commodities', title: 'Oil and commodities', menu: 'Commodities', group: 'World', img: 'rig', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },
+    { id: 'crypto', title: 'Crypto', menu: 'Crypto', group: 'World', img: 'bitcoin', render: (el, d) => renderQuotes(el, d.sections.crypto, { kind: 'crypto' }) },
+    { id: 'fixed', title: 'Fixed income', menu: 'Fixed income', group: 'Kenya', img: 'skyline', render: renderFixed },
+    { id: 'macro', title: 'Economy and shilling', menu: 'Economy and FX', group: 'Kenya', img: 'nairobi', render: renderMacro },
   ];
 
   // ---------- utils ----------
@@ -156,15 +160,15 @@
   const HOME = 'equities';
   function buildShell() {
     const menu = $('#navMenu'); const wrap = $('#sections');
-    const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}" data-hue="${s.hue || 'sky'}">${icon(s.id)}<span class="mi-title">${esc(s.menu)}</span><span class="mi-chg" data-chg="${s.id}"></span></a></li>`;
+    const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span class="mi-title">${esc(s.menu)}</span><span class="mi-chg" data-chg="${s.id}"></span></a></li>`;
     const order = [...GROUPS.map((g) => [g, SECTIONS.filter((s) => s.group === g)]), ['More', SECTIONS.filter((s) => !GROUPS.includes(s.group))]].filter(([, l]) => l.length);
-    menu.innerHTML = `<li role="none"><a role="menuitem" href="#portfolio" class="mi-pf" data-hue="sun">${icon('portfolio')}<span class="mi-title">My portfolio</span></a></li>`
+    menu.innerHTML = `<li role="none"><a role="menuitem" href="#portfolio" class="mi-pf">${icon('portfolio')}<span class="mi-title">My portfolio</span></a></li>`
       + order.map(([g, l]) => `<li class="mi-group" role="presentation">${g}</li>${l.map(item).join('')}`).join('');
     $('#tabs').innerHTML = [['equities', 'Stocks'], ['global', 'World'], ['fixed', 'Rates'], ['news', 'News'], ['portfolio', 'Portfolio']]
       .map(([id, t]) => `<a href="#${id}" ${id === 'portfolio' ? 'class="mi-pf"' : `data-target="${id}"`}>${icon(id)}<span>${t}</span></a>`).join('');
 
     for (const s of SECTIONS) {
-      const sec = h('section', { class: 'sec', id: s.id, 'data-hue': s.hue || 'sky', 'aria-labelledby': `${s.id}-t` });
+      const sec = h('section', { class: 'sec', id: s.id, 'aria-labelledby': `${s.id}-t` });
       sec.innerHTML = `<header class="sec-head"><h2 class="sec-title" id="${s.id}-t">${s.title}</h2><span class="sec-meta" data-meta></span></header><div class="sec-inner" data-body><div class="empty">Loading…</div></div>`;
       wrap.append(sec);
     }
@@ -191,7 +195,7 @@
     $('#themeBtn').addEventListener('click', () => {
       const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = t; try { localStorage.setItem('nmp-theme', t); } catch {}
-      document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#050C20' : '#002060';
+      document.querySelector('meta[name=theme-color]').content = '#17171A';
     });
 
     showView(location.hash.slice(1));
@@ -199,11 +203,26 @@
     if (location.hash) addEventListener('load', () => setTimeout(() => window.scrollTo(0, 0), 0), { once: true });
   }
 
+  // the photograph behind the page title: the next one fades in over the last once it has loaded
+  function setBanner(name) {
+    const box = $('#banner'); if (!box || box.dataset.name === name) return; box.dataset.name = name;
+    const src = photo(name, innerWidth * Math.min(2, devicePixelRatio || 1) > 900 ? 1600 : 800); const pre = new Image();
+    pre.onload = () => {
+      if (box.dataset.name !== name) return;
+      const el = h('i', { style: `--img:url("${pre.src}")` }); const old = [...box.children]; box.append(el);
+      const a = window.MPMotion?.run(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: 'ease' }); const done = () => old.forEach((x) => x.remove());
+      if (a) a.onfinish = done; else done();
+    };
+    pre.src = src;
+  }
+
   function showView(id, { push = false } = {}) {
     if (!SECTIONS.some((s) => s.id === id)) id = HOME;
     document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('open', s.id === id));
     document.querySelectorAll('a[data-target]').forEach((a) => { const on = a.dataset.target === id; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    document.body.dataset.view = id;
+    const was = document.body.dataset.view; document.body.dataset.view = id;
+    setBanner(SECTIONS.find((s) => s.id === id).img);
+    if (was && was !== id) window.MPMotion?.view();
     if (push) {
       if (location.hash !== `#${id}`) history.pushState(null, '', `#${id}`);
       if (document.body.classList.contains('pf-on')) window.dispatchEvent(new PopStateEvent('popstate')); // lets the portfolio view close itself
@@ -262,16 +281,17 @@
     const spx = find(d.sections.global?.quotes, /S&P 500|\^GSPC|\.SPX/i);
     $('#heroTitle').textContent = headline(eq, S);
     const kpis = [
-      idx[0] && { ov: `index:${idx[0].name.toUpperCase().replace(/\s+/g, '')}`, hue: 'navy', name: idx[0].name, val: idx[0].level, chg: idx[0].pct, asof: `Close ${prettyDate(idx[0].asOf)}`, spark: idx[0].h, to: 'indices' },
-      v.length && { ov: 'breadth:NSE', hue: 'sky', name: 'Breadth', html: `${adv}<small>up</small> ${dec}<small>down</small>`, sub: `${pct(ew)} average move`, asof: `${v.length} stocks`, to: 'sectors' },
-      usd && { ov: 'fx:USD', hue: 'lilac', name: 'USD/KES', val: usd.value, chg: usd.pct, asof: `CBK, ${prettyDate(usd.asOf)}`, to: 'macro' },
-      spx && { ov: `q:${spx.symbol || spx.name}`, hue: 'aqua', name: 'S&P 500', val: spx.price, chg: spx.pct, asof: 'US index', spark: spx.spark, to: 'global' },
-      brent && { ov: `q:${brent.symbol || brent.name}`, hue: 'clay', name: 'Brent', val: brent.price, chg: brent.pct, asof: 'USD per barrel', spark: brent.spark, to: 'commodities' },
-      gold && { ov: `q:${gold.symbol || gold.name}`, hue: 'sun', name: 'Gold', val: gold.price, chg: gold.pct, asof: 'USD per ounce', spark: gold.spark, to: 'commodities' },
-      btc && { ov: `crypto:${btc.symbol}`, hue: 'rose', name: 'Bitcoin', val: btc.price, chg: btc.pct, asof: 'USD, 24 hours', spark: btc.spark, dec: 0, to: 'crypto' },
+      idx[0] && { ov: `index:${idx[0].name.toUpperCase().replace(/\s+/g, '')}`, hue: 'orange', name: idx[0].name, val: idx[0].level, chg: idx[0].pct, asof: `Close ${prettyDate(idx[0].asOf)}`, spark: idx[0].h, to: 'indices' },
+      v.length && { ov: 'breadth:NSE', hue: 'cream', name: 'Breadth', html: `${adv}<small>up</small> ${dec}<small>down</small>`, sub: `${pct(ew)} average move`, asof: `${v.length} stocks`, to: 'sectors' },
+      usd && { ov: 'fx:USD', hue: 'brass', name: 'USD/KES', val: usd.value, chg: usd.pct, asof: `CBK, ${prettyDate(usd.asOf)}`, to: 'macro' },
+      spx && { ov: `q:${spx.symbol || spx.name}`, hue: 'photo', img: 'earth', name: 'S&P 500', val: spx.price, chg: spx.pct, asof: 'US index', spark: spx.spark, to: 'global' },
+      brent && { ov: `q:${brent.symbol || brent.name}`, hue: 'photo', img: 'rig', name: 'Brent', val: brent.price, chg: brent.pct, asof: 'USD per barrel', spark: brent.spark, to: 'commodities' },
+      gold && { ov: `q:${gold.symbol || gold.name}`, hue: 'photo', img: 'gold', name: 'Gold', val: gold.price, chg: gold.pct, asof: 'USD per ounce', spark: gold.spark, to: 'commodities' },
+      btc && { ov: `crypto:${btc.symbol}`, hue: 'photo', img: 'bitcoin', name: 'Bitcoin', val: btc.price, chg: btc.pct, asof: 'USD, 24 hours', spark: btc.spark, dec: 0, to: 'crypto' },
     ].filter(Boolean);
     const wrap = $('#kpis');
-    if (wrap.children.length !== kpis.length) wrap.innerHTML = kpis.map((k) => `<a class="kpi" href="#${k.to}" data-target="${k.to}" data-hue="${k.hue}"><span class="k-name"></span><span class="k-body"><span class="k-val"></span><span class="k-chg"></span><span class="k-asof"></span><span class="k-spark"></span></span></a>`).join('');
+    const firstDraw = wrap.children.length !== kpis.length;
+    if (firstDraw) wrap.innerHTML = kpis.map((k) => `<a class="kpi" href="#${k.to}" data-target="${k.to}" data-hue="${k.hue}"${k.img ? ` style="--img:url(${new URL(photo(k.img, 800), document.baseURI)})"` : ''}><span class="k-name"></span><span class="k-body"><span class="k-val"></span><span class="k-chg"></span><span class="k-asof"></span><span class="k-spark"></span></span></a>`).join('');
     kpis.forEach((k, i) => {
       const el = wrap.children[i]; el.dataset.ov = k.ov;
       el.querySelector('.k-name').textContent = k.name;
@@ -283,6 +303,8 @@
       el.querySelector('.k-asof').textContent = k.asof || '';
       el.querySelector('.k-spark').innerHTML = spark(k.spark, { w: 120, h: 40, color: 'currentColor' });
     });
+
+    if (firstDraw) [...wrap.children].forEach((el, i) => window.MPMotion?.reveal(el, 80 + i * 60));
 
     // ticker tape
     const items = eq.filter((r) => isNum(r.p)).map((r) => `<span class="tape-item"${ov(`stock:${r.s}`, false)}>${logo(r.s, 16)}<b>${esc(r.s)}</b>${fmt(r.p)} <span class="${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)}</span></span>`).join('');
@@ -526,7 +548,7 @@
     const ticks = [0.25, 1, 2, 5, 10, 15, 20, 25, 30].filter((x) => x <= maxX).map((x) => `<line class="grid" x1="${xs(x)}" x2="${xs(x)}" y1="${T}" y2="${H - B}"/><text x="${xs(x)}" y="${H - 12}" text-anchor="middle">${x < 1 ? `${Math.round(x * 12)}m` : `${x}y`}</text>`).join('');
     const yt = [lo + pad, (lo + hi) / 2, hi - pad].map((v) => `<text x="${L - 6}" y="${ys(v) + 3}" text-anchor="end">${v.toFixed(1)}%</text>`).join('');
     const newest = Date.parse(latest || pts[pts.length - 1].date);
-    const dots = pts.map((p) => { const age = Math.max(0, (newest - Date.parse(p.date)) / (365 * 864e5)); const bill = /T-bill/.test(p.issue); const infra = /^IFB/.test(p.issue); return `<circle cx="${xs(p.years).toFixed(1)}" cy="${ys(p.ytm).toFixed(1)}" r="${bill ? 5 : 4.5}" fill="${bill ? 'var(--c1)' : infra ? 'var(--c3)' : 'var(--c2)'}" opacity="${bill || p.note ? 1 : Math.max(0.35, 1 - age * 0.6).toFixed(2)}"><title>${esc(p.issue)} · ${fmt(p.ytm, 2)}% · ${p.years} y left · ${p.note ? `${esc(p.note)}, last ` : 'auction '}${esc(prettyDate(p.date))}</title></circle>`; }).join('');
+    const dots = pts.map((p) => { const age = Math.max(0, (newest - Date.parse(p.date)) / (365 * 864e5)); const bill = /T-bill/.test(p.issue); const infra = /^IFB/.test(p.issue); return `<circle class="pt" cx="${xs(p.years).toFixed(1)}" cy="${ys(p.ytm).toFixed(1)}" r="${bill ? 5 : 4.5}" fill="${bill ? 'var(--c1)' : infra ? 'var(--c3)' : 'var(--c2)'}" opacity="${bill || p.note ? 1 : Math.max(0.35, 1 - age * 0.6).toFixed(2)}"><title>${esc(p.issue)} · ${fmt(p.ytm, 2)}% · ${p.years} y left · ${p.note ? `${esc(p.note)}, last ` : 'auction '}${esc(prettyDate(p.date))}</title></circle>`; }).join('');
     // fitted curve: yield = a + b·ln(years), least squares (a simple, honest summary of the scatter).
     // Infrastructure bonds are left out: their interest is tax free, so they trade at lower yields.
     const taxed = pts.filter((p) => !/^IFB/.test(p.issue));
@@ -534,7 +556,7 @@
     const mx = X.reduce((a, b) => a + b, 0) / n, my = Y.reduce((a, b) => a + b, 0) / n;
     const sxx = X.reduce((a, x) => a + (x - mx) ** 2, 0); const bb = sxx ? X.reduce((a, x, i) => a + (x - mx) * (Y[i] - my), 0) / sxx : 0; const aa = my - bb * mx;
     const fit = Array.from({ length: 41 }, (_, i) => { const yv = 0.25 + (maxX - 0.25) * (i / 40) ** 2; return `${i ? 'L' : 'M'}${xs(yv).toFixed(1)},${ys(aa + bb * Math.log(yv)).toFixed(1)}`; }).join('');
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kenya government yield curve">${ticks}${yt}<path d="${fit}" fill="none" stroke="var(--muted)" stroke-dasharray="4 4" stroke-width="1.3"/>${dots}</svg>`;
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kenya government yield curve">${ticks}${yt}<path class="fit" d="${fit}" fill="none" stroke="var(--muted)" stroke-dasharray="4 4" stroke-width="1.3"/>${dots}</svg>`;
   }
   // the curve from actual trades, or from the auctions; the choice survives a data refresh
   let curveView = 'traded';
@@ -553,7 +575,7 @@
     box.querySelectorAll('[data-curve]').forEach((b) => b.addEventListener('click', () => {
       curveView = b.dataset.curve;
       box.querySelectorAll('[data-curve]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
-      box.querySelectorAll('[data-curve-pane]').forEach((x) => { x.hidden = x.dataset.curvePane !== curveView; });
+      box.querySelectorAll('[data-curve-pane]').forEach((x) => { x.hidden = x.dataset.curvePane !== curveView; if (!x.hidden) window.MPMotion?.draw(x.querySelector('svg')); });
     }));
   }
   function renderFixed(el, d) {
@@ -721,10 +743,12 @@
     setMeta('news', []);
     const list = news.items.filter((x) => newsState.cat === 'All' || x.cat === newsState.cat);
     const grid = el.querySelector('.news-grid');
+    // headlines that arrive without a picture get one of ours, by topic
+    const used = {}; const stock = (x) => { const p = NEWS_PHOTOS[x.cat] || NEWS_PHOTOS['Kenya business']; const n = used[x.cat] = (used[x.cat] ?? -1) + 1; return `<img class="ni" src="${photo(p[n % p.length], 400)}" alt="" loading="lazy">`; };
     grid.innerHTML = list.map((x, i) => {
       const pub = x.published ? new Date(x.published) : null;
       return `<a class="news-card" style="--i:${i}" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">
-        <span class="nb"><h3>${esc(x.title)}</h3>${x.summary ? `<p>${esc(x.summary.length > 160 ? x.summary.slice(0, 157) + '…' : x.summary)}</p>` : ''}<span class="nmeta"><b>${esc(x.source || '')}</b><span>${esc(x.cat || 'Markets')}</span><span>${pub && !isNaN(pub) ? ago(pub) : ''}</span></span></span>${x.image ? `<img class="ni" src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</a>`;
+        <span class="nb"><h3>${esc(x.title)}</h3>${x.summary ? `<p>${esc(x.summary.length > 160 ? x.summary.slice(0, 157) + '…' : x.summary)}</p>` : ''}<span class="nmeta"><b>${esc(x.source || '')}</b><span>${esc(x.cat || 'Markets')}</span><span>${pub && !isNaN(pub) ? ago(pub) : ''}</span></span></span>${x.image ? `<img class="ni" src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : stock(x)}</a>`;
     }).join('') || '<div class="empty">No stories in this category.</div>';
     grid.classList.remove('in'); observe(grid);
   }

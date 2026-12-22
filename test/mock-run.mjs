@@ -16,8 +16,8 @@ const sheets = {
     [S('USD/KES'), N(130.41), S('12-17-2026')], [S('GBP/KES'), N(166.52), S('12-17-2026')], [S('EUR/KES'), N(139.59), S('12-17-2026')],
     [S('Central Bank Rate (%)'), N(8.75), S('12/08/2026')], [S('91-Day T-Bill (%)'), N(8.749), S('December 2026')], [S('Inflation Rate (%)'), N(7.63), S('November 2026')],
   ],
-  Raw_Tables: [[], [S('RAW TABLES from AIB DigiTrader - cleaned and sorted - 2026-12-17 11:40:45 EAT')], [S('Ticker Prices (10 rows)')], [S('Symbol')],
-    ...tick.map(([a, b, c, d, e]) => [S(a), N(b), S(c), N(d), S(e)]), [S('Live Trades (30 rows)')], [S('Symbol'), S('Security Name')],
+  Raw_Tables: [[S('RAW TABLES from AIB DigiTrader - cleaned and sorted - 2026-12-17 11:40:45 EAT')], [], [S('Ticker Prices (10 rows)')], [S('Symbol')],
+    ...tick.map(([a, b, c, d, e]) => [S(a), N(b), S(c), N(d), S(e)]), [], [S('Live Trades (30 rows)')], [S('Symbol'), S('Security Name')],
     ...Array.from({ length: 30 }, (_, i) => [S(['DTK', 'BKG', 'SCOM'][i % 3]), S('SOME COMPANY LTD'), N(183), N(45), S('-'), S('Regular'), S('2026-12-17 12:31:32')])],
   Sectors: [[], [S('Symbol'), S('Sector'), S('Verified?')], ...[['ABSA', 'Banking'], ['AMAC', 'Manufacturing & Allied'], ['BAT', 'Manufacturing & Allied'], ['SCOM', 'Telecommunication'], ['KCB', 'Banking'], ['EQTY', 'Banking'], ['HFCB', 'Banking'], ['UMME', 'Energy & Petroleum'], ['KPLC', 'Energy & Petroleum']].map(([a, b]) => [S(a), S(b), S('No')])],
   Ref_Fundamentals: [[S('Symbol'), S('RIC'), S('P/E'), S('P/B'), S('Dividend yield %'), S('Market cap KES'), S('EPS'), S('As-of')],
@@ -71,7 +71,7 @@ function gvizResponse(sheet, range, tq) {
   }
   while (grid.length && grid[grid.length - 1].every((x) => !x)) grid.pop(); // gviz trims trailing empty rows
   while (grid.length && grid[0].every((x) => !x)) grid.shift(); // ...and leading ones (seen on Raw_Tables)
-  if (sheet.startsWith('Hist_')) return wrap(grid.filter((row) => row.some((x) => x))); // seen live: interior empty rows dropped too
+  if (sheet.startsWith('Hist_') || sheet === 'Raw_Tables') return wrap(grid.filter((row) => row.some((x) => x))); // seen live: interior empty rows dropped too
   return wrap(grid);
 }
 function wrap(grid, err) {
@@ -197,6 +197,7 @@ const hk = JSON.parse(readFileSync(hdir + 'KCB.json', 'utf8'));
 assert.deepEqual(hk.v, [null, null, null, null]); assert.equal(hk.p[0], null); assert.equal(hk.p[1], +((69 / 68 - 1) * 100).toFixed(4));
 assert.deepEqual(d.historyIndex, { first: '2026-12-11', last: '2026-12-16', symbols: 5 });
 // per-table "updated at" times (ISO UTC; sheet text is EAT)
+assert.deepEqual(d.sections.equities.rows.map((r) => r.s), tick.map((t) => t[0])); // every ticker, the last one too: gviz drops the blank row under the title
 assert.equal(d.sections.equities.updatedAt, '2026-12-17T08:40:45.000Z'); // DigiTrader pull 11:40:45 EAT
 for (const k of ['indices', 'macro', 'fixedIncome', 'crypto', 'global', 'commodities', 'fx', 'world']) assert.ok(!isNaN(Date.parse(d.sections[k].updatedAt)), `${k}.updatedAt`);
 assert.equal(mod.toIso('2026-12-20 20:57'), '2026-12-20T17:57:00.000Z');

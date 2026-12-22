@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Market Pulse, live NSE prices</title>
   <meta name="description" content="Live Nairobi Securities Exchange prices, indices, sectors, T-bills and bond yields, global markets, commodities, crypto and Kenyan macro data.">
-  <meta name="theme-color" content="#002060">
+  <meta name="theme-color" content="#17171A">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="assets/img/icon-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500..700&family=Libre+Baskerville:wght@700&family=Lora:wght@400..700&family=Roboto:wght@400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/style.css">
   <link rel="stylesheet" href="assets/css/reports.css">
   <link rel="stylesheet" href="assets/css/portfolio.css">
@@ -52,6 +52,7 @@
   </header>
 
   <main id="main">
+    <div class="banner" id="banner" aria-hidden="true"></div>
     <section class="hero" aria-labelledby="heroTitle">
       <h1 id="heroTitle">Loading NSE prices</h1>
       <div class="hero-bar">
@@ -86,6 +87,7 @@
           <li>Rates, inflation, bond auctions and the shilling: Central Bank of Kenya. Auction yields are the average accepted rates. Traded yields are averages weighted by the amount traded over the last 10 trading days the bank has published; a bond needs KES 10 million of trades to appear on the yield curve.</li>
           <li>Global markets, commodities and currency pairs: Yahoo Finance, delayed. Crypto: <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a> and Yahoo Finance.</li>
           <li>Overview popup: highs, lows and returns use daily closing prices, not prices during the day, and leave out dividends. Other markets go back up to 10 years (world shares 5) from Yahoo Finance; older rates for some currencies are worked out from their US dollar rates and can differ slightly from the Central Bank's. Volatility is the yearly rate of daily moves over the last 12 months. Sector lines cover the stocks in the sector today, so past losers that left the market are missing.</li>
+          <li>Photographs: Pexels.</li>
           <li>Sector moves and breadth are equal-weighted: each stock counts once, whatever its size. The heatmap reaches full colour at a 5% move.</li>
           <li>Portfolio: average-cost method. Buying fees are added to the cost of the shares and selling fees are taken off the proceeds.</li>
         </ul>
@@ -99,6 +101,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="config.js"></script>
+  <script src="assets/js/motion.js" defer></script>
   <script src="assets/js/logos.js" defer></script>
   <script src="assets/js/tables.js" defer></script>
   <script src="assets/js/history.js" defer></script>

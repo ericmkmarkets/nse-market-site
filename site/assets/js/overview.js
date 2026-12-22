@@ -385,7 +385,7 @@
       box.innerHTML = `${head}<div class="ov-scroll">${top}${chart}${stats}${M.peers?.always ? peersHtml(M.peers, 6) : past ? `<h3>Latest values</h3>${past}` : ''}</div><footer class="ov-foot">${btn('full', 'full', 'Open full screen', 'Full screen')}</footer>`;
     }
     if (full || phone()) box.style.left = box.style.top = ''; // the chart is measured next: let the box take its full width first
-    const c = box.querySelector('.ov-chart'); if (c && H && !H.error) drawChart(c, M, H, rows, full);
+    const c = box.querySelector('.ov-chart'); if (c && H && !H.error) { drawChart(c, M, H, rows, full); if (!st.drawn || window.MPMotion?.recent()) window.MPMotion?.draw(c.querySelector('svg')); st.drawn = true; }
     box.querySelector('.ov-scroll').scrollTop = keep; place();
   }
 
@@ -393,8 +393,8 @@
     const M = model(ref); if (!M) return false;
     const first = !st; const from = first ? document.activeElement : st.from;
     st = { ref, M, H: null, range: '1Y', full: st?.full || false, x: at.x ?? st?.x, y: at.y ?? st?.y, from };
-    if (first) { root.hidden = false; document.documentElement.classList.add('ov-on'); depth = 1; window.history.pushState({ mpov: 1 }, ''); }
-    box.querySelector('.ov-scroll')?.scrollTo(0, 0); draw(); box.focus({ preventScroll: true });
+    if (first) { root.classList.remove('full', 'closing'); [root, box].forEach((e) => e.getAnimations?.().forEach((a) => a.cancel())); root.hidden = false; document.documentElement.classList.add('ov-on'); depth = 1; window.history.pushState({ mpov: 1 }, ''); }
+    box.querySelector('.ov-scroll')?.scrollTo(0, 0); draw(); if (first) window.MPMotion?.pop(box, { x: st.x, y: st.y, sheet: phone() }); box.focus({ preventScroll: true });
     const me = st; let H;
     try { H = await load(M); } catch (e) { console.warn('overview', ref, e); H = { rows: [], splits: [], error: true }; }
     if (st !== me) return true;
@@ -403,13 +403,17 @@
   }
   function setFull(on) {
     if (!st || st.full === on) return;
-    if (on) { st.full = true; depth = 2; window.history.pushState({ mpov: 2 }, ''); draw(); box.focus({ preventScroll: true }); } else window.history.back();
+    if (on) { const was = box.getBoundingClientRect(); st.full = true; depth = 2; window.history.pushState({ mpov: 2 }, ''); draw(); window.MPMotion?.expand(box, was); box.focus({ preventScroll: true }); } else window.history.back();
   }
   const close = () => { if (st) window.history.go(-depth); };
-  function hideNow() { const f = st?.from; st = null; depth = 0; root.hidden = true; root.classList.remove('full'); box.innerHTML = ''; document.documentElement.classList.remove('ov-on'); if (f?.isConnected) f.focus?.({ preventScroll: true }); }
+  function hideNow() {
+    const f = st?.from; const sheet = phone() && !st?.full; st = null; depth = 0; document.documentElement.classList.remove('ov-on'); root.classList.add('closing');
+    const gone = () => { if (st) return; root.hidden = true; root.classList.remove('full', 'closing'); box.innerHTML = ''; };
+    if (window.MPMotion) window.MPMotion.leave(root, box, { sheet }, gone); else gone();
+    if (f?.isConnected) f.focus?.({ preventScroll: true }); }
   window.addEventListener('popstate', (e) => {
     if (!st) return; const d = e.state?.mpov || 0;
-    if (d === 0) hideNow(); else if (d === 1) { depth = 1; st.full = false; draw(); } else { depth = 2; st.full = true; draw(); }
+    if (d === 0) hideNow(); else if (d === 1) { depth = 1; st.full = false; draw(); window.MPMotion?.pop(box, { x: st.x, y: st.y, sheet: phone() }); } else { depth = 2; st.full = true; draw(); }
   });
 
   function csv() {
