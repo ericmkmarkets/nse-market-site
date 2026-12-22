@@ -25,6 +25,7 @@ jobs:
       - run: node --check site/assets/js/tables.js
       - run: node --check site/assets/js/logos.js
       - run: node --check site/assets/js/overview.js
+      - run: node --check site/assets/js/motion.js
       - run: node --check workers/refresh-timer/index.js
       - run: node --check site/assets/js/alerts.js
       - run: node --check site/sw.js
