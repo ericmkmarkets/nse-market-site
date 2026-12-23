@@ -618,7 +618,9 @@
   const eatAt = (p, [hh, mm]) => Date.UTC(p.y, p.mo, p.d, hh - 3, mm);
   const nseClose = (key) => NSE.closes.find(([from]) => key >= from)[1];
   let clockStatus = null;
+  const holidayOn = (key) => window.MPDays?.holiday(key) || null; // nse-days.js
   function isHolidayToday(st, key) {
+    if (holidayOn(key)) return true;
     if (!st) return false;
     const sheetDay = String(st.sheetTime || st.lastPull || '').slice(0, 10);
     if (sheetDay !== key) return false;
@@ -633,8 +635,8 @@
     // next session
     let t = now < o && weekday && !hol ? now : now + 86400e3;
     let q = eatParts(t);
-    while (q.wd === 0 || q.wd === 6) { t += 86400e3; q = eatParts(t); }
-    return { state: now < o && weekday && !hol ? 'pre' : 'closed', target: eatAt(q, NSE.open), next: q, close: nseClose(q.key), holiday: hol ? st.reason || 'Holiday' : null };
+    while (q.wd === 0 || q.wd === 6 || holidayOn(q.key)) { t += 86400e3; q = eatParts(t); }
+    return { state: now < o && weekday && !hol ? 'pre' : 'closed', target: eatAt(q, NSE.open), next: q, close: nseClose(q.key), holiday: hol ? holidayOn(p.key) || st?.reason || 'Holiday' : null };
   }
   const hms = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return `${h ? `${h}h ` : ''}${String(m).padStart(2, '0')}m ${String(x).padStart(2, '0')}s`; };
   const hhmm = ([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;

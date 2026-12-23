@@ -1,6 +1,6 @@
 // Alert rules on a made-up snapshot. Run: node test/alerts-test.mjs
 import assert from 'node:assert/strict';
-import { alertsFor, cleanSettings, emailFor, isQuiet, mergeNews, mentions, NEWS_WORDS, newsUrl, parseRss, updateMemory } from '../supabase/functions/alerts/rules.js';
+import { alertsFor, cleanSettings, emailFor, isQuiet, mergeNews, mentions, NEWS_WORDS, newsUrl, parseRss, updateMemory, isHeld, retryDue } from '../supabase/functions/alerts/rules.js';
 
 const at = (s) => Date.parse(`${s}+03:00`);
 const snapAt = (day, rows, extra = {}) => ({ sections: { equities: { asOf: `${day} 11:00:00 EAT`, rows }, commodities: { quotes: [] }, macro: { indicators: [] }, fixedIncome: {}, ...extra } });
@@ -103,4 +103,28 @@ assert.ok(calls <= 10); assert.deepEqual(Object.keys(sn.items), ['SCOM']);
 assert.equal(await buildStockNews({ prev: sn, now: now0 + 10 * 60e3, getter: () => assert.fail('too soon') }), sn);
 const bad = await buildStockNews({ prev: sn, now: now0 + 40 * 60e3, pause: 0, getter: async () => { throw new Error('HTTP 503'); } });
 assert.equal(bad.fetchedAt, sn.fetchedAt); assert.equal(bad.items.SCOM.length, 1, 'kept when the search fails');
+// TRFC is the TRIFIC dollar REIT; TransCentury trades as TCL
+assert.ok(mentions('TRFC', 'TRIFIC REIT pays first distribution'));
+assert.ok(!mentions('TRFC', 'TransCentury creditors meet'));
+assert.ok(mentions('TCL', 'TransCentury creditors meet'));
+
+// ---- trying again after a failed send ----
+{
+  const sentAt = `${D}T11:00:00+03:00`; const both = { push: true, email: true };
+  const row = (o) => ({ kind: 'news', sent_at: sentAt, tries: 1, push_result: 'sent', email_result: 'sent', ...o });
+  const due = (o, min, on = both) => retryDue(row(o), on, Date.parse(sentAt) + min * 60e3);
+  assert.deepEqual(due({}, 6), { push: false, email: false }, 'delivered alerts are left alone');
+  assert.deepEqual(due({ push_result: 'error 503' }, 5), { push: true, email: false }, 'only the failed part');
+  assert.deepEqual(due({ push_result: null, email_result: null }, 5), { push: true, email: true }, 'a run that stopped half way');
+  assert.deepEqual(due({ push_result: null, email_result: null }, 2), { push: false, email: false }, 'that run may still be going');
+  assert.equal(due({ push_result: 'error 503' }, 5, { push: false, email: true }).push, false, 'channel switched off since');
+  for (const r of ['expired', 'no device', 'off', 'unsupported']) assert.equal(due({ push_result: r }, 5).push, false, r);
+  assert.equal(due({ email_result: 'unconfirmed' }, 5).email, false, 'probably sent, so not sent twice');
+  assert.equal(due({ push_result: 'error 503', tries: 3 }, 15).push, false, 'waits longer each time');
+  assert.equal(due({ push_result: 'error 503', tries: 3 }, 20).push, true);
+  assert.equal(due({ push_result: 'error 503', tries: 7 }, 600).push, false, 'gives up in the end');
+  assert.equal(due({ push_result: 'error 503' }, 19 * 60).push, true, 'news held overnight still goes out');
+  assert.equal(due({ push_result: 'error 503', kind: 'price' }, 19 * 60).push, false, "yesterday's price move does not");
+  assert.ok(isHeld({}, at(`${D}T23:00:00`)) && !isHeld({ quiet: false }, at(`${D}T23:00:00`)));
+}
 console.log('alert rules: all checks passed');

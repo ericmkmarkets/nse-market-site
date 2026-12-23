@@ -351,11 +351,20 @@ async function sheetHistory(keep = 60) {
 }
 
 // ---------- public fallbacks ----------
+// Previous close of a Yahoo quote. Yahoo sometimes leaves out the bar of the quote's own day (all of
+// Asia on 22 Dec 2026); the last close is then the previous close, not the one before it.
+function dayBefore(meta, close, ts) {
+  const day = (t) => Math.floor((t + (meta?.gmtoffset || 0)) / 86400); // exchange's own calendar day
+  const bars = (close || []).map((v, i) => ({ v, t: ts?.[i] })).filter((b) => b.v !== null && Number.isFinite(b.v));
+  const closes = bars.map((b) => b.v); const last = bars[bars.length - 1];
+  const noBarToday = !!last?.t && !!meta?.regularMarketTime && day(last.t) < day(meta.regularMarketTime);
+  if (noBarToday && Number.isFinite(meta.regularMarketPrice)) closes.push(meta.regularMarketPrice);
+  return { closes, prev: closes.length > 1 ? closes[closes.length - 2] : meta?.previousClose ?? meta?.chartPreviousClose };
+}
 async function yahooQuote(sym) {
   const j = await getJSON(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=1d`);
   const r = j?.chart?.result?.[0]; if (!r) throw new Error('no result');
-  const m = r.meta; const closes = (r.indicators?.quote?.[0]?.close || []).filter((x) => x !== null);
-  const price = m.regularMarketPrice; const prev = m.chartPreviousClose && closes.length > 1 ? closes[closes.length - 2] : m.previousClose ?? m.chartPreviousClose;
+  const m = r.meta; const price = m.regularMarketPrice; const { prev, closes } = dayBefore(m, r.indicators?.quote?.[0]?.close, r.timestamp);
   return { price, prev, pct: prev ? (price / prev - 1) * 100 : null, currency: m.currency, time: m.regularMarketTime ? new Date(m.regularMarketTime * 1000).toISOString() : null, spark: closes.slice(-22) };
 }
 async function yahooList(list) {
@@ -473,10 +482,9 @@ function withFxChange(rows, fx) {
 export function parseSpark(j) {
   const out = {};
   const put = (sym, meta, closes, ts) => {
-    const c = (closes || []).filter((x) => x !== null && Number.isFinite(x));
+    const { prev, closes: c } = dayBefore(meta, closes, ts);
     const price = meta?.regularMarketPrice ?? c[c.length - 1];
     if (!Number.isFinite(price)) return;
-    const prev = c.length > 1 ? c[c.length - 2] : meta?.chartPreviousClose ?? meta?.previousClose;
     out[sym] = { price, prev, pct: prev ? +((price / prev - 1) * 100).toFixed(4) : null, currency: meta?.currency, time: (meta?.regularMarketTime || ts?.[ts.length - 1]) ? new Date((meta?.regularMarketTime || ts[ts.length - 1]) * 1000).toISOString() : null, spark: c.slice(-22) };
   };
   if (j?.spark?.result) for (const r of j.spark.result) { const x = r.response?.[0]; if (x) put(r.symbol, x.meta, x.indicators?.quote?.[0]?.close, x.timestamp); }

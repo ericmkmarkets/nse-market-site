@@ -27,7 +27,7 @@ export const NEWS_WORDS = {
   QMRT: ['Quickmart', 'QuickMart'], SASN: ['Sasini'], SBIC: ['Stanbic Holdings', 'Stanbic Bank Kenya', 'Stanbic Kenya'], SCAN: ['Scangroup'],
   SCBK: ['Standard Chartered Kenya', 'StanChart Kenya', 'Standard Chartered Bank Kenya'], SCOM: ['Safaricom', 'M-Pesa', 'M-PESA'],
   SGL: ['Standard Group'], SKL: ['Shri Krishana'], SLAM: ['Sanlam Kenya', 'Sanlam Allianz'], SMER: ['Sameer Africa'],
-  TOTL: ['TotalEnergies Marketing Kenya', 'TotalEnergies Kenya'], TPSE: ['TPS Eastern', 'Serena Hotels'], TRFC: ['TransCentury'],
+  TOTL: ['TotalEnergies Marketing Kenya', 'TotalEnergies Kenya'], TPSE: ['TPS Eastern', 'Serena Hotels'], TRFC: ['TRIFIC'], TCL: ['TransCentury', 'Trans-Century'],
   UCHM: ['Uchumi'], UMME: ['Umeme'], UNGA: ['Unga Group'], WTK: ['Williamson Tea'], BAMB: ['Bamburi'], XPRS: ['Express Kenya'],
   HBE: ['Homeboyz Entertainment'], ILAM: ['ILAM Fahari', 'Fahari I-REIT'], LAPR: ['Laptrust Imara', 'Imara I-REIT'],
 };
@@ -43,6 +43,20 @@ export function eat(now) {
   return { date: d.slice(0, 10), min: +d.slice(11, 13) * 60 + +d.slice(14, 16), dow: new Date(now + 3 * 3600e3).getUTCDay() };
 }
 export const isQuiet = (now) => { const m = eat(now).min; return m >= 22 * 60 || m < 6 * 60; };
+
+/** True while this person's quiet hours hold messages back. */
+export const isHeld = (settings, now) => cleanSettings(settings).quiet && isQuiet(now);
+
+const MAX_TRIES = 7;
+/** Which parts of a logged alert failed and should be tried again now. Waits double: 5, 10, 20 ... minutes after the
+ *  alert, about five hours in all. A price or oil move from an earlier day is old news, so it is dropped. */
+export function retryDue(row, on, now) {
+  const failed = (r) => r === null || r === undefined || r.startsWith('error');   // null: the run stopped before it could write the result
+  const age = now - Date.parse(row.sent_at); const tries = row.tries || 1;
+  const old = ['price', 'oil'].includes(row.kind) && eat(Date.parse(row.sent_at)).date !== eat(now).date;
+  if (old || tries >= MAX_TRIES || age > 864e5 || age < (5 * 2 ** (tries - 1) - 0.5) * 60e3) return { push: false, email: false };
+  return { push: !!on.push && failed(row.push_result), email: !!on.email && failed(row.email_result) };
+}
 
 /** Stored settings are partial and user-editable: merge over the defaults and keep only sane values. */
 export function cleanSettings(a) {
