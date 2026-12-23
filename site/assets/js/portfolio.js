@@ -141,7 +141,7 @@
     };
     sb.auth.onAuthStateChange((evt, session) => {
       if (evt === 'PASSWORD_RECOVERY') { openPortfolio(); newPasswordModal(); }
-      if (evt === 'SIGNED_OUT' && S.user) { S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; if (S.open) { draw(); authModal(); } }
+      if (evt === 'SIGNED_OUT' && S.user) { S.user = null; S.loaded = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; if (S.open) { draw(); authModal(); } }
       if (evt === 'SIGNED_IN' && session && !S.user) { S.user = session.user; afterLogin(); }
     });
     return store;
@@ -242,7 +242,7 @@
     closeModal();
     try {
       const { txns, profile } = await S.store.load();
-      S.txns = txns; S.profile = { display_name: '', brokers: [], aliases: {}, ...profile };
+      S.txns = txns; S.profile = { display_name: '', brokers: [], aliases: {}, ...profile }; S.loaded = S.user.id;
     } catch (e) { console.error(e); toast(friendly(e)); }
     if (!S.data) { try { S.data = await (await fetch(`data/latest.json?t=${Date.now()}`, { cache: 'no-store' })).json(); } catch {} }
     touch(); draw();
@@ -289,7 +289,7 @@
   async function autoSignOut(reason) {
     if (!S.user) return;
     await forgetSession();
-    S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null;
+    S.user = null; S.loaded = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null;
     closeModal(); draw(); if (S.open) authModal();
     toast(reason);
   }
@@ -311,13 +311,13 @@
     m.classList.toggle('open', open);
     m.onclick = async (e) => {
       const k = e.target.closest('button')?.dataset.m; if (!k) return; m.classList.remove('open');
-      if (k === 'out') { await forgetSession(); S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null; draw(); authModal(); toast('Signed out'); }
+      if (k === 'out') { await forgetSession(); S.user = null; S.loaded = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null; draw(); authModal(); toast('Signed out'); }
       if (k === 'in') authModal();
       if (k === 'brokers') brokersModal();
       if (k === 'export') exportCsv();
       if (k === 'privacy') privacyModal();
       if (k === 'delacct') deleteAccountModal();
-      if (k === 'wipe') confirmModal('Delete everything saved on this device?', 'This removes the transactions stored in this browser. It cannot be undone.', 'Delete', () => { S.store.wipe(); S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null; draw(); authModal(); });
+      if (k === 'wipe') confirmModal('Delete everything saved on this device?', 'This removes the transactions stored in this browser. It cannot be undone.', 'Delete', () => { S.store.wipe(); S.user = null; S.loaded = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null; draw(); authModal(); });
     };
     const off = (e) => { if (!m.contains(e.target)) { m.classList.remove('open'); document.removeEventListener('click', off); } };
     if (open) setTimeout(() => document.addEventListener('click', off), 0);
@@ -326,7 +326,7 @@
   // ---------- privacy ----------
   const PRIVACY = `<h3>How your data is kept</h3>
     <ul class="pf-privacy small">
-      <li><b>What is stored:</b> your name, email address, the brokers you pick, your transactions, and your alert and report-email choices.</li>
+      <li><b>What is stored:</b> your name, email address, the brokers you pick, your transactions, your watchlist with its notes, and your alert and report-email choices.</li>
       <li><b>Where:</b> in this site's Supabase database. Database rules stop other users from reading your rows. The site's owner can see the data while running the database, as any database owner can, and does not share or sell it.</li>
       <li><b>Statements you upload</b> are read in your browser. Only the transactions you confirm are saved; the file itself is never uploaded.</li>
       <li><b>Emails and phone alerts</b> are sent only if you switch them on, and you can switch them off at any time.</li>
@@ -350,7 +350,7 @@
       e.preventDefault(); if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Deleting…';
       try { await S.store.deleteAccount(); }
       catch (x) { btn.disabled = false; btn.textContent = 'Delete my account'; f.querySelector('.pf-err').textContent = friendly(x); return; }
-      await forgetSession(); S.user = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null;
+      await forgetSession(); S.user = null; S.loaded = null; S.txns = []; S.profile = { display_name: '', brokers: [], aliases: {} }; S.store = null;
       closeModal(); draw(); toast('Your account and its data have been deleted');
     });
   }
@@ -654,6 +654,7 @@
   // ---------- dashboard ----------
   const filtered = () => (S.broker === 'all' ? S.txns : S.txns.filter((t) => t.broker === S.broker));
   function draw() {
+    window.dispatchEvent(new Event('mp:pf-user')); // the watchlist shows the account's list
     if (!root) return;
     const body = $('#pfBody', root);
     const fh = $('#pfBrokerFilter', root);

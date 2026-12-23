@@ -18,6 +18,7 @@ import { buildHistory } from './history.mjs';
 import { buildAssets, fileOf, idxId } from './assets.mjs';
 import { openVault } from './vault.mjs';
 import { buildLevels } from './levels.mjs';
+import { buildTurnover } from './turnover.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { bondList } from './bond-list.mjs';
@@ -590,6 +591,7 @@ async function main() {
       .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
     await step('index history', async () => { for (const [s, f] of Object.entries(indexHistory(official))) await writeFile(join(dirname(OUT), 'history', `${s}.json`), JSON.stringify(f)); });
     if (out.historyIndex) await step('stock levels', () => buildLevels(join(dirname(OUT), 'history')));
+    if (out.historyIndex) await step('market turnover', () => buildTurnover(join(dirname(OUT), 'history'), official, { warn }));
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';

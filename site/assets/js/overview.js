@@ -311,7 +311,7 @@
   const root = document.createElement('div'); root.className = 'ov'; root.hidden = true;
   root.innerHTML = '<div class="ov-back"></div><div class="ov-box" role="dialog" aria-modal="true" aria-labelledby="ovTitle" tabindex="-1"></div>';
   document.body.append(root); const box = root.lastElementChild;
-  const ICON = { full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', small: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>' };
+  const ICON = { star: '<path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', small: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>' };
   const btn = (act, ic, label, text) => `<button type="button" class="ov-btn" data-ov-act="${act}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[ic]}</svg>${text ? `<span>${text}</span>` : ''}</button>`;
   let st = null; // { ref, M, H, range, full, x, y, from: element focus returns to }
   let depth = 0; // history entries this dialog has added (1 = popup, 2 = full screen)
@@ -368,7 +368,8 @@
   }
 
   const U = { esc, nf, pct, cls, day, big, logo, name, ticks, MON, pct1: (x) => (isNum(x) ? `${signed(x, 1)}%` : '—'), priceHtml: (M) => priceHtml(M) };
-  function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`; }
+  const starBtn = (s) => { const on = MPWatch.has(s); return btn('star', 'star', on ? 'On my watchlist' : 'Add to my watchlist').replace('<button ', `<button aria-pressed="${on}" `); };
+  function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${M.kind === 'stock' && window.MPWatch ? starBtn(M.id) : ''}${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`; }
   /** the sector page has its own layout (sectors.js) */
   function drawSector() {
     const { M, H, full } = st; const keep = box.querySelector('.ov-scroll')?.scrollTop || 0; const V = st.V = MPSectors.view(H.sector, { ...st.V, range: st.range }); st.range = V.range;
@@ -391,9 +392,9 @@
     const stats = dl([...M.stats, ...(H ? derived(M, H, rows, full) : [])]);
     const rets = H && !H.day ? returns(M, H) : [];
     const head = headHtml(M, full);
-    const top = `<div class="ov-now">${priceHtml(M)}</div>${M.about ? `<p class="ov-about">${esc(M.about)}</p>` : ''}`;
+    const top = `<div class="ov-now">${priceHtml(M)}</div>${M.about ? `<p class="ov-about">${esc(M.about)}</p>` : ''}${M.kind === 'stock' && window.MPWatch ? MPWatch.popup(M.id) : ''}`;
     const retHtml = rets.length ? `<h3>${M.rate ? 'Change over time' : 'Price change'}</h3>${dl(rets.map((r) => stat(r.k, r.split ? 'Not comparable' : M.rate ? `${signed(r.x, M.d)}${M.pts || ' pts'}` : pct(r.x), r.split ? 'flat' : cls(r.x))))}` : '';
-    const keep = box.querySelector('.ov-scroll')?.scrollTop || 0;
+    const keep = box.querySelector('.ov-scroll')?.scrollTop || 0; const pen = document.activeElement?.id === 'wlNote' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     if (full) {
       const past = H ? pastHtml(M, H, rows, 5000) : '';
       box.innerHTML = `${head}<div class="ov-scroll"><div class="ov-grid"><div class="ov-main">${top}${chart}${past ? `<div class="ov-h3"><h3>Past values</h3><button type="button" class="pill-btn" data-ov-act="csv">Download CSV</button></div><div class="table-wrap">${past}</div>` : ''}</div><aside class="ov-side"><h3>Key figures</h3>${stats}${retHtml}${peersHtml(M.peers, 12)}</aside></div></div>`;
@@ -404,6 +405,7 @@
     if (full || phone()) box.style.left = box.style.top = ''; // the chart is measured next: let the box take its full width first
     const c = box.querySelector('.ov-chart'); if (c && H && !H.error) { drawChart(c, M, H, rows, full); if (!st.drawn || window.MPMotion?.recent()) window.MPMotion?.draw(c.querySelector('svg')); st.drawn = true; }
     box.querySelector('.ov-scroll').scrollTop = keep; place();
+    if (pen) { const n = box.querySelector('#wlNote'); n?.focus({ preventScroll: true }); n?.setSelectionRange(...pen); } // drawn again while a note is being typed
   }
 
   async function show(ref, at = {}) {
@@ -449,13 +451,14 @@
     }
     if (b?.dataset.ovRange) { st.range = b.dataset.ovRange; draw(); box.querySelector(`[data-ov-range="${st.range}"]`)?.focus({ preventScroll: true }); }
     else if (b?.dataset.ovAct === 'close') close(); else if (b?.dataset.ovAct === 'full') setFull(true); else if (b?.dataset.ovAct === 'small') setFull(false); else if (b?.dataset.ovAct === 'csv') csv();
+    else if (b?.dataset.ovAct === 'star') { MPWatch.toggle(st.M.id); draw(); box.querySelector(MPWatch.has(st.M.id) ? '#wlNote' : '[data-ov-act=star]')?.focus({ preventScroll: true }); }
     else if (row) show(row.dataset.ov);
   });
   document.addEventListener('keydown', (e) => {
     if (!st) { if (e.key === 'Enter' && e.target.matches?.('[data-ov]:not(a, button)')) { const r = e.target.getBoundingClientRect(); e.preventDefault(); show(e.target.dataset.ov, { x: r.left + 40, y: r.bottom }); } return; }
     if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); if (st.full) setFull(false); else close(); }
     else if (e.key === 'Enter' && e.target.matches?.('tr[data-ov]')) show(e.target.dataset.ov);
-    else if (e.key === 'Tab') { const f = [...box.querySelectorAll('button, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null || x.tagName === 'svg'); if (!f.length) return; const a = document.activeElement; if (e.shiftKey && (a === f[0] || a === box)) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } }
+    else if (e.key === 'Tab') { const f = [...box.querySelectorAll('button, textarea, [tabindex="0"], a[href]')].filter((x) => x.offsetParent !== null || x.tagName === 'svg'); if (!f.length) return; const a = document.activeElement; if (e.shiftKey && (a === f[0] || a === box)) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } }
   }, true);
 
   // ---------- opening: right-click and press-and-hold ----------

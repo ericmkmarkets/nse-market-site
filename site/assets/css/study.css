@@ -1,0 +1,23 @@
+/* the watchlist (watch.js) and the short explanations beside measures (explain.js) */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wl-add .input { max-width: 420px; }
+table.data td.wl-n { max-width: 300px; }
+.wl-edit { display: block; width: 100%; min-height: 24px; overflow: hidden; border: 0; background: none; color: var(--text); font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.wl-edit.none { color: var(--muted); } .wl-edit:hover { text-decoration: underline; text-underline-offset: 3px; }
+table.data td.wl-x { width: 44px; padding-left: 0; }
+.wl-rm { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -6px 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.wl-rm:hover { background: var(--panel-2); color: var(--text); }
+.wl-rm svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.ov-btn[data-ov-act="star"][aria-pressed="true"] { color: var(--accent-text); } .ov-btn[data-ov-act="star"][aria-pressed="true"] svg { fill: currentColor; }
+.wl-note { margin: 12px 0 0; } .wl-note label { display: block; margin-bottom: 5px; font-size: 13px; color: var(--muted); }
+.wl-note textarea { display: block; width: 100%; height: auto; min-height: 62px; padding: 9px 12px; line-height: 1.45; resize: vertical; }
+
+.xp { position: relative; display: inline-grid; place-items: center; width: 15px; height: 15px; margin: 0 0 0 6px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: none; color: var(--muted); vertical-align: -2px; cursor: pointer; }
+.xp::before { content: "i"; font: italic 600 10px/1 Georgia, serif; } .xp::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+.xp:hover, .xp[aria-expanded="true"] { color: var(--accent-text); }
+.xp-tip { position: fixed; z-index: 130; width: min(330px, calc(100vw - 24px)); padding: 13px 15px; border: 1px solid var(--line); border-radius: var(--r, 8px); background: var(--panel-2); color: var(--text); font: 14px/1.5 var(--sans); box-shadow: var(--shadow); }
+.xp-tip[hidden] { display: none; } .xp-tip p { margin: 4px 0 0; }
+
+.wl-s { display: none; }
+@media (max-width: 820px) { .wl-s { display: block; max-width: 34vw; overflow: hidden; font-size: 12px; font-weight: 400; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; } }
+@media (max-width: 820px) { .wl-table .wl-x, .wl-table th:last-child { display: none; } table.data.wl-table th { white-space: normal; } .wl-table th, .wl-table td { padding-left: 6px; padding-right: 6px; } } /* the star in the popup takes a stock off */

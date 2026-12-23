@@ -19,6 +19,7 @@
 
   // Line icons for the menu (24 x 24, drawn with currentColor). A section without one gets the plain dot.
   const ICONS = {
+    watchlist: '<path d="M12 4l2.500 5.200 5.700.800-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.800z"/>',
     equities: '<path d="M6 4v3m0 8v5M6 7h0a1.5 1.5 0 011.5 1.5v5A1.5 1.5 0 016 15a1.5 1.5 0 01-1.5-1.5v-5A1.5 1.5 0 016 7zM18 3v4m0 7v4M18 7a1.5 1.5 0 011.5 1.5v4a1.5 1.5 0 01-3 0v-4A1.5 1.5 0 0118 7zM12 6v5m0 7v2M12 11a1.5 1.5 0 011.5 1.5v4a1.5 1.5 0 01-3 0v-4A1.5 1.5 0 0112 11z"/>',
     indices: '<path d="M3 18l5.5-6.5 4 3.5L21 6M15.5 6H21v5.5"/>',
     sectors: '<path d="M4 6h15M4 12h9M4 18h12"/>',
@@ -41,6 +42,7 @@
 
   const SECTIONS = [
     { id: 'equities', title: 'NSE stocks', menu: 'NSE stocks', group: 'Nairobi', img: 'nairobi-dusk', render: renderEquities },
+    { id: 'watchlist', title: 'My watchlist', menu: 'Watchlist', group: 'Nairobi', img: 'nairobi', render: (el, d) => window.MPWatch?.draw(el, d, { ...riskTools, toast }) },
     { id: 'indices', title: 'Indices and breadth', menu: 'Indices', group: 'Nairobi', img: 'skyline', render: renderIndices },
     { id: 'sectors', title: 'Sectors', menu: 'Sectors', group: 'Nairobi', img: 'towers', render: renderSectors },
     { id: 'history', title: 'Historical prices', menu: 'Historical prices', group: 'Nairobi', img: 'nairobi', render: (el) => window.MPHistory?.render(el, { setMeta, toast, updChip: (x) => updChip(x, TIP.history), updLine: (x) => updLine(x, TIP.history) }) },
@@ -454,7 +456,8 @@
     else {
       parts.push(`<div class="chart-card"><h2>Intraday breadth</h2><p class="empty">The line starts at the second update of the trading day.</p></div>`);
     }
-    el.innerHTML = parts.join('');
+    el.innerHTML = `${parts.join('')}<div data-activity></div>`;
+    window.MPActivity?.draw(el.querySelector('[data-activity]'), d); // activity.js: turnover, foreign investors
     observe(el.firstElementChild || el);
     el.querySelectorAll('.chart-card').forEach(observe);
     el.querySelectorAll('.cards').forEach(observe);
