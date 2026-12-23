@@ -59,9 +59,29 @@
     const rows = S.data?.sections?.equities?.rows || [];
     return new Map(rows.map((r) => [r.s, r]));
   }
+  const BASE = /^https:\/\//.test(CFG.dataBase || '') ? CFG.dataBase.replace(/\/?$/, '/') : '';
+  const X = { closes: new Map(), nasi: null, actions: null, want: new Set() };
+  /** Full price history of the shares in the account, the NASI and the corporate calendar; the page redraws as they arrive. */
+  function loadExtras() {
+    const need = [...new Set(S.txns.filter((t) => t.symbol && (t.kind === 'buy' || t.kind === 'sell')).map((t) => t.symbol))].map((s) => [s, `data/history/${encodeURIComponent(s)}.json`]);
+    need.push(['#nasi', 'data/assets/index_NASI.json'], ['#actions', 'data/company-actions.json']);
+    const todo = need.filter(([k]) => !X.want.has(k)); if (!todo.length) return; todo.forEach(([k]) => X.want.add(k));
+    const v = String(S.data?.generatedAt || '').slice(0, 13);
+    Promise.all(todo.map(async ([k, f]) => {
+      try {
+        const res = await fetch(`${BASE}${f}?v=${encodeURIComponent(v)}`); if (!res.ok) throw new Error(res.status); const j = await res.json();
+        if (k === '#actions') X.actions = j.rows; else { const m = new Map(); j.d.forEach((d, i) => { if (isNum(j.c[i])) m.set(d, j.c[i]); }); if (k === '#nasi') X.nasi = m; else X.closes.set(k, m); }
+      } catch (e) { if (!/404/.test(e.message)) X.want.delete(k); }
+    })).then(() => { if (S.open && S.user) draw(); });
+  }
+  // KES for one unit of a foreign currency, at the latest Central Bank rate (the bank quotes some of them the other way round)
+  const fxKes = (cur) => { const q = (S.data?.sections?.macro?.cbkFx?.rows || []).find((x) => x.code === cur); return q ? (/^KES\s*\//.test(q.name || '') || ['UGX', 'TZS', 'RWF', 'BIF'].includes(cur) ? 1 / q.rate : q.rate) : null; };
+  const tradingDay = (d) => { const w = new Date(`${d}T00:00:00Z`).getUTCDay(); return w % 6 !== 0 && !window.MPDays?.holiday(d); };
+  const entitled = (tx) => C.entitlements(tx, X.actions || [], { trading: tradingDay, fx: fxKes });
+  const withExtras = (tx) => [...tx, ...entitled(tx).txns];
   function hist() {
-    const E = S.data?.sections?.equities; const dates = E?.histDates || []; const m = new Map();
-    for (const r of E?.rows || []) if (Array.isArray(r.h) && r.h.length === dates.length) m.set(r.s, new Map(dates.map((d, i) => [String(d).slice(0, 10), r.h[i]])));
+    const E = S.data?.sections?.equities; const dates = E?.histDates || []; const m = new Map(X.closes);
+    for (const r of E?.rows || []) if (!m.has(r.s)) if (Array.isArray(r.h) && r.h.length === dates.length) m.set(r.s, new Map(dates.map((d, i) => [String(d).slice(0, 10), r.h[i]])));
     return m;
   }
   const liveSymbols = () => new Set((S.data?.sections?.equities?.rows || []).map((r) => r.s));
@@ -188,6 +208,7 @@
     else if (a === 'alloc') { S.alloc = b.dataset.v; draw(); }
     else if (a === 'signin') authModal();
     else if (a === 'del') delTx(b.dataset.id);
+    else if (a === 'recdiv') txModal(null, { kind: 'dividend', broker: b.dataset.b, symbol: b.dataset.s, date: b.dataset.d, amount: b.dataset.n, note: 'Paid to M-PESA or bank' });
     else if (a === 'edit') { const t = S.txns.find((x) => x.id === b.dataset.id); if (t) txModal(t); }
     else if (a === 'link') linkModal(b.dataset.name);
     else if (a === 'export') exportCsv();
@@ -466,9 +487,9 @@
   }
 
   // Manual entry
-  function txModal(ed = null) {
+  function txModal(ed = null, pre = null) {
     const syms = [...liveSymbols()].sort();
-    const defBroker = ed ? ed.broker : S.broker !== 'all' ? S.broker : (S.profile.brokers?.[0] || S.txns.at(-1)?.broker || '');
+    const defBroker = ed ? ed.broker : pre ? pre.broker : S.broker !== 'all' ? S.broker : (S.profile.brokers?.[0] || S.txns.at(-1)?.broker || '');
     // A statement line is matched on re-import by broker + type + reference, so those two stay fixed for it.
     const locked = !!(ed && ed.ref && ed.source === 'statement');
     const KINDS = ['deposit', 'buy', 'sell', 'withdrawal', 'dividend', 'fee'];
@@ -477,7 +498,7 @@
         ${locked ? `<p class="muted small pf-lockn">This came from your ${esc(C.brokerById(ed.broker).name)} statement (ref ${esc(ed.ref)}), so its broker and type stay as imported. That way, importing the same statement again won’t add it twice. If the broker or type is wrong, delete the row and add it again.</p>
         <div class="pf-grid2"><div class="pf-f"><span>Broker</span><div class="pf-bname">${logo(ed.broker, 18)}${esc(C.brokerById(ed.broker).name)}</div></div><div class="pf-f"><span>Type</span><div><span class="pf-kind k-${ed.kind}">${KIND_LABEL[ed.kind]}</span></div></div></div>`
         : `<div class="pf-f"><span>Broker</span><div class="pf-bsel"></div></div>
-        <div class="pf-f"><span>Type</span><div class="seg pf-kinds">${(ed && !KINDS.includes(ed.kind) ? [...KINDS, ed.kind] : KINDS).map((k) => `<button type="button" data-k="${k}" class="${k === (ed ? ed.kind : 'buy') ? 'on' : ''}">${KIND_LABEL[k].replace(' / charge', '')}</button>`).join('')}</div></div>`}
+        <div class="pf-f"><span>Type</span><div class="seg pf-kinds">${(ed && !KINDS.includes(ed.kind) ? [...KINDS, ed.kind] : KINDS).map((k) => `<button type="button" data-k="${k}" class="${k === (ed || pre || { kind: 'buy' }).kind ? 'on' : ''}">${KIND_LABEL[k].replace(' / charge', '')}</button>`).join('')}</div></div>`}
         <div class="pf-grid2">
           <label class="pf-f"><span>Date</span><input class="input" name="date" type="date" required value="${C.isoToday()}" max="${C.isoToday()}"></label>
           <label class="pf-f trade div"><span>Stock (ticker)</span><input class="input" name="symbol" list="pfSyms" autocomplete="off" placeholder="e.g. SCOM" maxlength="40"></label>
@@ -492,10 +513,11 @@
         <p class="pf-err" role="alert"></p>
         <div class="pf-row end">${ed ? '' : '<button type="button" class="pill-btn" data-more>Save &amp; add another</button>'}<button class="pf-btn" type="submit">${ed ? 'Save changes' : 'Save'}</button></div>
       </form>`, { wide: true });
-    let kind = ed ? ed.kind : 'buy'; let broker = defBroker;
+    let kind = ed ? ed.kind : pre ? pre.kind : 'buy'; let broker = defBroker;
     if (!locked) brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; sync(); } });
     const f = m.querySelector('form'); const hint = m.querySelector('.pf-hint');
     if (ed) { f.date.value = ed.date; f.symbol.value = ed.symbol || ''; f.qty.value = ed.qty || ''; f.price.value = ed.price || ''; f.fees.value = ed.fees ? ed.fees : ''; f.amount.value = ed.amount || ''; f.note.value = ed.note || ''; }
+    else if (pre) { f.date.value = pre.date; f.symbol.value = pre.symbol; f.amount.value = pre.amount; f.note.value = pre.note; }
     // when editing, keep the saved fees unless the person clears the box
     let feesTouched = !!ed; f.fees.addEventListener('input', () => (feesTouched = f.fees.value !== ''));
     const sync = () => {
@@ -644,8 +666,10 @@
 
     const tx = filtered(); const Q = quotes();
     if (!tx.length) { body.innerHTML = `<div class="pf-locked"><h3>No transactions yet</h3><p class="muted">Upload a client statement or add your deposits and trades one by one.</p><div class="pf-row center"><button class="pf-btn" data-act="import">Upload statement</button><button class="pill-btn" data-act="add">Add manually</button></div></div>`; return; }
-    const c = C.compute(tx, Q, { feeFor: (b, v) => feeEst(b, v).total });
-    const ser = C.series(tx, Q, hist());
+    loadExtras();
+    const ent = entitled(tx); const txAll = [...tx, ...ent.txns]; // plus bonus shares and dividends from the corporate calendar
+    const c = C.compute(txAll, Q, { feeFor: (b, v) => feeEst(b, v).total });
+    const ser = C.series(txAll, Q, hist()); const nasi = X.nasi && ser.length ? C.inIndex(ser, 0, X.nasi) : null; ser.forEach((p, i) => { p.nasi = nasi ? nasi.vals[i] : null; });
     const asOf = S.data?.sections?.equities?.asOf;
     const alloc = allocation(c);
 
@@ -663,7 +687,7 @@
       </div>
 
       <div class="pf-grid mid">
-        <div class="pf-card chart"><div class="pf-card-h"><h4>Portfolio performance</h4><div class="pf-legend"><span class="l1">Account value</span><span class="l2">Invested in shares</span></div></div>
+        <div class="pf-card chart"><div class="pf-card-h"><h4>Portfolio performance</h4><div class="pf-legend"><span class="l1">Account value</span><span class="l2">Invested in shares</span>${nasi ? '<span class="l3">Same money in the NASI</span>' : ''}</div></div>
           <div class="pf-chart">${chart(ser)}</div>
           <div class="seg pf-ranges">${['1M', '3M', '6M', '1Y', 'ALL'].map((r) => `<button data-act="range" data-v="${r}" class="${S.range === r ? 'on' : ''}">${r === 'ALL' ? 'All' : r}</button>`).join('')}</div>
         </div>
@@ -672,7 +696,11 @@
 
       <div class="pf-card"><div class="pf-card-h"><h4>Performance by period</h4></div>${periodTable(ser)}</div>
 
-      <div class="pf-card"><div class="pf-card-h"><h4>Holdings</h4><span class="muted small">${c.holdings.length} open position${c.holdings.length === 1 ? '' : 's'}</span></div>${holdingsTable(c)}</div>
+      <div class="pf-card"><div class="pf-card-h"><h4>Against the market</h4></div>${versusTable(ser)}</div>
+
+      <div class="pf-card"><div class="pf-card-h"><h4>Holdings</h4><span class="muted small">${c.holdings.length} open position${c.holdings.length === 1 ? '' : 's'}</span></div>${holdingsTable(c, ent.rows)}</div>
+
+      <div class="pf-card"><div class="pf-card-h"><h4>Dividends and bonus shares</h4>${divSum(ent.rows)}</div>${dividendTable(ent.rows)}</div>
 
       <div class="pf-card"><div class="pf-card-h"><h4>Realised profit &amp; loss</h4><span class="small ${cls(c.realisedTotal)}">${money(c.realisedTotal, { sign: true })} from ${c.realised.length} sale${c.realised.length === 1 ? '' : 's'}</span></div>${realisedTable(c)}</div>
 
@@ -696,7 +724,7 @@
     const items = new Map();
     for (const hh of c.holdings) {
       const k = S.alloc === 'sector' ? (hh.sec || 'Other') : S.alloc === 'broker' ? null : hh.symbol;
-      if (S.alloc === 'broker') { const tx = filtered(); for (const b of hh.brokers) { const q = C.compute(tx.filter((t) => t.broker === b), quotes()).holdings.find((x) => x.symbol === hh.symbol); if (q) items.set(b, (items.get(b) || 0) + q.value); } }
+      if (S.alloc === 'broker') { const tx = withExtras(filtered()); for (const b of hh.brokers) { const q = C.compute(tx.filter((t) => t.broker === b), quotes()).holdings.find((x) => x.symbol === hh.symbol); if (q) items.set(b, (items.get(b) || 0) + q.value); } }
       else items.set(k, (items.get(k) || 0) + hh.value);
     }
     if (S.alloc === 'broker') { for (const b of new Set(filtered().map((t) => t.broker))) { const cb = C.compute(filtered().filter((t) => t.broker === b)).cash; if (cb > 0.5) items.set(b, (items.get(b) || 0) + cb); } }
@@ -725,7 +753,7 @@
     const ser = rangeSlice(full);
     if (ser.length < 2) return '<div class="empty">Add more history to see the chart.</div>';
     const W = 760, H = 260, Lp = 56, Rp = 12, T = 14, B = 28;
-    const vals = ser.flatMap((p) => [p.value, p.invested]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; const floor0 = Math.min(...vals) >= 0; lo -= pad; hi += pad; if ((lo > 0 && lo < (hi - lo) * 0.25) || (lo < 0 && floor0)) lo = 0;
+    const vals = ser.flatMap((p) => (isNum(p.nasi) ? [p.value, p.invested, p.nasi] : [p.value, p.invested])); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; const floor0 = Math.min(...vals) >= 0; lo -= pad; hi += pad; if ((lo > 0 && lo < (hi - lo) * 0.25) || (lo < 0 && floor0)) lo = 0;
     const x = (i) => Lp + (i / (ser.length - 1)) * (W - Lp - Rp); const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
     const line = (k) => ser.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
     const up = ser.at(-1).value >= ser[0].value; const col = up ? 'var(--up)' : 'var(--down)';
@@ -737,7 +765,7 @@
       <defs><linearGradient id="pfg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".16"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
       <g class="grid">${grid}</g><g class="xt">${xt}</g>
       <path d="${line('value')}L${x(ser.length - 1)},${H - B}L${Lp},${H - B}Z" fill="url(#pfg)" class="area"/>
-      <path d="${line('invested')}" class="contrib"/>
+      <path d="${line('invested')}" class="contrib"/>${isNum(ser[0].nasi) ? `<path d="${line('nasi')}" class="nasi"/>` : ''}
       <path d="${line('value')}" class="val" stroke="${col}"/>
       <circle cx="${x(ser.length - 1)}" cy="${y(ser.at(-1).value)}" r="4" fill="${col}" class="end"/>
       <g class="hover" style="display:none"><line y1="${T}" y2="${H - B}"/><circle r="5"/></g>
@@ -747,14 +775,14 @@
   function wireChart(box, full) {
     const svg = box?.querySelector('svg'); if (!svg) return; if (window.MPMotion?.recent(2500)) window.MPMotion.draw(svg); const ser = rangeSlice(full); const tip = box.querySelector('.pf-tip'); const g = svg.querySelector('.hover');
     const W = 760, H = 260, Lp = 56, Rp = 12, T = 14, B = 28;
-    const vals = ser.flatMap((p) => [p.value, p.invested]); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; const floor0 = Math.min(...vals) >= 0; lo -= pad; hi += pad; if ((lo > 0 && lo < (hi - lo) * 0.25) || (lo < 0 && floor0)) lo = 0;
+    const vals = ser.flatMap((p) => (isNum(p.nasi) ? [p.value, p.invested, p.nasi] : [p.value, p.invested])); let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; const floor0 = Math.min(...vals) >= 0; lo -= pad; hi += pad; if ((lo > 0 && lo < (hi - lo) * 0.25) || (lo < 0 && floor0)) lo = 0;
     const move = (ev) => {
       const r = svg.getBoundingClientRect(); const px = ((ev.touches?.[0]?.clientX ?? ev.clientX) - r.left) / r.width * W;
       const i = Math.max(0, Math.min(ser.length - 1, Math.round((px - Lp) / (W - Lp - Rp) * (ser.length - 1)))); const p = ser[i];
       const cx = Lp + (i / (ser.length - 1)) * (W - Lp - Rp); const cy = T + (1 - (p.value - lo) / (hi - lo)) * (H - T - B);
       g.style.display = ''; g.querySelector('line').setAttribute('x1', cx); g.querySelector('line').setAttribute('x2', cx); g.querySelector('circle').setAttribute('cx', cx); g.querySelector('circle').setAttribute('cy', cy);
       const gain = p.value - p.contrib;
-      tip.hidden = false; tip.innerHTML = `<span class="muted">${dShort(p.date)}</span><b>${money(p.value)}</b><span class="muted">Shares ${money(p.shares, { cur: false })} · cash ${money(p.cash, { cur: false })}</span><span class="${cls(gain)}">${money(gain, { sign: true })} profit to date</span>`;
+      tip.hidden = false; tip.innerHTML = `<span class="muted">${dShort(p.date)}</span><b>${money(p.value)}</b><span class="muted">Shares ${money(p.shares, { cur: false })} · cash ${money(p.cash, { cur: false })}</span><span class="${cls(gain)}">${money(gain, { sign: true })} profit to date</span>${isNum(p.nasi) ? `<span class="muted">In the NASI ${money(p.nasi)}</span>` : ''}`;
       const left = (cx / W) * r.width; tip.style.left = `${Math.min(Math.max(left, 70), r.width - 70)}px`; tip.style.top = `${(cy / H) * r.height}px`;
     };
     svg.addEventListener('mousemove', move); svg.addEventListener('touchmove', move, { passive: true });
@@ -769,13 +797,36 @@
         : `<tr><td class="l"><b>${L[r.label]}</b><small class="muted">account is younger</small></td><td class="hide-sm">—</td><td class="hide-sm">—</td><td class="hide-sm">—</td><td class="hide-sm">—</td><td>—</td><td>—</td></tr>`).join('')}
     </tbody></table></div>`;
   }
-  function holdingsTable(c) {
+  /* Both columns are money-weighted (XIRR), so the size and the day of every deposit and withdrawal count, on both sides alike. */
+  function versusTable(ser) {
+    if (!X.nasi) return '<div class="empty">Loading the NASI…</div>';
+    const rows = C.versus(ser, X.nasi).filter((r) => isNum(r.you) && isNum(r.index)); if (!rows.length) return '<div class="empty">Not enough history to compare yet.</div>';
+    const L = { '1M': '1 month', '3M': '3 months', '6M': '6 months', YTD: 'This year', '1Y': '1 year', ALL: 'All time' }; const pp = (x) => `${x > 0.004 ? '+' : x < -0.004 ? '−' : ''}${Math.abs(x).toFixed(2)}`;
+    return `<p class="muted small pf-lead">What the same deposits and withdrawals, on the same days, would have made in the NASI. Returns are money-weighted (XIRR). Yours include fees and dividends; the NASI counts prices only.</p><div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Period</th><th>You</th><th>NASI</th><th title="Your return minus the NASI's, in percentage points">Ahead by</th><th class="hide-sm">Your profit</th><th class="hide-sm">Profit in the NASI</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="l"><b>${L[r.label]}</b><small class="muted">${r.yearly ? 'per year, ' : ''}from ${dShort(r.from)}</small></td><td class="${cls(r.you)}">${pctTxt(r.you)}</td><td class="${cls(r.index)}">${pctTxt(r.index)}</td><td><b>${pp(r.you - r.index)}</b> <small class="muted hide-sm">points</small></td><td class="hide-sm ${cls(r.profit)}">${money(r.profit, { sign: true, cur: false })}</td><td class="hide-sm ${cls(r.indexProfit)}">${money(r.indexProfit, { sign: true, cur: false })}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  const divPaid = (r) => r.k === 'dividend' && r.state !== 'due' && isNum(r.net);
+  function divSum(rows) {
+    const got = rows.filter(divPaid).reduce((a, r) => a + r.net, 0); const due = rows.filter((r) => r.k === 'dividend' && r.state === 'due' && isNum(r.net)).reduce((a, r) => a + r.net, 0);
+    return got || due ? `<span class="muted small">${[got ? `${money(got)} paid` : '', due ? `${money(due)} on the way` : ''].filter(Boolean).join(', ')}</span>` : '';
+  }
+  function dividendTable(rows) {
+    if (!X.actions && !rows.length) return '<div class="empty">Loading the corporate calendar…</div>';
+    if (!rows.length) return '<div class="empty">None of your shares was held on a books closure day since November 2021.</div>';
+    const st = { received: '<b>Received</b><small class="muted">as you recorded</small>', paid: 'Paid<small class="muted">worked out</small>', due: 'On the way' };
+    return `<p class="muted small pf-lead">Worked out from the shares you held when the books closed, after 5% withholding tax. Record what you actually received and that figure is used instead.</p><div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Stock</th><th class="hide-sm">Shares</th><th class="hide-sm">Per share</th><th class="hide-sm">Books closed</th><th data-tx-default="desc">Payment</th><th>You get</th><th class="l">Status</th><th class="nosort"></th></tr></thead><tbody>${rows.map((r) => {
+      const div = r.k === 'dividend'; const when = r.date || r.pay || r.books || '';
+      return `<tr><td class="l" data-sort="${esc(r.s)}"><div class="pf-stock">${stockBadge(r.s)}<span><b>${esc(r.s)}</b><small class="muted">${esc(div ? (r.type ? `${r.type} dividend` : 'Dividend') : `${r.k === 'bonus' ? 'Bonus issue' : 'Share split'} ${r.ratio.replace(':', ' for ')}`)}</small></span></div></td><td class="hide-sm">${isNum(r.qty) ? nq(r.qty) : '—'}</td><td class="hide-sm">${isNum(r.per) ? `${r.cur === 'KES' ? '' : `${r.cur} `}${n2(r.per, Math.abs(r.per * 100 - Math.round(r.per * 100)) > 1e-6 ? 3 : 2)}` : '—'}</td><td class="hide-sm" data-sort="${r.books || ''}">${r.books ? dShort(r.books) : '—'}</td><td data-sort="${when}">${r.pay ? dShort(r.pay) : '<span class="muted">Date not given</span>'}</td><td>${div ? (isNum(r.net) ? money(r.net, { cur: false }) : '—') : `${nq(r.add)} shares`}</td><td class="l">${st[r.state]}</td><td>${div && r.state === 'paid' ? `<button class="pf-link" data-act="recdiv" data-s="${esc(r.s)}" data-b="${esc(r.broker)}" data-d="${when}" data-n="${r.net}">Record</button>` : ''}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  }
+  function holdingsTable(c, ent = []) {
     if (!c.holdings.length) return `<div class="empty">No shares held right now${c.cash > 0.5 ? `. Cash at the broker: ${money(c.cash)}` : ''}.</div>`;
     const tot = c.marketValue + Math.max(0, c.cash);
+    // total return of the shares held now: price gain plus the dividends since the first of them was bought
+    const withDiv = (hh) => { const d = ent.filter((r) => r.s === hh.symbol && divPaid(r) && r.date >= hh.first).reduce((a, r) => a + r.net, 0); return d > 0 && hh.cost ? `<small class="muted pf-tr">with dividends ${pctTxt((hh.upl + d) / hh.cost * 100)}</small>` : ''; };
     return `<div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Stock</th><th>Shares</th><th class="hide-sm">Avg cost</th><th class="hide-sm" title="Price you need to sell at to get back everything you paid, after selling fees">Break-even</th><th>Price</th><th>Invested</th><th>Current value</th><th>Gain</th><th class="hide-sm">Today</th><th class="hide-sm">Weight</th></tr></thead><tbody>
       ${c.holdings.map((hh) => `<tr><td class="l"><div class="pf-stock">${stockBadge(hh.symbol)}<span><b>${esc(hh.symbol)}</b><small class="muted">${esc(hh.name)}${hh.brokers.length ? ' · ' + hh.brokers.map((b) => esc(C.brokerById(b).name)).join(', ') : ''}</small>${hh.priceSrc !== 'live' ? `<small class="warn-t">${/\s/.test(hh.symbol) ? `<button class="pf-link" data-act="link" data-name="${esc(hh.symbol)}">Link ticker</button>` : ''} Price: ${esc(hh.priceSrc)}</small>` : ''}</span></div></td>
         <td>${nq(hh.qty)}</td><td class="hide-sm">${S.hide ? '•••' : n2(hh.avg)}</td><td class="hide-sm">${S.hide ? '•••' : isNum(hh.breakEven) ? `${n2(hh.breakEven)}<br><small class="${hh.toBreakEven > 0 ? 'down' : 'up'}">${hh.toBreakEven > 0 ? `needs +${hh.toBreakEven.toFixed(2)}%` : 'in profit'}</small>` : '—'}</td><td>${n2(hh.price)}</td><td>${money(hh.cost, { cur: false })}</td><td>${money(hh.value, { cur: false })}</td>
-        <td><span class="${cls(hh.upl)}">${money(hh.upl, { sign: true, cur: false })}</span><br><span class="pct-pill ${cls(hh.uplPct)}">${pctTxt(hh.uplPct)}</span></td>
+        <td><span class="${cls(hh.upl)}">${money(hh.upl, { sign: true, cur: false })}</span><br><span class="pct-pill ${cls(hh.uplPct)}">${pctTxt(hh.uplPct)}</span>${withDiv(hh)}</td>
         <td class="hide-sm ${cls(hh.day)}">${isNum(hh.dayPct) ? pctTxt(hh.dayPct) : '—'}</td><td class="hide-sm">${tot ? (hh.value / tot * 100).toFixed(1) + '%' : '—'}</td></tr>`).join('')}
       </tbody><tfoot><tr><td class="l"><b>Total</b></td><td></td><td class="hide-sm"></td><td class="hide-sm"></td><td></td><td><b>${money(c.invested, { cur: false })}</b></td><td><b>${money(c.marketValue, { cur: false })}</b></td><td><b class="${cls(c.unrealised)}">${money(c.unrealised, { sign: true, cur: false })}</b><br><span class="pct-pill ${cls(c.openPct)}">${pctTxt(c.openPct)}</span></td><td class="hide-sm ${cls(c.today)}">${money(c.today, { sign: true, cur: false })}</td><td class="hide-sm"></td></tr></tfoot></table></div>`;
   }
@@ -793,11 +844,11 @@
     const row = (l, v, k = '', note = '') => `<div class="pf-line"><span>${l}${note ? `<small class="muted">${note}</small>` : ''}</span><b class="${k}">${v}</b></div>`;
     const turn = c.bought + c.sold;
     return `<div class="pf-lines">
-      ${row('Deposits', money(c.deposits))}${row('Withdrawals', money(-c.withdrawals))}
+      ${row('Deposits', money(c.deposits))}${row('Withdrawals', money(-(c.withdrawals - c.divOut)))}
       ${row('Bought (gross)', money(c.bought), '', 'shares × price')}${row('Sold (gross)', money(c.sold))}
       ${row('Trading fees', money(-c.fees.trading), 'down', turn ? `${(c.fees.trading / turn * 100).toFixed(2)}% of KES ${n2(turn)} traded` : '')}
       ${row('Other charges', money(-c.fees.other), 'down', 'account maintenance, withdrawal charges')}
-      ${c.dividends ? row('Dividends', money(c.dividends), 'up') : ''}${c.income ? row('Other income', money(c.income), 'up', 'e.g. referral credits') : ''}
+      ${c.dividends ? row('Dividends', money(c.dividends), 'up', c.divOut > 0.004 ? 'paid to your bank or M-PESA, not to the broker' : '') : ''}${c.income ? row('Other income', money(c.income), 'up', 'e.g. referral credits') : ''}
       ${row('<b>Cash at broker</b>', `<b>${money(c.cash)}</b>`)}</div>`;
   }
   function bridge(c) {

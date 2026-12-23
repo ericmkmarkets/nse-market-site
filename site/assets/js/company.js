@@ -43,11 +43,14 @@ window.MPCompany = (() => {
   const C = { month: null, kind: 'all', q: '', open: new Set() };
   const waiting = (a) => (a.pay ? a.pay >= today() : !!a.payTba && (a.books ? a.books >= add(today(), -60) : a.announced >= add(today(), -270)));
 
+  // The last trade that still settles (T+3) by the day the books close; pf-core.js has the rule
+  const open = (d) => new Date(`${d}T00:00:00Z`).getUTCDay() % 6 !== 0 && !window.MPDays?.holiday(d);
+  const lastBuy = (a) => (a.books && a.books >= today() && window.PFCore ? window.PFCore.lastCumDay(a.books, open) : null);
   function upcoming(rows) {
     const xs = rows.filter((a) => waiting(a) || a.books >= today()).sort((a, b) => ((a.books >= today() ? a.books : a.pay || '9') < (b.books >= today() ? b.books : b.pay || '9') ? -1 : 1));
     if (!xs.length) return '<div class="empty">No announced dividend is waiting to be paid.</div>';
     const line = (t, d, tba) => `<div><dt>${t}</dt><dd>${d ? `${T.prettyDate(d)} <span class="muted">${until(d)}</span>` : `<span class="muted">${tba ? 'Waiting for approval' : 'Not given'}</span>`}</dd></div>`;
-    return `<div class="co-next">${xs.map((a) => `<div class="co-act"${T.ov(`stock:${a.s}`)}><div class="co-who">${T.logo(a.s, 30)}<div><b>${T.esc(nm(a.s))}</b><span>${T.esc(what(a))}</span></div></div><div class="co-amt">${T.esc(amount(a))}<small>${a.k === 'dividend' ? 'a share' : 'shares'}</small></div><dl>${line('Books close', a.books, a.booksTba)}${line(a.k === 'dividend' ? 'Payment' : 'Shares credited', a.pay, a.payTba)}</dl></div>`).join('')}</div>`;
+    return `<div class="co-next">${xs.map((a) => `<div class="co-act"${T.ov(`stock:${a.s}`)}><div class="co-who">${T.logo(a.s, 30)}<div><b>${T.esc(nm(a.s))}</b><span>${T.esc(what(a))}</span></div></div><div class="co-amt">${T.esc(amount(a))}<small>${a.k === 'dividend' ? 'a share' : 'shares'}</small></div><dl>${lastBuy(a) ? line('Last day to buy', lastBuy(a)) : ''}${line('Books close', a.books, a.booksTba)}${line(a.k === 'dividend' ? 'Payment' : 'Shares credited', a.pay, a.payTba)}</dl></div>`).join('')}</div>`;
   }
 
   /** Everything dated, as { d, s, t: books | pay | out | exp, text } */
@@ -91,7 +94,7 @@ window.MPCompany = (() => {
   }
   function drawCalendar(el, D) {
     C.month ||= today().slice(0, 7); const evs = events(D); const kinds = ['all', ...Object.keys(KIND).filter((k) => D.rows.some((a) => a.k === k))];
-    el.innerHTML = `${T.updLine(D.checkedAt)}<p class="group-title">Dividends and bonus shares on the way</p><p class="muted small co-lead">The owner on the day the books close gets the dividend. A purchase has to settle by then, so buying on that day is too late.</p>${upcoming(D.rows)}
+    el.innerHTML = `${T.updLine(D.checkedAt)}<p class="group-title">Dividends and bonus shares on the way</p><p class="muted small co-lead">Whoever is on the register when the books close gets it. Trades take three trading days to settle, so the last day to buy comes three trading days earlier.</p>${upcoming(D.rows)}
       <div class="chart-card co-month">${month(evs)}</div>${expected(D.expected)}
       <div class="chart-card"><h2>Dividends, bonus and rights issues since 2021</h2>${T.updLine(D.checkedAt)}<div class="controls"><input class="input" type="search" placeholder="Company or ticker" aria-label="Search by company" value="${T.esc(C.q)}"><div class="seg" role="group" aria-label="Type">${kinds.map((k) => `<button type="button" data-kind="${k}" class="${k === C.kind ? 'on' : ''}" aria-pressed="${k === C.kind}">${k === 'all' ? 'All' : KIND[k]}</button>`).join('')}</div></div><div class="co-body">${actionTable(D.rows)}</div></div>`;
     const box = el.querySelector('.co-month'); const body = el.querySelector('.co-body');

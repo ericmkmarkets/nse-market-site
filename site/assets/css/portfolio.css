@@ -55,6 +55,11 @@ body.pf-on { overflow: hidden; }
 .pf-legend { display: flex; gap: 14px; font: 500 13px var(--sans); color: var(--muted); }
 .pf-legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--up); }
 .pf-legend .l2::before { background: none; border-top: 2px dashed var(--muted); }
+.pf-legend .l3::before { background: var(--c2); }
+.pf-legend { flex-wrap: wrap; gap: 2px 14px; }
+.pf-svg .nasi { fill: none; stroke: var(--c2); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.pf-lead { margin: 0 0 12px; max-width: 78ch; }
+.pf-tr { display: block; margin-top: 3px; font-size: 12px; white-space: nowrap; }
 .pf-chart { position: relative; }
 .pf-svg { width: 100%; height: clamp(200px, 30vw, 280px); display: block; touch-action: pan-y; }
 .pf-svg .grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
