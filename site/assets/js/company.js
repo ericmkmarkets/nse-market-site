@@ -153,6 +153,8 @@ window.MPCompany = (() => {
 
   return {
     calendar: (el, tools) => { T = tools; section(el, 'company-actions', drawCalendar); },
+    /** a company's documents, newest first, for its results table (results.js) */
+    reports: async (s) => (await get('documents')).rows.filter((d) => d.s === s).map((d) => ({ ...d, href: url(d.u) })),
     documents: (el, tools) => { T = tools; section(el, 'documents', drawDocuments); },
   };
 })();

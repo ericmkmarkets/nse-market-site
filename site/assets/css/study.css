@@ -21,3 +21,20 @@ table.data td.wl-x { width: 44px; padding-left: 0; }
 .wl-s { display: none; }
 @media (max-width: 820px) { .wl-s { display: block; max-width: 34vw; overflow: hidden; font-size: 12px; font-weight: 400; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; } }
 @media (max-width: 820px) { .wl-table .wl-x, .wl-table th:last-child { display: none; } table.data.wl-table th { white-space: normal; } .wl-table th, .wl-table td { padding-left: 6px; padding-right: 6px; } } /* the star in the popup takes a stock off */
+
+/* yearly results in the stock popup and on the company page (results.js) */
+.fin-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 28px; margin: 12px 0 18px; }
+.fin-fig { margin: 0; }
+.fin-fig figcaption { font: 600 14px/1.4 var(--ui); }
+.fin-fig figcaption span { font-weight: 400; font-size: 13px; color: var(--muted); }
+.fin-fig svg { display: block; width: 100%; height: auto; }
+.fin-fig rect { fill: var(--c2); opacity: .55; } .fin-fig rect.now { fill: var(--c1); opacity: 1; }
+.fin-fig line { stroke: var(--muted); stroke-width: 1; }
+.fin-fig text { font: 10.5px var(--ui); fill: var(--muted); } .fin-fig text.v { font-weight: 600; fill: var(--text); }
+.ov .fin-table th[scope="row"] { position: static; background: none; font: 500 14px/1.35 var(--ui); color: var(--text); text-align: left; white-space: normal; box-shadow: none; border-bottom: 1px solid var(--line); }
+.fin-table th[scope="row"] small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.fin-table thead small { display: block; font-size: 12px; font-weight: 400; }
+.fin-table td { white-space: nowrap; }
+.fin-table a { display: inline-block; padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 1300px) { .fin-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .fin-figs { gap: 16px 18px; } .ov .fin-table td, .ov .fin-table thead th { padding-inline: 6px; font-size: 13px; } .ov .fin-table th[scope="row"] { padding-left: 0; font-size: 13px; } }

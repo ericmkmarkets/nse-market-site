@@ -39,6 +39,13 @@
     [/^trade balance$/i, 'Trade balance', 'Exports less imports of goods. A deficit has to be paid for with money from abroad, such as remittances, tourism and loans.'],
     [/^cboe volatility index \(vix\)$/i, 'VIX', 'How large a move in US shares option prices expect over the next 30 days, as a yearly figure. It tends to jump when markets are afraid.'],
     [/^us dollar index$/i, 'US Dollar Index', 'The dollar against six major currencies. When it rises, commodities and emerging markets often weaken.'],
+    [/^(revenue|net revenue|total income)( |$)/i, 'Revenue', 'What the company earned from its customers in the year, before any costs. Net revenue leaves out taxes on sales, such as excise duty on beer and cigarettes.'],
+    [/^operating income( |$)/i, 'Operating income', 'A bank’s version of revenue: interest earned less interest paid to depositors, plus fees and trading income, before loan losses and running costs.'],
+    [/^insurance revenue( |$)/i, 'Insurance revenue', 'The part of the premiums that belongs to cover given in the year. Insurers have reported it since 2023 under the rules of IFRS 17, so older premium figures do not compare.'],
+    [/^profit after tax( |$)/i, 'Profit after tax', 'What is left of the year’s income after every cost and tax. One-off gains or write-offs can swing it, so look at several years.'],
+    [/^earnings per share( |$)/i, 'Earnings per share', 'Profit that belongs to the company’s shareholders divided by the average number of shares. New shares or a bonus issue lower it even when profit holds up.'],
+    [/^return on equity( |$)/i, 'Return on equity', 'Profit as a percentage of the shareholders’ money in the business, on average over the year. A high figure can mean a good business or one with a lot of debt. It is left out when equity is below zero.'],
+    [/^shareholders’ equity( |$)/i, 'Shareholders’ equity', 'What the company owns less what it owes, at the end of the year. Below zero, it owes more than it owns.'],
     // portfolio
     [/^portfolio value$/i, 'Portfolio value', 'What the shares you hold would fetch at the latest prices, before selling fees. Free cash is not in it.'],
     [/^trading space$/i, 'Trading space', 'Free cash at your brokers: deposits and sales less purchases, fees and withdrawals.'],
