@@ -86,7 +86,7 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
     } catch { return null; }
   };
   if (!process.env.HISTORY_FORCE) {
-    const kept = await carry('unchanged', (prev) => prev.schema === SCHEMA && prev.last === last && prev.first === first && prev.days === P.cols.length && (prev.officialAt || null) === officialAt && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3);
+    const kept = await carry('unchanged', (prev) => prev.schema === SCHEMA && prev.last === last && prev.first === first && prev.days === P.cols.length && (prev.officialAt || null) === officialAt && (!vault || prev.vaultAt === vault.updatedAt) && Date.now() - Date.parse(prev.builtAt) < 20 * 3600e3);
     if (kept) return kept;
   }
 
@@ -121,7 +121,7 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
   }
   symbols.sort((a, b) => a.s.localeCompare(b.s));
   const index = {
-    schema: SCHEMA, builtAt: new Date().toISOString(), first, last, days: P.cols.length, officialAt,
+    schema: SCHEMA, builtAt: new Date().toISOString(), first, last, days: P.cols.length, officialAt, ...(vault ? { vaultAt: vault.updatedAt } : {}),
     source: 'Google Sheet Hist_Price / Hist_Volume / Hist_ChangePct (Refinitiv backfill from 2010, then the daily archive with the NSE price list closes)',
     sectors: [...new Set(symbols.map((x) => x.sec))].sort(), symbols,
   };
