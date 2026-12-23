@@ -144,6 +144,12 @@ forward in `site/data/bond-docs.json`. The list is `sections.fixedIncome.auction
 result. Rebuild the committed set with `node scripts/auctions.mjs --seed`; test the parsers with
 `node test/auctions-test.mjs`. Accepted amounts are at cost, as in CBK's result notices.
 
+Calculator, coming auctions and coupon dates: `site/assets/js/bond-core.js` (arithmetic, no page access) and
+`fixed-tools.js` (page). `scripts/bond-list.mjs` puts every running bond, its coupon and maturity into
+`sections.fixedIncome.list`; `--seed` rebuilds `scripts/data/bonds.json`. Infrastructure bonds that repay early
+are listed by hand in `PARTS` there, from their prospectuses. `node test/bond-core-test.mjs` holds the
+arithmetic to CBK's published auction prices.
+
 Bond trades: `scripts/bond-trades.mjs` reads CBK's table of exchange-traded bonds (36025, one row per
 trade, published a few days late) and keeps the last 10 trading days as one line per bond, with yields
 weighted by face value, in `sections.fixedIncome.trades`. The yield curve uses bonds with at least

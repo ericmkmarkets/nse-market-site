@@ -641,19 +641,21 @@
     setMeta('fixed', [F.stale && { text: 'Stale copy', cls: 'warn' }]);
     let html = '';
     const T = F.tbills;
-    const AU = window.MPAuctions; // auctions.js
+    const AU = window.MPAuctions, FX = window.MPFixed; // auctions.js, fixed-tools.js
     if (T?.latest?.length) {
       html += `<p class="group-title">Treasury bills, latest auction</p>${updLine(fu, TIP.cbk)}<div class="cards">${T.latest.map((t) => `<div class="card"${ov(`cbk:tbill${t.tenor}`)}><div class="c-top"><span class="c-name">${t.tenor}-day T-bill</span><span class="c-sym">Issue ${esc(t.issue || '')}</span></div><div class="c-val">${fmt(t.rate, 3)}<span class="c-unit">%</span></div><div class="c-row">${isNum(t.chgBp) ? `${arrow(t.chgBp)} ${t.chgBp > 0 ? '+' : ''}${t.chgBp} bp vs last week` : ''}</div>${spark(T.history[`t${t.tenor}`], { w: 220, h: 34 })}<div class="c-foot">Value date ${esc(prettyDate(t.date))}</div></div>`).join('')}</div>`;
       html += AU?.open(F.auctions) || '';
+      html += FX?.coming(F, updLine(firstTime(F.auctionsUpdatedAt, F.updatedAt), TIP.cbk)) || '';
       html += `<div class="chart-card"><h2>T-bill rates, last ${T.history.dates.length} auctions</h2>${lineChart({ dates: T.history.dates, series: [91, 182, 364].map((n) => ({ name: `${n}-day`, v: T.history[`t${n}`] })), label: `Treasury bill rates from ${prettyDate(T.history.dates[0])} to ${prettyDate(T.history.dates[T.history.dates.length - 1])}` })}</div>`;
     }
     const B = F.bonds;
     html += curveCard(F);
+    html += FX?.calculator(F, (d.sections.macro?.indicators || []).find((x) => x.key === 'inflation')?.value) || '';
     html += window.MPTrades?.table(F.trades, updLine(firstTime(F.trades?.fetchedAt, F.updatedAt), TIP.trades)) || '';
     if (F.auctions?.length && AU) html += AU.results(F.auctions, updLine(firstTime(F.auctionsUpdatedAt, F.updatedAt), TIP.auctions));
     else if (B?.recent?.length) html += `<div class="chart-card"><h2>Treasury bond auctions</h2>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr${ov(`bond:${b.isin || b.issue}|${b.date}`)}><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html;
-    AU?.bind(el); bindCurve(el);
+    AU?.bind(el); FX?.bind(el); bindCurve(el);
     el.querySelectorAll('.cards, .chart-card').forEach(observe);
   }
 

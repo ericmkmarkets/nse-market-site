@@ -48,4 +48,7 @@ jobs:
       - run: node --check site/assets/js/bond-trades.js
       - run: node test/bond-trades-test.mjs
       - run: node --check site/assets/js/company.js
+      - run: node --check site/assets/js/bond-core.js
+      - run: node --check site/assets/js/fixed-tools.js
+      - run: node test/bond-core-test.mjs
       - run: node test/disclosures-test.mjs

@@ -1,0 +1,20 @@
+/* T-bill and bond calculator, coming auctions and coupon dates (fixed-tools.js) */
+.fx-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px 48px; align-items: start; font-family: var(--ui); }
+.fx-form { display: grid; gap: 14px; }
+.fx-f { display: grid; gap: 6px; min-width: 0; }
+.fx-f > span { font: 500 14px var(--ui); color: var(--muted); }
+.fx-f .input, .fx-f .select { width: 100%; font-variant-numeric: tabular-nums; }
+.fx-f .seg { display: flex; } .fx-f .seg button { flex: 1; padding: 0 8px; }
+.fx-hint { margin: 0; font: 13px/1.5 var(--ui); color: var(--muted); }
+.fx-out { min-height: 330px; }
+.fx-big { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; margin-bottom: 18px; }
+.fx-big span { display: block; font-size: 14px; color: var(--muted); }
+.fx-big b { display: block; font-size: 34px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.fx-out dl { margin: 0 0 14px; }
+.fx-out dl div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.fx-out dt { color: var(--muted); } .fx-out dd { margin: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.fx-out .fx-sum dt, .fx-out .fx-sum dd { color: var(--text); font-weight: 600; }
+.fx-out .empty { margin: 0; }
+.fx-away { display: block; font-size: 12.5px; color: var(--muted); }
+.fx-table td { vertical-align: top; } .fx-iss { display: none; }
+@media (max-width: 820px) { .fx-two { grid-template-columns: 1fr; } .fx-big b { font-size: 28px; } table.data.fx-table td:nth-child(2) { white-space: normal; width: 46%; } table.data.fx-table th { white-space: normal; } .fx-iss { display: block; font-size: 13px; } }
