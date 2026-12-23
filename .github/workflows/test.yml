@@ -52,6 +52,8 @@ jobs:
       - run: node --check site/assets/js/metrics.js
       - run: node --check site/assets/js/risk.js
       - run: node test/metrics-test.mjs
+      - run: node --check site/assets/js/activity.js
+      - run: node test/turnover-test.mjs
       - run: node --check site/assets/js/fixed-tools.js
       - run: node test/bond-core-test.mjs
       - run: node test/disclosures-test.mjs

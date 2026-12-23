@@ -30,3 +30,11 @@ table.data.sc-side td { white-space: normal; }
 .rg-b { position: relative; height: 4px; border-radius: 2px; background: var(--line); }
 .rg-b i { position: absolute; top: -4px; width: 4px; height: 12px; margin-left: -2px; border-radius: 1px; background: var(--text); }
 @media (max-width: 820px) { .sc-table th:first-child, .sc-table td:first-child { padding-right: 0; } .sc-filters { grid-template-columns: 1fr 1fr; } .sc-filters .select { font-size: 14px; padding-left: 10px; } }
+
+/* turnover and foreign investors, under the index cards (activity.js) */
+.ac-bars .hit { fill: transparent; } .ac-bar:hover rect:not(.hit) { opacity: .75; }
+.ac-h3 { margin: 22px 0 0; font: 600 15px/1.4 var(--ui); }
+.ac-say { max-width: 68ch; margin: 0 0 12px; }
+[data-activity].waiting { min-height: 1100px; }
+.ac-cards { margin-bottom: 8px; }
+@media (min-width: 1000px) { .cards.ac-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

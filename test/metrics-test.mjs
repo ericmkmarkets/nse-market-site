@@ -20,6 +20,6 @@ const d2 = M.dividends([{ s: 'A', k: 'dividend', amt: 4, cur: 'KES', books: '202
 assert.deepEqual(d2, { A: [['2025-01-10', 2], ['2026-01-10', 3]], B: [['2026-01-10', 0.8999999999999999]] });
 // today's price is added on top, and moves the range
 const H2 = M.build({ levels, index, bill, now: { day: '2026-12-16', rows: [{ s: 'FLAT', pct: 10 }] } });
-near(H2.change('FLAT', 'w1'), 10, 1e-9); const g = H2.range('FLAT'); near(g.hi, 55, 1e-9); near(g.at, 1, 1e-9); near(g.off, 0, 1e-9); assert.equal(H2.change('NOPE', 'w1'), null);
+near(H2.change('FLAT', 'w1'), 10, 1e-9); near(H2.since('FLAT', '2026-12-16'), 0, 1e-9); near(H2.since('FLAT', '2026-12-14'), 10, 1e-9); assert.equal(H2.since('NOPE', '2026-12-14'), null); const g = H2.range('FLAT'); near(g.hi, 55, 1e-9); near(g.at, 1, 1e-9); near(g.off, 0, 1e-9); assert.equal(H2.change('NOPE', 'w1'), null);
 const L = H.lines(['TWICE', 'NEW'], 3); assert.equal(L.dates[0], fridays[200]); assert.equal(L.series[1].v[0], 0);
 console.log('metrics: ok');

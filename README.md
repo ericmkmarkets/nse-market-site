@@ -78,6 +78,15 @@ The **Historical prices** section shows daily closes, change % and volume for ev
 `company-actions.json`, NASI and the 91-day T-bill rate), `risk.js` the Risk and Screener sections and the
 Performance view of the stock table. Test: `node test/metrics-test.mjs`.
 
+## Turnover, watchlist and explanations (added Dec 2026)
+
+- `scripts/turnover.mjs` writes `data/history/turnover.json`; `site/assets/js/activity.js` draws it under Indices.
+  Foreign flows are typed into `scripts/data/foreign-flows.json` from the CMA's quarterly Soundness Report (out about a
+  month after each quarter); the build log warns when a quarter is late.
+- `site/assets/js/watch.js`: the watchlist and its notes, in `localStorage` when signed out and in the profile's
+  `aliases.__watch` when signed in.
+- `site/assets/js/explain.js`: the small "i" beside measures. Add a term to `TERMS`; it is matched on the visible label.
+
 ## Data overview popup (added Dec 2026)
 
 Right-click (mouse), press and hold (touch) or Enter (keyboard) on any price opens its chart, highs and lows, key

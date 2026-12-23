@@ -92,6 +92,7 @@
     try { v = await load(); } catch (e) { console.error(e); pf.toast('Could not load your alert settings. Try again.'); return; }
     const symbols = [...new Set([...(state.data?.sections?.equities?.rows || []).map((r) => r.s), ...v.watch])].sort();
     const held = window.PFCore ? window.PFCore.compute(state.txns).holdings.filter((h) => h.qty > 0).map((h) => h.symbol).filter((s) => symbols.includes(s)) : [];
+    const listed = (window.MPWatch?.symbols() || []).filter((s) => symbols.includes(s));
     const name = (s) => window.MPLogos?.name?.(s) || '';
 
     const m = pf.modal(`
@@ -103,7 +104,7 @@
       <button type="button" class="pill-btn" data-al-install ${installEvt ? '' : 'hidden'}>Install as an app</button>
       <h4 class="al-h">Stocks to follow</h4>
       <div class="al-chips" data-al-chips></div>
-      <div class="al-add"><input class="input" list="alSyms" data-al-in placeholder="Ticker or company, e.g. SCOM" autocomplete="off" aria-label="Add a stock to follow"><datalist id="alSyms">${symbols.map((s) => `<option value="${esc(s)}">${esc(name(s))}</option>`).join('')}</datalist><button type="button" class="pill-btn" data-al-add>Add</button>${held.length ? '<button type="button" class="pill-btn" data-al-held>Add the stocks I hold</button>' : ''}</div>
+      <div class="al-add"><input class="input" list="alSyms" data-al-in placeholder="Ticker or company, e.g. SCOM" autocomplete="off" aria-label="Add a stock to follow"><datalist id="alSyms">${symbols.map((s) => `<option value="${esc(s)}">${esc(name(s))}</option>`).join('')}</datalist><button type="button" class="pill-btn" data-al-add>Add</button>${held.length ? '<button type="button" class="pill-btn" data-al-held>Add the stocks I hold</button>' : ''}${listed.length ? '<button type="button" class="pill-btn" data-al-listed>Add my watchlist</button>' : ''}</div>
       <h4 class="al-h">Target prices</h4>
       <p class="muted small">One alert when a stock reaches your price, whether it rises or falls to it.</p>
       <ul class="al-targets" data-al-targets></ul>
@@ -145,6 +146,7 @@
     $('[data-al-add]').addEventListener('click', add);
     $('[data-al-in]').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
     $('[data-al-held]')?.addEventListener('click', () => { held.forEach((s) => watch.add(s)); drawChips(); });
+    $('[data-al-listed]')?.addEventListener('click', () => { listed.forEach((s) => watch.add(s)); drawChips(); });
     $('[data-al-chips]').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { watch.delete(b.dataset.rm); drawChips(); } });
     $('[data-al-install]').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('[data-al-install]').hidden = true; });
     $('[data-al-list]').addEventListener('click', async (e) => {
