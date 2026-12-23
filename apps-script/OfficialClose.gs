@@ -1,0 +1,127 @@
+/**
+ * OfficialClose.gs - v1.1 (23 Dec 2026: Indicators rebuilt after corrections)
+ * Official NSE closing data for the "Live NSE Data v1" workbook.
+ *
+ * WHY   DigiTrader shows the LAST TRADE. The official NSE close is the day's volume-weighted average price
+ *       (turnover / shares, rounded to the price tick; under 100 shares the previous close stands).
+ *       The NSE publishes it in the Daily Price List, about 40 minutes after the market closes. The website's
+ *       robot reads that list and saves the numbers in OFF_CFG.URL; this file brings them into the workbook.
+ * WHAT  - offSync        : corrects Hist_Price, Hist_Volume and Hist_ChangePct for every day the lists cover
+ *                          (from 10 Dec 2026), hourly on weekdays. Only cells that differ are changed.
+ *       - offDay_(key)   : official day record for the PDF report (NSE_Market_PDF_Report.gs v6.4).
+ *       - offRetryPdf    : tries the daily PDF again every 10 minutes while the list is not out yet.
+ *       - trading hours  : from 4 Jan 2027 the NSE closes at 16:00; close, archive and labels move one hour.
+ * SETUP Paste as a new script file, save, run offSetup once.
+ * It never touches RefBridge, the tape, the credentials or the script lock.
+ */
+var OFF_CFG = {
+  URL: 'https://ericmkmarkets.github.io/nse-market-site/data/official.json',
+  FROM: '2026-12-10',                 // earlier history came from Refinitiv, which already holds official closes
+  WAIT_UNTIL_MIN: 17 * 60 + 10,       // the PDF waits for the list until 17:10 EAT, then goes out marked provisional
+  LONG_DAY_FROM: '2027-01-04'         // first session with a 16:00 close
+};
+
+/* ------------------------------- the data ---------------------------------- */
+var OFF_STORE_ = null;
+function offStore_(fresh) {
+  if (OFF_STORE_ && !fresh) return OFF_STORE_;
+  try {
+    var r = UrlFetchApp.fetch(OFF_CFG.URL + '?t=' + Date.now(), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('HTTP ' + r.getResponseCode());
+    var j = JSON.parse(r.getContentText()); if (!j || !j.days) throw new Error('unexpected content');
+    OFF_STORE_ = j;
+  } catch (e) { log_('WARN', 'Official closes not available: ' + e.message); if (!OFF_STORE_) OFF_STORE_ = { days: {} }; }
+  return OFF_STORE_;
+}
+/** {rows:{SYM:[close, prev, high, low, volume, flag]}, idx, mcapBn, turnover, ...} once that day's price list has been read; else null. */
+function offDay_(key) {
+  var d = offStore_().days[key];
+  return d && d.url && d.rows && Object.keys(d.rows).length >= 45 ? d : null;
+}
+function offDays_() { return Object.keys(offStore_().days).filter(function (d) { return d >= OFF_CFG.FROM && offDay_(d); }).sort(); }
+
+/* ----------------------------- history sheets ------------------------------ */
+/** Time trigger (hourly) and safe to run by hand. Returns a short status. */
+function offSync() {
+  var n = nowEAT_(), days = offDays_();
+  if (!days.length) return 'no official days yet';
+  var out = [
+    offFix_(CFG.SHEETS.HP, days, function (r) { return r[0]; }, 0.0001),
+    offFix_(CFG.SHEETS.HV, days, function (r) { return typeof r[4] === 'number' ? r[4] : null; }, 0.5),
+    offFix_(CFG.SHEETS.HC, days, function (r) { return r[0] > 0 && r[1] > 0 ? r[0] / r[1] - 1 : null; }, 0.000001)
+  ];
+  var total = out.reduce(function (s, x) { return s + x.cells; }, 0);
+  var msg = 'Official closes ' + days[0] + ' to ' + days[days.length - 1] + ': ' + out.map(function (x) { return x.name + ' ' + x.cells; }).join(', ') + ' cells corrected.';
+  if (total) {
+    log_('INFO', msg);
+    // The 15:20 archive built the Indicators tab from last trades; build it again from the corrected closes.
+    try { if (typeof upgRefreshIndicators === 'function') upgRefreshIndicators(); } catch (e) { log_('WARN', 'Indicators after official closes: ' + e.message); }
+  }
+  return msg;
+}
+function offFix_(name, days, pick, tol) {
+  var res = { name: name, cells: 0 }, sh = ss_().getSheetByName(name); if (!sh) return res;
+  var lr = sh.getLastRow(), lc = sh.getLastColumn(); if (lr < 2 || lc < 4) return res;
+  if (String(sh.getRange(1, 2).getValue()).trim() !== 'Latest historical value') { log_('WARN', name + ': layout not recognised, left alone.'); return res; }
+  var want = {}; days.forEach(function (d) { want[d] = 1; });
+  var hdr = sh.getRange(1, 4, 1, lc - 3).getValues()[0], syms = sh.getRange(2, 1, lr - 1, 1).getValues(), lastCol = 0;
+  hdr.forEach(function (h, i) { if (h instanceof Date) lastCol = i + 4; });
+  hdr.forEach(function (h, i) {
+    if (!(h instanceof Date)) return;
+    var day = Utilities.formatDate(h, 'Africa/Nairobi', 'yyyy-MM-dd'); if (!want[day]) return;
+    var rows = offDay_(day).rows, rg = sh.getRange(2, i + 4, lr - 1, 1), v = rg.getValues(), hit = 0;
+    v.forEach(function (c, k) {
+      var r = rows[String(syms[k][0] || '').trim().toUpperCase()]; if (!r) return;
+      var x = pick(r); if (x === null || !isFinite(x)) return;
+      var old = c[0] === '' || c[0] === null ? NaN : Number(c[0]);
+      if (!isFinite(old) || Math.abs(old - x) > tol) { c[0] = x; hit++; }
+    });
+    if (!hit) return;
+    rg.setValues(v); res.cells += hit;
+    if (i + 4 === lastCol) sh.getRange(2, 2, lr - 1, 1).setValues(v);      // column B = latest historical value
+  });
+  return res;
+}
+
+/* -------------------------------- triggers --------------------------------- */
+function offEnsureTrigger_() {
+  var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'offSync'; });
+  if (!has) ScriptApp.newTrigger('offSync').timeBased().everyHours(1).create();
+}
+/** Called by the report when the price list is not out yet: one more try in 10 minutes. */
+function offRetryLater_() {
+  offClearRetry_();
+  ScriptApp.newTrigger('offRetryPdf').timeBased().after(10 * 60 * 1000).create();
+}
+function offClearRetry_() { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'offRetryPdf') ScriptApp.deleteTrigger(t); }); }
+function offRetryPdf() { offClearRetry_(); scheduledMarketPdf_(); }
+
+/* ------------------------------ trading hours ------------------------------ */
+/** The NSE closes at 16:00 from 4 Jan 2027 (15:00 before). Moves the close, the corrections window and the archive. */
+function offHours_(key) {
+  var h = key >= OFF_CFG.LONG_DAY_FROM ? 16 : 15;
+  CFG.CLOSE = h * 60; CFG.CORRECTIONS_END = h * 60 + 15; CFG.ARCHIVE_FROM = h * 60 + 20;
+  return h;
+}
+var OFF_BASE_STATE_ = null;
+try {
+  OFF_BASE_STATE_ = marketState_;
+  marketState_ = function (now, manual, override) {
+    var h = offHours_(now.key), st = OFF_BASE_STATE_(now, manual, override);
+    if (h !== 15) st.phase = String(st.phase).replace(/15:00/g, h + ':00').replace(/15:20/g, h + ':20');
+    return st;
+  };
+} catch (e) { OFF_BASE_STATE_ = null; }                                    // offSetup reports it
+
+/** Run once after pasting (and any time as a check). */
+function offSetup() {
+  var L = [];
+  offEnsureTrigger_();
+  offStore_(true); L.push('Official days available: ' + (offDays_().join(', ') || 'none'));
+  L.push(offSync());
+  var st = marketState_({ key: '2027-01-04', y: 2027, dow: 1, mins: 15 * 60 + 30 }, {}, false);
+  L.push(st.marketOpenNow ? 'Trading hours: 16:00 close from 4 Jan 2027 is ready.' : 'Trading hours: NOT ready. Move OfficialClose below Code in the file list, save, and run offSetup again.');
+  offHours_(nowEAT_().key);
+  L.push(typeof rptProvisional_ === 'function' ? 'PDF report: v6.4 found.' : 'PDF report: paste NSE_Market_PDF_Report.gs v6.4 too.');
+  var msg = L.join('\n'); console.log(msg); log_('INFO', 'offSetup: ' + L.join(' | ')); return msg;
+}
