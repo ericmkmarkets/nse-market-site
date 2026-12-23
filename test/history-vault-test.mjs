@@ -19,7 +19,7 @@ class Sheet {
       getValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => self.v[r - 1 + i]?.[c - 1 + j] ?? '')),
       setValues: (a) => { if (failWrites && r > 700) { failWrites--; throw new Error('Service timed out'); } assert.equal(a.length, h); writes += h; a.forEach((x, i) => { assert.equal(x.length, w); const row = (self.v[r - 1 + i] ||= []); x.forEach((y, j) => { row[c - 1 + j] = y; }); }); return g; },
       clearContent: () => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) if (self.v[r - 1 + i]) self.v[r - 1 + i][c - 1 + j] = ''; return g; },
-      setNumberFormat: () => g,
+      setNumberFormat: () => g, setFontFamily: () => g, setFontSize: () => g, setFontWeight: () => g, setBackground: () => g, setFontColor: () => g,
     }; return g;
   }
 }
@@ -54,7 +54,9 @@ function yahoo(url) {
   return { chart: { result: [{ meta: { gmtoffset: -18000, currentTradingPeriod: { regular: { start: today + 52200, end: today + 75600 } } }, timestamp: ts, indicators: { quote: [{ close: ts.map((t) => price(s, t * 1000)) }] } }] } };
 }
 const reply = (o, code = 200) => ({ getResponseCode: () => code, getContentText: () => (typeof o === 'string' ? o : JSON.stringify(o)) });
+let fixes = null;
 const get = (url, o) => {
+  if (/fixes\.json/.test(url)) return reply(fixes);
   if (/official\.json/.test(url)) return reply({ days: official }); if (/latest\.json/.test(url)) return reply(latest); if (/yahoo/.test(url)) return reply(yahoo(url));
   if (/exchange-rates/.test(url)) return reply('var forexData = {"x":1,"nonce":"abc123"}');
   if (o?.payload?.action === 'forex_get_rates_frontend_table') return reply({ data: [{ currency_name: '<strong>US DOLLAR</strong>', exchange_rate: '<strong>130.35</strong>', DT_RowAttr: { 'data-currency': 'USD', 'data-date': '2026-12-22' } }] });
@@ -114,4 +116,12 @@ sheets.Catalogue.v.push(row('q:SHORT', 'World Stocks', 'Yahoo Finance', 'SHORT')
 assert.throws(() => ctx.historyVaultImport()); vm.runInContext("HV.importId = 'x'", ctx); ctx.historyVaultImport(); sorted('NSE Indices');
 assert.deepEqual([series('NSE Indices', 'index:NASI')['2009-12-31'], series('NSE Indices', 'index:NASI')['2010-01-04'], series('NSE Indices', 'index:NASI')['2015-09-18'], series('NSE Indices', 'index:NSE25')['2015-09-18']], [70, 71, 150, 200]);
 assert.deepEqual([cat('index:NSE25')[7], cat('index:NSE25')[10], cat('index:NASI')[8]], ['LSEG Refinitiv', '2010-01-04', '2026-12-18']);
+// one-off corrections: a wrong value is replaced, a missing one filled, one left blank, each logged with the value it replaced
+assert.throws(() => ctx.historyVaultCorrect()); vm.runInContext("HV.fixUrl = 'https://x/fixes.json'", ctx);
+fixes = { rows: [['NSE Indices', 'index:NASI', '2010-01-04', 71.5, 'src', 'why'], ['NSE Indices', 'index:NASI', '2010-01-05', '', 'src', 'why'], ['NSE Indices', 'index:NASI', '2012-05-02', 80, 'src', 'why'], ['NSE Indices', 'index:NASI', '2015-09-18', 150, 'src', 'same']], marks: { 'index:NASI': ['NSE price lists', '2026-12-09'] } };
+assert.equal(ctx.historyVaultCorrect(), 3); sorted('NSE Indices');
+{ const s = series('NSE Indices', 'index:NASI'); assert.deepEqual([s['2010-01-04'], s['2010-01-05'], s['2012-05-02'], s['2026-12-22']], [71.5, undefined, 80, 231.59]); }
+assert.deepEqual(sheets.Corrections.v.slice(1).map((r) => r.slice(1, 6)), [['NSE Indices', 'index:NASI', '2010-01-04', 71, 71.5], ['NSE Indices', 'index:NASI', '2010-01-05', 72, ''], ['NSE Indices', 'index:NASI', '2012-05-02', '', 80]]);
+assert.equal(cat('index:NASI')[8], '2026-12-09'); assert.equal(ctx.historyVaultCorrect(), 0); assert.equal(sheets.Corrections.v.length, 4);
+fixes.rows[0][1] = 'index:NONE'; assert.throws(() => ctx.historyVaultCorrect(), /unknown series/);
 console.log('history vault: all checks passed');
