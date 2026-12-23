@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="assets/css/auctions.css">
   <link rel="stylesheet" href="assets/css/company.css">
   <link rel="stylesheet" href="assets/css/fixed-tools.css">
+  <link rel="stylesheet" href="assets/css/risk.css">
   <script>try{const t=localStorage.getItem('nmp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -105,6 +106,7 @@
           <li>T-bill and bond calculator: the Central Bank's own pricing (a 365-day year for bills, coupons every 182 days for bonds), checked against its published auction prices. Tax on interest: 15% on bills and on bonds of under ten years, 10% on bonds of ten years or more, none on infrastructure bonds; a discount is taxed like interest. The figure after inflation uses the latest 12-month rate and a yearly, compounded yield. Coming T-bill auctions follow the weekly pattern, and coupon dates are counted back from maturity, so check the prospectus before you bid.</li>
           <li>Global markets, commodities and currency pairs: Yahoo Finance, delayed. Crypto: <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a> and Yahoo Finance.</li>
           <li>Overview popup: highs, lows and returns use daily closing prices, not prices during the day, and leave out dividends. Other markets go back up to 10 years (world shares 5) from Yahoo Finance; older rates for some currencies are worked out from their US dollar rates and can differ slightly from the Central Bank's. Volatility is the yearly rate of daily moves over the last 12 months. Sector lines cover the stocks in the sector today, so past losers that left the market are missing.</li>
+          <li>Risk and screener: weekly closing prices, adjusted for bonus issues and splits. Returns a year are compounded and include dividends, before tax, put back into the share on the day it starts to trade without them; NASI has no dividends in it. Volatility is the yearly rate of weekly moves. Beta compares a share's weekly moves with those of NASI. The largest fall is from a high to the lowest price after it. Sharpe is the yearly return above the average 91-day T-bill rate, divided by volatility. A share whose price rarely moves looks calmer than it is.</li>
           <li>Corporate calendar: the <a href="https://www.nse.co.ke/corporate-actions/" rel="noopener">corporate actions page</a> of the Nairobi Securities Exchange, from November 2021. Where a payment year there is plainly mistyped, it is corrected. Expected results dates are estimates: the day the same report was posted a year earlier.</li>
           <li>Financial statements: links to the files on the websites of the Nairobi Securities Exchange (results, notices) and the <a href="https://annualreport.cma.or.ke/" rel="noopener">Capital Markets Authority</a> (annual reports).</li>
           <li>Photographs: Pexels.</li>
@@ -131,6 +133,8 @@
   <script src="assets/js/nse-days.js" defer></script>
   <script src="assets/js/bond-core.js" defer></script>
   <script src="assets/js/fixed-tools.js" defer></script>
+  <script src="assets/js/metrics.js" defer></script>
+  <script src="assets/js/risk.js" defer></script>
   <script src="assets/js/app.js" defer></script>
   <script src="assets/js/sectors.js" defer></script>
   <script src="assets/js/overview.js" defer></script>

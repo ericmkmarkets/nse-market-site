@@ -23,6 +23,8 @@
     indices: '<path d="M3 18l5.5-6.5 4 3.5L21 6M15.5 6H21v5.5"/>',
     sectors: '<path d="M4 6h15M4 12h9M4 18h12"/>',
     history: '<path d="M4 12a8 8 0 108-8 8.5 8.5 0 00-6.5 3M4 3.5V8h4.5M12 8v4.5l3 2"/>',
+    risk: '<path d="M4 4v16h16M8 15.500l3.500-4 3 2.500L19.500 7"/><circle cx="8" cy="15.500" r=".9"/><circle cx="19.500" cy="7" r=".9"/>',
+    screener: '<path d="M4 5h16l-6 7.500V19l-4 1.500v-8z"/>',
     calendar: '<path d="M4 6h16v14H4zM4 10.5h16M8.500 3.500V8M15.500 3.500V8M8 14h2.500M13.500 14H16M8 17h2.500"/>',
     documents: '<path d="M6 3.500h8L18.500 8v12.500H6zM14 3.500V8h4.500M9 12h6.500M9 15h6.500M9 18h4"/>',
     news: '<path d="M4 5h12v14H6a2 2 0 01-2-2zM16 9h4v8a2 2 0 01-4 0M7.5 9h5M7.5 12.5h5M7.5 16h3"/>',
@@ -42,6 +44,8 @@
     { id: 'indices', title: 'Indices and breadth', menu: 'Indices', group: 'Nairobi', img: 'skyline', render: renderIndices },
     { id: 'sectors', title: 'Sectors', menu: 'Sectors', group: 'Nairobi', img: 'towers', render: renderSectors },
     { id: 'history', title: 'Historical prices', menu: 'Historical prices', group: 'Nairobi', img: 'nairobi', render: (el) => window.MPHistory?.render(el, { setMeta, toast, updChip: (x) => updChip(x, TIP.history), updLine: (x) => updLine(x, TIP.history) }) },
+    { id: 'risk', title: 'Risk and return', menu: 'Risk', group: 'Nairobi', img: 'skyline', render: (el, d) => window.MPRisk?.risk(el, d, riskTools) },
+    { id: 'screener', title: 'Share screener', menu: 'Screener', group: 'Nairobi', img: 'towers', render: (el, d) => window.MPRisk?.screener(el, d, riskTools) },
     { id: 'calendar', title: 'Corporate calendar', menu: 'Corporate calendar', group: 'Nairobi', img: 'nairobi-dusk', render: (el) => window.MPCompany?.calendar(el, companyTools) },
     { id: 'documents', title: 'Financial statements', menu: 'Financial statements', group: 'Nairobi', img: 'skyline', render: (el) => window.MPCompany?.documents(el, companyTools) },
     { id: 'news', title: 'News', menu: 'News', group: 'World', img: 'towers', render: renderNews },
@@ -364,7 +368,7 @@
         <div class="controls">
           <input class="input" type="search" placeholder="Search ticker or company…" aria-label="Search ticker or company">
           <select class="select" aria-label="Filter by sector"></select>
-          <div class="seg" role="group" aria-label="View"><button type="button" data-v="table" class="on" aria-pressed="true">Table</button><button type="button" data-v="heat" aria-pressed="false">Heatmap</button></div>
+          <div class="seg" role="group" aria-label="View"><button type="button" data-v="table" class="on" aria-pressed="true">Table</button><button type="button" data-v="perf" aria-pressed="false">Performance</button><button type="button" data-v="heat" aria-pressed="false">Heatmap</button></div>
         </div>
         <div class="eq-view"></div>`;
       el.querySelector('.input').addEventListener('input', (e) => { eqState.q = e.target.value.trim().toUpperCase(); drawEq(); });
@@ -390,6 +394,10 @@
       const match = (r) => (eqState.sector === 'All' || r.sec === eqState.sector) && (!eqState.q || r.s.includes(eqState.q) || (r.name || coName(r.s)).toUpperCase().includes(eqState.q));
       const list = rows.filter(match);
       if (eqState.view === 'heat') { const known = new Set(rows.map((r) => r.s)); view.innerHTML = heatmap([...list, ...(S.suspended || []).filter((r) => !known.has(r.s) && match(r))], new Set((S.suspended || []).map((r) => r.s))); view.classList.remove('in'); observe(view); return; }
+      if (eqState.view === 'perf' && window.MPRisk) {
+        MPRisk.performance(d, list, riskTools).then((html) => { if (eqState.view === 'perf') { view.innerHTML = html; view.classList.add('in'); } }, () => { view.innerHTML = '<div class="empty">The price history could not be loaded.</div>'; });
+        return;
+      }
       const cols = [['s', 'Ticker', 'l'], ['sec', 'Sector', 'l hide-sm'], ['p', 'Price'], ['c', 'Chg', 'hide-sm'], ['pct', '% Chg', '', 'desc'], ['h', `${(S.histDates || []).length || ''}D trend`, 'hide-sm nosort'], ['mc', 'Mkt cap', 'hide-sm'], ['pe', 'P/E', 'hide-sm'], ['dy', 'Div yld', 'hide-sm']];
       // sorting and the 10-row collapse come from tables.js (state survives the 30 s refresh)
       const th = cols.map(([k, t, c = '', def]) => `<th class="${c}" data-k="${k}"${def ? ` data-tx-default="${def}"` : ''} scope="col">${t}</th>`).join('');
@@ -576,7 +584,7 @@
   }
 
   // ---------- fixed income ----------
-  const LINE_C = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
+  const LINE_C = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
   function lineChart({ dates, series, W = 720, H = 230, unit = '%', label = '' }) {
     const L = 44, R = 12, T = 12, B = 26;
     const all = series.flatMap((s) => s.v).filter(isNum); if (all.length < 2) return '';
@@ -887,6 +895,7 @@
   }
 
   // corporate calendar and financial statements (company.js)
+  const riskTools = { esc, logo, coName, ov, prettyDate, big, lineChart, updLine: (x) => updLine(x, TIP.equities) }; // risk.js
   const companyTools = { esc, logo, coName, ov, prettyDate, updLine: (x) => updLine(x, TIP.company), sectorOf: (sym) => (current?.sections?.equities?.rows || []).find((r) => r.s === sym)?.sec || '' };
 
   // ---------- load loop ----------
