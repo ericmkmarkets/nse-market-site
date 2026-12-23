@@ -37,6 +37,7 @@ jobs:
       - run: node test/alerts-test.mjs
       - run: node test/prev-close-test.mjs
       - run: node test/nse-days-test.mjs
+      - run: node test/site-data-test.mjs
       - run: node test/tables-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
       - run: node test/pricelist-test.mjs

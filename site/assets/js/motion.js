@@ -26,7 +26,7 @@
   }
 
   // ---------- on scroll ----------
-  const BLOCKS = '.mover-col > h4, .mover, .controls, .chart-card, .group-title, .cards > .card, .bar-row, .news-card, .table-wrap, .map-wrap, .country-chips, .cpanel, .hist-panel, .hist-chart, .heat-sector, .au-card';
+  const BLOCKS = '.mover-col > h3, .mover, .controls, .chart-card, .group-title, .cards > .card, .bar-row, .news-card, .table-wrap, .map-wrap, .country-chips, .cpanel, .hist-panel, .hist-chart, .heat-sector, .au-card';
   let known = new WeakSet(); // blocks already handled in the view on screen
   let seen = -1;             // lowest point of the page the reader has reached in this view
   let pressed = -1e9;        // time of the last press on a control

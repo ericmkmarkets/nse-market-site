@@ -185,6 +185,7 @@ export function normalizeQuotes(headers, rows) {
     mcap: find(/^market cap/i),
     time: find(/^market time/i, /^last updated/i, /^as-?of/i, /^date$/i, /time/i),
     status: find(/^status$/i),
+    day: find(/^price date$/i), // the trading day the price belongs to
     spark: find(/^spark/i),
   };
   if (I.name < 0) I.name = I.symbol >= 0 ? I.symbol : 0;
@@ -195,7 +196,7 @@ export function normalizeQuotes(headers, rows) {
       name: cellText(g(r, 'name')), symbol: cellText(g(r, 'symbol')), price: cellNum(g(r, 'price')), pct: cellNum(g(r, 'pct')),
       pct7d: cellNum(g(r, 'pct7d')), ytd: cellNum(g(r, 'ytd')), group: cellText(g(r, 'group')), unit: cellText(g(r, 'unit')),
       currency: cellText(g(r, 'currency')), kes: cellNum(g(r, 'kes')), mcap: cellNum(g(r, 'mcap')), time: cellText(g(r, 'time')),
-      status: cellText(g(r, 'status')),
+      status: cellText(g(r, 'status')), day: normDate(cellText(g(r, 'day')), 'mdy').slice(0, 10),
     };
     const sp = cellText(g(r, 'spark'));
     if (sp) q.spark = sp.split(/[,;\s]+/).map(Number).filter(Number.isFinite);
@@ -524,6 +525,9 @@ function previousSnapshot() {
   return prevSnapshot;
 }
 
+/** The session to keep when a new day starts: the one just carried, or the one before it if that day had no trading. */
+export const lastSession = (x) => (x?.points?.length > 1 ? { day: x.day, points: x.points } : x?.last || null);
+
 function eatDay(d = new Date()) { return new Date(d.getTime() + 3 * 3600e3).toISOString().slice(0, 10); }
 
 // Sectors for counters the sheet's Sectors tab does not list yet (as printed on the NSE price list)
@@ -693,7 +697,8 @@ async function main() {
   // intraday breadth series for today (EAT), carried forward between runs
   const eqRows = out.sections.equities?.rows || [];
   const today = eatDay();
-  let intraday = prev?.intraday?.day === today ? prev.intraday : { day: today, points: [] };
+  // and the last finished session, which the site shows until the new day has a line of its own
+  let intraday = prev?.intraday?.day === today ? prev.intraday : { day: today, points: [], last: lastSession(prev?.intraday) };
   if (eqRows.length && out.status?.lastPull && /OPEN/i.test(out.status?.dayStatus || '')) {
     const v = eqRows.map((r) => r.pct).filter((x) => x !== null);
     const pt = { t: out.status.lastPull, ew: +(v.reduce((a, b) => a + b, 0) / (v.length || 1)).toFixed(3), adv: v.filter((x) => x > 0).length, dec: v.filter((x) => x < 0).length, unch: v.filter((x) => x === 0).length };
