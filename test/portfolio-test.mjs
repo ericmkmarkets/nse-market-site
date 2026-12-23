@@ -97,3 +97,51 @@ assert.equal(all.profit, 262.4); assert.equal(all.inflow, 1000); assert.equal(al
 const m1 = op.find((r) => r.label === '1M'); assert.equal(m1.profit, 0); assert.equal(op.find((r) => r.label === '1Y').available, false);
 assert.equal(op.find((r) => r.label === '6M').available, false); assert.equal(op.find((r) => r.label === 'YTD').profit, 262.4);
 console.log('portfolio engine: all checks passed');
+
+{
+// ---------- dividends, bonus shares ----------
+const wk = (d) => new Date(d + 'T00:00:00Z').getUTCDay() % 6 !== 0;
+assert.equal(P.lastCumDay('2026-12-15', wk), '2026-12-10'); // Tuesday: Thursday's trade settles on it (T+3)
+assert.equal(P.lastCumDay('2026-12-15', (d) => wk(d) && d !== '2026-12-14'), '2026-12-09'); // a holiday in between
+const buy = (date, symbol, qty, price, broker = 'ziidi') => ({ broker, kind: 'buy', date, symbol, name: symbol, qty, price, fees: 0, amount: qty * price });
+const acts = [
+  { s: 'AAA', k: 'dividend', type: 'Final', amt: 1, cur: 'KES', books: '2026-06-16', pay: '2026-07-10' },
+  { s: 'AAA', k: 'dividend', type: 'Special', amt: 0.5, cur: 'KES', books: '2026-06-16', pay: '2026-07-10' },
+  { s: 'AAA', k: 'bonus', ratio: '1:10', books: '2026-08-18', pay: '2026-09-08' },
+  { s: 'AAA', k: 'dividend', type: 'Interim', amt: 2, cur: 'KES', books: '2026-10-13', pay: '2027-01-05' },
+];
+const on = { today: '2026-12-23', trading: wk };
+let en = P.entitlements([buy('2026-06-11', 'AAA', 105, 10), buy('2026-06-12', 'AAA', 100, 10)], acts, on);
+const by = (k, st) => en.rows.filter((x) => x.k === k && x.state === st);
+assert.equal(by('dividend', 'paid').length, 1); // final and special together; the shares bought a day too late do not count
+assert.deepEqual([by('dividend', 'paid')[0].qty, by('dividend', 'paid')[0].gross, by('dividend', 'paid')[0].net], [105, 157.5, 149.63]);
+assert.equal(by('bonus', 'paid')[0].add, 20); // 205 held, 1 for 10, whole shares only
+assert.deepEqual([by('dividend', 'due')[0].qty, by('dividend', 'due')[0].net], [225, 427.5]); // the bonus shares earn the next one
+let all = [buy('2026-06-11', 'AAA', 105, 10), buy('2026-06-12', 'AAA', 100, 10), ...en.txns]; let ec = P.compute(all, new Map([['AAA', { p: 10 }]]));
+assert.equal(ec.holdings[0].qty, 225); assert.equal(ec.invested, 2050); assert.equal(ec.cash, 0); assert.equal(ec.dividends, 149.63); assert.equal(ec.divOut, 149.63);
+assert.equal(ec.gain, Math.round((2250 - 2050 + 149.63) * 100) / 100); // bonus shares and dividends both count in the gain
+// recorded by the user: nothing is added twice, and the amount they received wins
+en = P.entitlements([buy('2026-06-11', 'AAA', 100, 10, 'faida'), { broker: 'faida', kind: 'dividend', symbol: 'AAA', date: '2026-07-14', amount: 140 }, { ...buy('2026-09-08', 'AAA', 10, 0, 'faida') }], acts, on);
+assert.equal(by('dividend', 'received')[0].net, 140); assert.equal(by('bonus', 'received').length, 1); assert.equal(en.txns.length, 0);
+// sold after the last cum day: still entitled; sold before: not
+const sale = (date) => ({ broker: 'ziidi', kind: 'sell', date, symbol: 'AAA', name: 'AAA', qty: 100, price: 10, fees: 0, amount: 1000 });
+assert.equal(P.entitlements([buy('2026-05-04', 'AAA', 100, 10), sale('2026-06-12')], acts, on).rows.length, 1);
+assert.equal(P.entitlements([buy('2026-05-04', 'AAA', 100, 10), sale('2026-06-11')], acts, on).rows.length, 0);
+assert.equal(P.moneyMove({ broker: 'faida', kind: 'dividend', amount: 5, note: 'Paid to M-PESA or bank' }).cash, 0);
+assert.equal(P.moneyMove({ broker: 'faida', kind: 'dividend', amount: 5 }).cash, 5);
+
+// ---------- money-weighted return against the index ----------
+const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
+near(P.moneyReturn([{ t: 0, a: -100 }, { t: 1, a: 110 }]), 0.1);
+near(P.moneyReturn([{ t: 0, a: -100 }, { t: 0.5, a: -100 }, { t: 1, a: 210 + 5 }]), 0.10062, 1e-3);
+assert.equal(P.moneyReturn([{ t: 0, a: -100 }]), null);
+// Excel's own XIRR example: 37.34% a year
+{ const d = ['2008-01-01', '2008-03-01', '2008-10-30', '2009-02-15', '2009-04-01'].map((x) => Date.parse(x) / 864e5); const v = [-10000, 2750, 4250, 3250, 2750]; const T = d[4] - d[0];
+  near(Math.pow(1 + P.moneyReturn(v.map((a, i) => ({ a, t: (d[i] - d[0]) / T }))), 365 / T) - 1, 0.3733625, 1e-5); }
+// a portfolio that IS the index earns exactly the index, whatever goes in and out
+{ const closes = new Map(); let px = 100; const sr = []; let v = 0;
+  for (let i = 0, d = '2025-01-01'; i < 500; i++, d = P.addDay(d)) { const w = wk(d); const nx = w ? px * (1 + 0.01 * Math.sin(i)) : px; if (w) closes.set(d, nx); v *= nx / px; px = nx; const flow = i === 0 ? 1000 : i === 100 ? 500 : i === 200 ? -900 : i === 300 ? 50 : 0; v += flow; sr.push({ date: d, value: v, flow }); }
+  for (const r of P.versus(sr, closes)) { near(r.you, r.index, 1e-2); near(r.profit, r.indexProfit, 0.05); }
+  assert.ok(P.versus(sr, closes).find((r) => r.label === 'ALL').yearly); }
+console.log('dividends and index comparison passed');
+}

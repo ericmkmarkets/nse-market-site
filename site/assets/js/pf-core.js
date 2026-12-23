@@ -197,9 +197,14 @@
      proceeds back to it. Every cash movement there is money in or out of the portfolio, and its cash stays 0.
      Other brokers keep a cash balance (the "trading space") that deposits fill and withdrawals empty. */
   const DIRECT_CASH = new Set(['ziidi']);
+  /* A dividend usually goes straight to the owner's bank or M-PESA, not to the broker. Those worked out from the
+     calendar (auto) and those recorded with the note "Paid to M-PESA or bank" are money out, not trading space. */
+  const PAID_OUT = /^paid to (m-?pesa|bank)/i;
+  const paidOut = (t) => t.kind === 'dividend' && (!!t.auto || PAID_OUT.test(t.note || ''));
   /* One transaction's effect: { cash, flow }. flow = money into (+) or out of (-) the portfolio. */
   function moneyMove(t) {
     const e = cashEffect(t);
+    if (paidOut(t)) return { cash: 0, flow: -e };
     if (DIRECT_CASH.has(t.broker)) return { cash: 0, flow: t.kind === 'deposit' || t.kind === 'withdrawal' ? 0 : -e };
     return { cash: e, flow: t.kind === 'deposit' ? +t.amount || 0 : t.kind === 'withdrawal' ? -(+t.amount || 0) : 0 };
   }
@@ -270,14 +275,14 @@
   function compute(txns, quotes = new Map(), opts = {}) {
     const pos = new Map(); // broker|symbol -> {qty,cost,...}
     const realised = []; const warnings = [];
-    let cash = 0, deposits = 0, withdrawals = 0, tradeFees = 0, otherFees = 0, income = 0, dividends = 0, bought = 0, sold = 0;
+    let cash = 0, deposits = 0, withdrawals = 0, tradeFees = 0, otherFees = 0, income = 0, dividends = 0, divOut = 0, bought = 0, sold = 0;
     const lastPrice = new Map();
     const cashBy = new Map();
     for (const t of sortTx(txns)) {
       const mv = moneyMove(t); cash += mv.cash; cashBy.set(t.broker || '', (cashBy.get(t.broker || '') || 0) + mv.cash);
       if (mv.flow > 0) deposits += mv.flow; else if (mv.flow < 0) withdrawals -= mv.flow;
       const a = +t.amount || 0;
-      if (t.kind === 'fee') otherFees += a; else if (t.kind === 'income') income += a; else if (t.kind === 'dividend') dividends += a;
+      if (t.kind === 'fee') otherFees += a; else if (t.kind === 'income') income += a; else if (t.kind === 'dividend') { dividends += a; if (paidOut(t)) divOut += a; }
       if (t.kind !== 'buy' && t.kind !== 'sell') continue;
       const sym = t.symbol || cleanName(t.name); const key = `${t.broker || ''}|${sym}`;
       const p = pos.get(key) || { symbol: sym, name: t.name || sym, broker: t.broker || '', qty: 0, cost: 0, bfees: 0, first: t.date, lots: 0 };
@@ -325,7 +330,7 @@
     return {
       cashBy: [...cashBy].filter(([b]) => !DIRECT_CASH.has(b)).map(([broker, v]) => ({ broker, cash: r2(v) })).sort((x, y) => y.cash - x.cash),
       cash: r2(cash), deposits: r2(deposits), withdrawals: r2(withdrawals), netContrib: r2(netContrib),
-      fees: { trading: r2(tradeFees), other: r2(otherFees), total: r2(tradeFees + otherFees) }, income: r2(income), dividends: r2(dividends),
+      fees: { trading: r2(tradeFees), other: r2(otherFees), total: r2(tradeFees + otherFees) }, income: r2(income), dividends: r2(dividends), divOut: r2(divOut),
       bought: r2(bought), sold: r2(sold),
       holdings, realised, realisedTotal: r2(realisedTotal), invested: r2(invested), marketValue: r2(marketValue), unrealised: r2(marketValue - invested),
       openPct: invested ? (marketValue - invested) / invested * 100 : null,
@@ -389,15 +394,114 @@
     });
   }
 
+  // ---------- dividends, bonus shares and splits (from the corporate calendar, data/company-actions.json) ----------
+  const DIV_TAX = 0.05; // withholding tax on dividends to Kenyan residents
+  const SETTLE = 3;     // NSE trades settle on T+3 (Equity Trading Rules, July 2025, 6.7.1)
+  /* Last day a purchase still counts: the trade has to settle by the day the books close. trading(day) says if the NSE is open. */
+  function lastCumDay(books, trading) {
+    let d = books; while (!trading(d)) d = addDay(d, -1);
+    for (let n = 0; n < SETTLE;) { d = addDay(d, -1); if (trading(d)) n++; }
+    return d;
+  }
+  const weekday = (d) => new Date(d + 'T00:00:00Z').getUTCDay() % 6 !== 0;
+  /* What the owner of these transactions was entitled to. Returns { rows, txns }:
+     rows  = one per company, broker and books closure: shares held, gross and net amount, pay date, state
+             received (a dividend the user recorded), paid (worked out, pay date passed) or due;
+     txns  = extra transactions for the engine: bonus shares at no cost, and paid dividends as money out.
+     Anything the user recorded is left alone. fx(cur) = KES for one unit of a foreign currency. */
+  function entitlements(txns, actions, { trading = weekday, today = isoToday(), fx = () => null, tax = DIV_TAX } = {}) {
+    const held = sortTx(txns.filter((t) => t.kind === 'buy' || t.kind === 'sell')); if (!held.length) return { rows: [], txns: [] };
+    const extra = []; const rows = []; const used = new Set();
+    const groups = new Map();
+    for (const a of actions || []) {
+      if (!['dividend', 'bonus', 'split'].includes(a.k)) continue;
+      const rec = a.books || (a.pay ? addDay(a.pay, -21) : null); if (!rec) continue; // no books closure day given: about three weeks before payment
+      const k = `${a.s}|${rec}|${a.k === 'dividend' ? 'dividend' : a.k}`; const g = groups.get(k) || { s: a.s, rec, k: a.k, books: a.books, pay: a.pay, list: [] };
+      g.list.push(a); g.pay = g.pay || a.pay; groups.set(k, g);
+    }
+    for (const g of [...groups.values()].sort((a, b) => (a.rec < b.rec ? -1 : a.rec > b.rec ? 1 : a.k === 'dividend' ? -1 : 1))) {
+      const cum = lastCumDay(g.rec, trading); const qty = new Map();
+      for (const t of [...held, ...extra.filter((x) => x.kind === 'buy')]) if (t.symbol === g.s && t.date <= cum) { const b = t.broker || ''; qty.set(b, (qty.get(b) || 0) + (t.kind === 'buy' ? 1 : -1) * +t.qty); }
+      for (const [broker, q] of qty) {
+        if (q < 1e-9) continue;
+        if (g.k !== 'dividend') {
+          const [x, y] = g.list[0].ratio.split(':').map(Number); const add = Math.floor(g.k === 'bonus' ? q * x / y : q * (x / y - 1)); if (!(add > 0) || g.rec > today) { if (add > 0) rows.push({ s: g.s, broker, k: g.k, qty: q, add, ratio: g.list[0].ratio, books: g.books, pay: g.pay, cum, state: 'due' }); continue; }
+          const own = txns.some((t) => t.kind === 'buy' && t.symbol === g.s && (t.broker || '') === broker && !(+t.amount > 0) && t.date >= cum && t.date <= addDay(g.rec, 200));
+          rows.push({ s: g.s, broker, k: g.k, qty: q, add, ratio: g.list[0].ratio, books: g.books, pay: g.pay, cum, state: own ? 'received' : 'paid' });
+          if (!own) extra.push({ auto: true, broker, date: g.rec, kind: 'buy', symbol: g.s, name: g.s, qty: add, price: 0, fees: 0, amount: 0, note: `${g.k === 'bonus' ? 'Bonus issue' : 'Share split'} ${g.list[0].ratio}`, seq: 1e6 });
+          continue;
+        }
+        const cur = g.list[0].cur || 'KES'; const rate = cur === 'KES' ? 1 : fx(cur); const per = g.list.reduce((a, x) => a + x.amt, 0);
+        // a few entries never got their payment day: count them as paid two months after the books closed
+        const pay = g.pay || addDay(g.rec, 60); const gross = isNum(rate) ? r2(q * per * rate) : null; const net = gross === null ? null : r2(gross * (1 - tax));
+        const own = txns.filter((t) => t.kind === 'dividend' && t.symbol === g.s && (t.broker || '') === broker && !used.has(t) && t.date >= g.rec && t.date <= addDay(pay, 60)).sort((a, b) => Math.abs(daysBetween(a.date, pay)) - Math.abs(daysBetween(b.date, pay)))[0];
+        if (own) used.add(own);
+        const state = own ? 'received' : pay <= today && (g.pay || addDay(g.rec, 90) <= today) ? 'paid' : 'due';
+        rows.push({ s: g.s, broker, k: 'dividend', type: g.list.map((x) => x.type).join(' and '), qty: q, per, cur, books: g.books, rec: g.rec, pay: g.pay || null, cum, gross, net: own ? +own.amount : net, state, date: own ? own.date : pay });
+        if (state === 'paid' && net > 0) extra.push({ auto: true, broker, date: pay, kind: 'dividend', symbol: g.s, name: g.s, amount: net, note: 'Worked out from the corporate calendar', seq: 1e6 });
+      }
+    }
+    // dividends recorded for something the calendar does not list
+    for (const t of txns) if (t.kind === 'dividend' && !used.has(t)) rows.push({ s: t.symbol || cleanName(t.name), broker: t.broker || '', k: 'dividend', type: '', qty: null, per: null, cur: 'KES', books: null, pay: t.date, gross: null, net: +t.amount || 0, state: 'received', date: t.date });
+    return { rows: rows.sort((a, b) => ((a.date || a.pay || a.books) < (b.date || b.pay || b.books) ? 1 : -1)), txns: extra };
+  }
+
+  // ---------- against the market ----------
+  /* Money-weighted return over a period (XIRR). flows: [{ t: 0..1 share of the period, a: amount }], money put in
+     negative, money taken out and the end value positive. Returns the growth over the whole period (0.1 = 10%),
+     the root closest to zero, or null when there is none. */
+  function moneyReturn(flows) {
+    const f = (g) => flows.reduce((x, c) => x + c.a * Math.pow(1 + g, 1 - c.t), 0);
+    if (!flows.some((c) => c.a < 0) || !flows.some((c) => c.a > 0)) return null;
+    const grid = [-0.9999, -0.99, -0.95]; for (let g = -0.9; g < 1; g += 0.02) grid.push(g); for (let g = 1; g < 60; g *= 1.15) grid.push(g);
+    let best = null;
+    for (let i = 1; i < grid.length; i++) {
+      let lo = grid[i - 1], hi = grid[i]; let a = f(lo); const b = f(hi); if (a === 0) hi = lo; else if (a * b > 0) continue;
+      for (let k = 0; k < 80 && hi - lo > 1e-10; k++) { const m = (lo + hi) / 2; const v = f(m); if (a * v <= 0) hi = m; else { lo = m; a = v; } }
+      const g = (lo + hi) / 2; if (best === null || Math.abs(g) < Math.abs(best)) best = g;
+    }
+    return best;
+  }
+  /* The same money in an index, from day i0 of the series: every shilling put in buys the index at that day's close, and
+     when money leaves, the same share of the pot leaves (so it can never go below zero). Returns the daily values. */
+  function inIndex(ser, i0, closes) {
+    let px = null; for (let i = i0; i >= 0 && px === null; i--) px = closes.get(ser[i].date) ?? null;
+    for (let n = 0, d = addDay(ser[i0].date, -1); px === null && n < 14; n++, d = addDay(d, -1)) px = closes.get(d) ?? null;
+    if (px === null) return null;
+    let v = i0 > 0 ? ser[i0 - 1].value : 0; let out = 0, inn = v; const vals = [];
+    if (i0 > 0) for (let d = ser[i0 - 1].date, n = 0; n < 14; n++, d = addDay(d, -1)) if (closes.has(d)) { px = closes.get(d); break; }
+    const flows = []; const T = ser.length - i0;
+    if (v > 0) flows.push({ t: 0, a: -v });
+    for (let i = i0; i < ser.length; i++) {
+      const c = closes.get(ser[i].date); if (isNum(c)) { v *= c / px; px = c; }
+      const f = ser[i].flow; const t = (i - i0 + 1) / T;
+      if (f > 0) { v += f; inn += f; flows.push({ t, a: -f }); } else if (f < 0) { const before = ser[i].value - f; const w = before > 0 ? v * Math.min(1, -f / before) : v; v -= w; out += w; if (w > 0) flows.push({ t, a: w }); }
+      vals.push(v);
+    }
+    flows.push({ t: 1, a: v });
+    return { vals, end: v, profit: v + out - inn, pct: moneyReturn(flows) };
+  }
+  /* Portfolio against the index over the usual periods. Under a year: the return over the period; longer: a year. */
+  function versus(ser, closes) {
+    if (!ser.length || !closes?.size) return [];
+    return periods(ser).filter((p) => p.available).map((p) => {
+      const i0 = ser.findIndex((x) => x.date === p.from); const T = ser.length - i0; const flows = p.start > 0 ? [{ t: 0, a: -p.start }] : [];
+      for (let i = i0; i < ser.length; i++) if (ser[i].flow) flows.push({ t: (i - i0 + 1) / T, a: -ser[i].flow });
+      flows.push({ t: 1, a: ser.at(-1).value }); const ix = inIndex(ser, i0, closes); const yearly = T > 366;
+      const shape = (g) => (g === null || g === undefined ? null : (yearly ? Math.pow(1 + g, 365 / T) - 1 : g) * 100);
+      return { label: p.label, from: p.from, yearly, you: shape(moneyReturn(flows)), index: shape(ix?.pct), profit: p.profit, indexProfit: ix ? r2(ix.profit) : null };
+    });
+  }
+
   const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
   const fmtQ = (q) => (Math.round(q * 1000) / 1000).toString();
   const isoToday = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10); // EAT
-  const addDay = (d) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
+  const addDay = (d, n = 1) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   const daysBetween = (a, b) => (a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) : null);
 
   // Template CSV people can fill for brokers whose statements we don't read yet (e.g. Ziidi).
   const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA\n`;
 
-  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, periods, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.PFCore = API;
 })(typeof window !== 'undefined' ? window : globalThis);
