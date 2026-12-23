@@ -23,6 +23,8 @@
     indices: '<path d="M3 18l5.5-6.5 4 3.5L21 6M15.5 6H21v5.5"/>',
     sectors: '<path d="M4 6h15M4 12h9M4 18h12"/>',
     history: '<path d="M4 12a8 8 0 108-8 8.5 8.5 0 00-6.5 3M4 3.5V8h4.5M12 8v4.5l3 2"/>',
+    calendar: '<path d="M4 6h16v14H4zM4 10.5h16M8.500 3.500V8M15.500 3.500V8M8 14h2.500M13.500 14H16M8 17h2.500"/>',
+    documents: '<path d="M6 3.500h8L18.500 8v12.500H6zM14 3.500V8h4.500M9 12h6.500M9 15h6.500M9 18h4"/>',
     news: '<path d="M4 5h12v14H6a2 2 0 01-2-2zM16 9h4v8a2 2 0 01-4 0M7.5 9h5M7.5 12.5h5M7.5 16h3"/>',
     global: '<path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3.5 9.5h17M3.5 14.5h17M12 3c-5 5.5-5 12.500 0 18M12 3c5 5.500 5 12.500 0 18"/>',
     commodities: '<path d="M12 3.500c3.500 4.200 5.500 7 5.500 10a5.500 5.500 0 01-11 0c0-3 2-5.800 5.500-10zM9.500 14a2.500 2.500 0 002.500 2.500"/>',
@@ -40,6 +42,8 @@
     { id: 'indices', title: 'Indices and breadth', menu: 'Indices', group: 'Nairobi', img: 'skyline', render: renderIndices },
     { id: 'sectors', title: 'Sectors', menu: 'Sectors', group: 'Nairobi', img: 'towers', render: renderSectors },
     { id: 'history', title: 'Historical prices', menu: 'Historical prices', group: 'Nairobi', img: 'nairobi', render: (el) => window.MPHistory?.render(el, { setMeta, toast, updChip: (x) => updChip(x, TIP.history), updLine: (x) => updLine(x, TIP.history) }) },
+    { id: 'calendar', title: 'Corporate calendar', menu: 'Corporate calendar', group: 'Nairobi', img: 'nairobi-dusk', render: (el) => window.MPCompany?.calendar(el, companyTools) },
+    { id: 'documents', title: 'Financial statements', menu: 'Financial statements', group: 'Nairobi', img: 'skyline', render: (el) => window.MPCompany?.documents(el, companyTools) },
     { id: 'news', title: 'News', menu: 'News', group: 'World', img: 'towers', render: renderNews },
     { id: 'global', title: 'Global markets', menu: 'Global', group: 'World', img: 'earth', render: renderGlobal },
     { id: 'commodities', title: 'Oil and commodities', menu: 'Commodities', group: 'World', img: 'rig', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },
@@ -125,6 +129,7 @@
     sheetMacro: "When the site last read the Dashboard's CBK block in the sheet",
     cbkFx: "When the site last read the sheet's CBK_FX tab (CBK publishes one rate per business day)",
     yahoo: 'When the site last fetched these quotes from Yahoo Finance (quotes themselves can be delayed)',
+    company: 'When the site last checked the Nairobi Securities Exchange for new entries',
     news: 'When the headline list was last rebuilt from the news feeds',
     history: 'When the historical price files were last rebuilt from the sheet',
   };
@@ -206,7 +211,7 @@
   }
 
   // ---------- phone tab bar: up to four sections of the reader's choice, then the portfolio ----------
-  const TAB_NAMES = { equities: 'Stocks', history: 'History', global: 'World', fixed: 'Rates', macro: 'Economy' };
+  const TAB_NAMES = { equities: 'Stocks', calendar: 'Calendar', documents: 'Reports', history: 'History', global: 'World', fixed: 'Rates', macro: 'Economy' };
   const tabName = (s) => TAB_NAMES[s.id] || s.menu;
   function tabIds() {
     let ids = null; try { ids = JSON.parse(localStorage.getItem('nmp-tabs')); } catch {}
@@ -878,6 +883,9 @@
       <p class="group-title">Largest listed companies</p>${updLine(firstTime(current?.sections?.world?.updatedAt, current?.sections?.world?.fetchedAt), TIP.world)}
       <div class="table-wrap"><table class="data"><thead><tr><th class="l">Company</th><th class="l hide-sm">Ticker</th><th>Price (${esc(c.currency || '')})</th><th>% Chg</th><th class="hide-sm">1M trend</th></tr></thead><tbody>${stk.map((q) => `<tr${q.missing ? '' : ov(`q:${q.symbol}`)}><td class="l">${esc(q.name)}</td><td class="l sym hide-sm">${esc(q.symbol)}</td><td>${q.missing ? '—' : fmt(q.price)}</td><td><span class="pct-pill ${cls(q.pct)}">${pct(q.pct)}</span></td><td class="hide-sm">${spark(q.spark, { w: 90, h: 24, area: false })}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
+
+  // corporate calendar and financial statements (company.js)
+  const companyTools = { esc, logo, coName, ov, prettyDate, updLine: (x) => updLine(x, TIP.company), sectorOf: (sym) => (current?.sections?.equities?.rows || []).find((r) => r.s === sym)?.sec || '' };
 
   // ---------- load loop ----------
   let lastGen = null;

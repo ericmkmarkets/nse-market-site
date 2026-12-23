@@ -21,6 +21,7 @@ import { buildLevels } from './levels.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { buildTrades } from './bond-trades.mjs';
+import { buildDisclosures } from './disclosures.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
@@ -632,6 +633,16 @@ async function main() {
     await mkdir(dirname(OUT), { recursive: true });
     await writeFile(join(dirname(OUT), 'bond-docs.json'), JSON.stringify({ docs: auc.docs }));
     const auctionRows = auctionBondRows(auc.auctions);
+    // Corporate calendar and company documents (NSE, CMA): two files the page loads when those sections open
+    const disc = await step('company disclosures (NSE)', async () => {
+      const old = async (f) => { try { return PAGES_URL ? await getJSON(`${PAGES_URL}/data/${f}.json?ts=${Date.now()}`, { timeout: 15000 }) : null; } catch { return null; } };
+      const [actions, documents] = await Promise.all([old('company-actions'), old('documents')]);
+      return buildDisclosures({ old: { actions, documents }, offline: !PAGES_URL, log: warn });
+    });
+    if (disc) {
+      await writeFile(join(dirname(OUT), 'company-actions.json'), JSON.stringify(disc.actions)); await writeFile(join(dirname(OUT), 'documents.json'), JSON.stringify(disc.documents));
+      out.disclosures = { actions: disc.actions.rows.length, documents: disc.documents.rows.length, checkedAt: disc.actions.checkedAt };
+    }
     // CBK: the public statistics API answers runners (the HTML pages do not, see cbk.mjs);
     // the sheet's CBK_* tabs (apps-script/CbkFeeds.gs) are the fallback and the only FX list.
     let cbk = await step('cbk (statistics API)', async () => {
@@ -760,7 +771,7 @@ async function main() {
   if (sb.problem && !process.env.CONFIG_OUT) console.log(`::warning title=Portfolio accounts off::${sb.problem}`);
   await writeFile(process.env.CONFIG_OUT || 'site/config.js', `window.MP_CONFIG = ${JSON.stringify({ feedUrl, supabaseUrl, supabaseKey })};\n`);
   const summary = Object.entries(out.sections).map(([k, v]) => `${k}=${v.rows?.length ?? v.quotes?.length ?? v.tbills?.latest?.length ?? v.countries?.length ?? v.tables?.length ?? 0}${v.stale ? '(stale)' : ''}`).join(' ');
-  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | assets=${out.assetsIndex ? `${out.assetsIndex.series} (${out.assetsIndex.misses} missing)` : 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | auctions=${out.sections.fixedIncome?.auctions?.length ?? 'x'} (${out.sections.fixedIncome?.auctions?.filter((a) => a.status === 'open').length ?? 0} open) | bond trades=${out.sections.fixedIncome?.trades?.count ?? 0} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
+  console.log(`::notice title=Data snapshot::${summary} | news=${news?.items?.length ?? 0} (${news?.fetchedAt || 'none'}) | idx src ref=${out.indexSources?.refinitiv ?? '-'} tab=${out.indexSources?.nseTab ?? '-'} web=${out.indexSources?.web ?? 'x'} | assets=${out.assetsIndex ? `${out.assetsIndex.series} (${out.assetsIndex.misses} missing)` : 'x'} | cbk api=${out.cbkSources?.api ?? 'x'} sheet=${out.cbkSources?.sheet ?? '-'} fx=${out.cbkSources?.fx ?? '-'} | auctions=${out.sections.fixedIncome?.auctions?.length ?? 'x'} (${out.sections.fixedIncome?.auctions?.filter((a) => a.status === 'open').length ?? 0} open) | disclosures=${out.disclosures ? `${out.disclosures.actions}+${out.disclosures.documents}` : 'x'} | bond trades=${out.sections.fixedIncome?.trades?.count ?? 0} | live feed ${feedUrl ? 'on' : 'off'} | accounts ${supabaseUrl && supabaseKey ? 'on' : `off (${sb.short})`} | errors=${out.errors.length}`);
 }
 
 export { main };

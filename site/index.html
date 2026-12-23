@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="assets/css/overview.css">
   <link rel="stylesheet" href="assets/css/alerts.css">
   <link rel="stylesheet" href="assets/css/auctions.css">
+  <link rel="stylesheet" href="assets/css/company.css">
   <script>try{const t=localStorage.getItem('nmp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -102,6 +103,8 @@
           <li>Rates, inflation, bond auctions and the shilling: Central Bank of Kenya. Auction yields are the average accepted rates. Traded yields are averages weighted by the amount traded over the last 10 trading days the bank has published; a bond needs KES 10 million of trades to appear on the yield curve.</li>
           <li>Global markets, commodities and currency pairs: Yahoo Finance, delayed. Crypto: <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a> and Yahoo Finance.</li>
           <li>Overview popup: highs, lows and returns use daily closing prices, not prices during the day, and leave out dividends. Other markets go back up to 10 years (world shares 5) from Yahoo Finance; older rates for some currencies are worked out from their US dollar rates and can differ slightly from the Central Bank's. Volatility is the yearly rate of daily moves over the last 12 months. Sector lines cover the stocks in the sector today, so past losers that left the market are missing.</li>
+          <li>Corporate calendar: the <a href="https://www.nse.co.ke/corporate-actions/" rel="noopener">corporate actions page</a> of the Nairobi Securities Exchange, from November 2021. Where a payment year there is plainly mistyped, it is corrected. Expected results dates are estimates: the day the same report was posted a year earlier.</li>
+          <li>Financial statements: links to the files on the websites of the Nairobi Securities Exchange (results, notices) and the <a href="https://annualreport.cma.or.ke/" rel="noopener">Capital Markets Authority</a> (annual reports).</li>
           <li>Photographs: Pexels.</li>
           <li>Sector moves and breadth are equal-weighted: each stock counts once, whatever its size. The heatmap reaches full colour at a 5% move.</li>
           <li>Portfolio: average-cost method. Buying fees are added to the cost of the shares and selling fees are taken off the proceeds.</li>
@@ -122,6 +125,7 @@
   <script src="assets/js/history.js" defer></script>
   <script src="assets/js/auctions.js" defer></script>
   <script src="assets/js/bond-trades.js" defer></script>
+  <script src="assets/js/company.js" defer></script>
   <script src="assets/js/nse-days.js" defer></script>
   <script src="assets/js/app.js" defer></script>
   <script src="assets/js/sectors.js" defer></script>
