@@ -27,6 +27,12 @@ assert.equal(v.rows.LIMT[0], 560);
 const bad = validateRows({ SCOM: { ...raw.SCOM, close: 82.5 }, KQ: { ...raw.KQ, close: 4.79 }, EQTY: { high: 95.25, low: 93, close: 93.6, prev: 93.25, vol: 5, status: '' } });
 assert.deepEqual(Object.keys(bad.rows), []); assert.equal(bad.rejected.length, 3); // misread digit, outside the range, off the price tick
 
+// a real jump above 10% (Uchumi, 23 Dec 2026): kept when the list agrees with itself, still refused when it does not
+const jump = { high: 2.35, low: 1.39, close: 1.51, prev: 1.25, vol: 1653497, status: '' };
+assert.deepEqual(validateRows({ UCHM: jump }, { prev: { UCHM: 1.25 } }).rows.UCHM, [1.51, 1.25, 2.35, 1.39, 1653497, 1]);
+for (const x of [{ prev: 1.35 }, { high: null, low: null }, { vol: 0 }, { low: 1.2, high: 1.3 }]) assert.equal(validateRows({ UCHM: { ...jump, ...x } }, { prev: { UCHM: 1.25 } }).rejected.length, 1);
+assert.equal(validateRows({ UCHM: jump }).rejected.length, 1); // previous close not confirmed by our own record
+
 const lines = 'Up 0.60 points to close at 230.10\nUp 8.07 points to close at 4066.01\nDown 26.45 points to close at 6526.06\nUp 7.05 points to close at 2533.41\nUp 2.21 points to close at 273.67';
 assert.deepEqual(parseIndexText('', lines)['NSE 25'], { l: 6526.06, c: -26.45 });
 assert.deepEqual(parseIndexText('', lines.split('\n').slice(1).join('\n')), {}); // a line is missing: do not guess
@@ -43,6 +49,17 @@ assert.deepEqual([st.days['2026-12-21'].rows.SCOM[5], st.days['2026-12-21'].rows
 assert.ok(!st.days['2026-12-22']);
 await assert.doesNotReject(updateOfficial({ store: null, days: ['2026-12-18'], getPdf: async () => ({ pdf: Buffer.from('%PDF') }), read })); // wrong date on the list
 st = await updateOfficial({ store: st, days: ['2026-12-21'], getPdf: async () => { throw new Error('should not download again'); }, read, warn: (m) => { throw new Error(m); } });
+
+// NSE sometimes replaces a list after posting it (23 Dec 2026: NASI 234.15, then 233.99): a newer file is read again, the same file is not
+const now = Date.parse('2026-12-21T13:30:00Z'); const copy = () => structuredClone(st); let reads = 0;
+const fixed = async () => { reads++; return { raw: { ...many, SCOM: { ...many.SCOM, close: 32.6 } }, idx: parseIndexText('', lines.replace('Up 0.60 points to close at 230.10', 'Up 0.44 points to close at 229.94')), dateText: 'December 21, 2026', totals: { mcapBn: 3887.6 } }; };
+const again = (lm, o = {}) => updateOfficial({ store: copy(), days: ['2026-12-21'], now, stat: async () => lm, read: fixed, getPdf: async () => ({ pdf: Buffer.from('%PDF'), publishedAt: lm }), ...o });
+let re = await again('2026-12-21T13:05:00.000Z');
+assert.deepEqual([reads, re.days['2026-12-21'].idx.NASI.l, re.days['2026-12-21'].rows.SCOM[0], re.days['2026-12-21'].mcapBn, re.days['2026-12-21'].publishedAt], [1, 229.94, 32.6, 3887.6, '2026-12-21T13:05:00.000Z']);
+re = await again('2026-12-21T12:39:10.000Z'); assert.deepEqual([reads, re.days['2026-12-21'].idx.NASI.l], [1, 230.1]); // unchanged file
+re = await again(null); assert.equal(reads, 1); // no answer: keep what we have
+await again('2026-12-24T13:05:00.000Z', { now: now + 5 * 864e5 }); assert.equal(reads, 1); // old lists are left alone
+re = await again('2026-12-21T13:05:00.000Z', { read: async () => { throw new Error('unreadable'); } }); assert.equal(re.days['2026-12-21'].idx.NASI.l, 230.1); // a failed second read changes nothing
 
 const sec = { asOf: '2026-12-21 15:20:11 EAT', rows: [{ s: 'SCOM', p: 32.85, pc: 32.45, c: 0.4, pct: 1.2327 }, { s: 'NEWL', p: 9 }] };
 assert.equal(applyToEquities(sec, st), true);

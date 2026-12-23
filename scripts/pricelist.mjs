@@ -120,7 +120,10 @@ export function validateRows(raw, ctx = {}) {
     if (!(r.close > 0)) why.push('no close');
     else {
       if (!onTick(r.close) && r.close !== prev) why.push(`off tick ${r.close}`);
-      if (prev > 0 && Math.abs(r.close / prev - 1) > 0.105 + tick(prev) / prev && !/^x/.test(r.status)) why.push(`outside the 10% band (${prev} -> ${r.close})`);
+      // A close beyond the 10% daily limit is usually a misread digit. It is real (Uchumi, 23 Dec 2026: 1.25 -> 1.51) when the
+      // list agrees with itself: previous close as we have it, shares traded, and the close inside the printed high and low.
+      const sure = known > 0 && r.prev === known && r.vol > 0 && r.high >= r.low && r.low > 0 && r.close >= r.low && r.close <= r.high;
+      if (prev > 0 && Math.abs(r.close / prev - 1) > 0.105 + tick(prev) / prev && !/^x/.test(r.status) && !sure) why.push(`outside the 10% band (${prev} -> ${r.close})`);
       const t = tick(r.close) / 2 + 1e-9; // the VWAP is rounded to a tick, so allow half a tick beyond the day's range
       if (r.high > 0 && r.low > 0 && r.high >= r.low && r.close !== prev && (r.close > r.high + t || r.close < r.low - t)) why.push(`outside ${r.low}-${r.high}`);
       if (r.vol === 0 && prev > 0 && r.close !== prev) why.push('moved without volume');
@@ -222,18 +225,32 @@ async function fetchPdf(url) {
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+/** When the posted file was last changed (ISO), or null. */
+export async function pdfStamp(url) {
+  const h = await run('curl', ['-sSIL', '--max-time', '20', '-A', 'Mozilla/5.0 (compatible; nse-market-site/1.0)', url]);
+  const lm = /^last-modified:\s*(.+)$/im.exec(h); return lm ? new Date(lm[1].trim()).toISOString() : null;
+}
+
 /**
  * Bring the official record up to date.
  *   store    previous data/official.json (or null)
  *   days     trading days that should have a record (yyyy-mm-dd, ascending); the last 12 are checked, at most `max` lists are read per run
+ *   stat     when the posted file was last changed: NSE sometimes replaces a list, so one from the last RECHECK_MS is read again if it is newer
  *   feed     { day, regular, rows:[{s,p,pc}] } the live feed: last trades of `day`, and pc = official close of the session before
  */
-export async function updateOfficial({ store, days, feed, max = 3, log = () => {}, warn = () => {}, getPdf = fetchPdf, read = readPriceList }) {
+const RECHECK_MS = 36 * 3600e3;
+export async function updateOfficial({ store, days, feed, max = 3, log = () => {}, warn = () => {}, getPdf = fetchPdf, read = readPriceList, stat = async () => null, now = Date.now() }) {
   const out = store?.schema === 1 ? store : { schema: 1, days: {} };
   let changed = false, tried = 0;
   for (const day of [...days].sort().slice(-12)) {
-    if (out.days[day]?.url || tried >= max) continue;
+    if (tried >= max) continue;
     try {
+      const have = out.days[day]?.url ? out.days[day] : null;
+      if (have) {
+        if (!have.publishedAt || now - Date.parse(have.publishedAt) > RECHECK_MS) continue;
+        const at = await stat(listUrl(day)); if (!at || at <= have.publishedAt) continue;
+        log(`price list ${day}: replaced by the NSE at ${at} (we read the one from ${have.publishedAt}), reading it again`);
+      }
       const f = await getPdf(listUrl(day));
       if (!f) { log(`price list ${day}: not posted yet`); continue; }
       tried++;

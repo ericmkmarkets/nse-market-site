@@ -20,7 +20,7 @@ import { openVault } from './vault.mjs';
 import { buildLevels } from './levels.mjs';
 import { buildTurnover } from './turnover.mjs';
 import { buildUs } from './us.mjs';
-import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
+import { updateOfficial, pdfStamp, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { bondList } from './bond-list.mjs';
 import { buildTrades } from './bond-trades.mjs';
@@ -562,7 +562,7 @@ async function officialCloses(eq, hist, status) {
   const feedDay = String(eq?.asOf || '').slice(0, 10); const eat = new Date(Date.now() + 3 * 3600e3);
   if (feedDay && !days.includes(feedDay) && (feedDay < eatDay() || eat.getUTCHours() * 60 + eat.getUTCMinutes() >= 15 * 60 + 20)) days.push(feedDay);
   const feed = eq ? { day: feedDay, regular: /Regular Trading/i.test(status?.session || '') && String(status?.lastPull || '').startsWith(feedDay), rows: eq.rows } : null;
-  const rec = await updateOfficial({ store, days: [...new Set(days)], feed, max: 4, log, warn, ...(process.env.PRICELIST === 'off' ? { getPdf: async () => null } : {}) });
+  const rec = await updateOfficial({ store, days: [...new Set(days)], feed, max: 4, log, warn, ...(process.env.PRICELIST === 'off' ? { getPdf: async () => null } : { stat: pdfStamp }) });
   await mkdir(dirname(OUT), { recursive: true });
   await writeFile(join(dirname(OUT), 'official.json'), JSON.stringify(rec));
   return rec;
