@@ -27,6 +27,7 @@
     TPSE: ['TPS Eastern Africa (Serena)', 'serenahotels.com'], TRFC: ['TRIFIC Green USD I-REIT', ''], TCL: ['TransCentury', ''], ALP: ['ALP Industrial REIT', ''], WSAB: ['Wall Street Africa Banking ETF', ''], DNTE: ['Dangote GDR', ''], UCHM: ['Uchumi Supermarkets', ''],
     UMME: ['Umeme', 'umeme.co.ug'], UNGA: ['Unga Group', 'ungagroup.com'], WTK: ['Williamson Tea Kenya', 'williamsontea.com'],
     BAMB: ['Bamburi Cement', 'bamburicement.com'], DCON: ['Deacons East Africa', ''], XPRS: ['Express Kenya', ''], HBE: ['Homeboyz Entertainment', ''],
+    ARM: ['ARM Cement', ''], CABL: ['East African Cables', 'eacables.com'], MSC: ['Mumias Sugar', ''],
     ILAM: ['ILAM Fahari I-REIT', 'ilamafrica.com'], LAPR: ['Laptrust Imara I-REIT', 'laptrust.org'],
   };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

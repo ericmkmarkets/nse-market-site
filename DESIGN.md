@@ -43,6 +43,8 @@ Every quote, rate or index has its own card (`.card` in `.cards`), read top to b
 
 Cards 14 px radius, controls 6 px, board blocks 12 px with a tab on the top left. Shadows only on things that float (popups, menus). Page width 1200 px.
 
+Company documents (`.doc`) are cards of three across, grouped under the company: icon in a tinted square, title, period, date, line, Download. On phones each becomes a row with the icon on the left and the download arrow on the right. The month calendar marks kinds of event by shape as well as colour (square, dot, ring) and turns into a list by day below 820 px.
+
 ## Motion
 
 `site/assets/js/motion.js`. Blocks rise into place the first time they are scrolled to, lines draw left to right, bars grow from zero, the popup grows out of the item pressed and its full-screen view opens outwards; on phones it slides up. A data refresh never replays anything. Everything is off when the device asks for reduced motion.
