@@ -934,6 +934,12 @@ function rptHeadline_(D) {
   const n = function (x) { return x + ' NSE stock' + (x === 1 ? '' : 's'); };
   return n(g) + (live ? (g === 1 ? ' is' : ' are') + ' up and ' + l + (l === 1 ? ' is' : ' are') + ' down' : ' rose and ' + l + ' fell') + ', with ' + rptShortName_(top.name, 26) + (D.gain.length ? ' leading at ' : ' falling most at ') + rptPctS_(top.chg, 1) + '.';
 }
+/** Sheets can break a line inside '+20.8%'. When the last word lands near the edge (about 36 letters a line on page 1), it starts a new line. */
+function rptKeepLast_(s) {
+  const w = s.split(' '), last = w.pop(); let line = '';
+  w.forEach(function (x) { line = line && (line + ' ' + x).length > 36 ? x : (line ? line + ' ' : '') + x; });
+  return w.join(' ') + (/%/.test(last) && (line + ' ' + last).length > 31 ? '\n' : ' ') + last;
+}
 /** Charcoal frame as on the website: bar with mark, name and date, then title and time of the data beside the page's photograph,
  *  and an orange line. The title keeps to the first tc columns, because a picture in Sheets covers the cells under it. */
 function rptHeader_(pg, title, D, photo, asOf, opt) {
@@ -1061,7 +1067,7 @@ function rptChgFc_(x) { return !isFinite(x) || x === 0 ? RPT_C.mute : (x > 0 ? R
 const RPT_GRID = [62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62];
 function rptPage1_(D) {
   const pg = new RptPage_('p1', RPT_GRID);
-  let r = rptHeader_(pg, rptHeadline_(D), D, 'p1', '', { sz: 17, ff: RPT_T.head, titleH: 90 });
+  let r = rptHeader_(pg, rptKeepLast_(rptHeadline_(D)), D, 'p1', '', { sz: 17, ff: RPT_T.head, titleH: 90 });
   D.indices.slice(0, 4).forEach(function (ix, i) { rptIndexTile_(pg, r, 1 + i * 3, ix); });
   r += 6; pg.h(r - 1, 6);
   // --- market totals
@@ -1084,8 +1090,9 @@ function rptPage1_(D) {
   L = rptSection_(pg, L, 1, 6, 'What moved the NASI', { text: 'basis points', span: 2 });
   const con = D.counters.filter(function (c) { return isFinite(c.contrib); }).sort(function (a, b) { return b.contrib - a.contrib; });
   const cols = function (h) { return [{ h: h, k: function (x) { return x.sym; }, b: true }, { h: 'Points', k: function (x) { return Math.round(x.contrib * 10) / 10; }, nf: RPT_NF.bps, ha: 'right' }, { h: 'Day', k: function (x) { return x.chg; }, nf: RPT_NF.pct, ha: 'right' }]; };
-  rptTable_(pg, L, 1, cols('Support'), con.filter(function (x) { return x.contrib > 0; }).slice(0, 4), { empty: 'None' });
-  L = rptTable_(pg, L, 4, cols('  Drag').map(function (c, i) { return i ? c : { h: c.h, k: function (x) { return '  ' + x.sym; }, b: true }; }), con.filter(function (x) { return x.contrib < 0; }).slice(-4).reverse(), { empty: '  None' });
+  const none = con.length ? 'None' : 'No market caps today';     // the Refinitiv columns can be empty
+  rptTable_(pg, L, 1, cols('Support'), con.filter(function (x) { return x.contrib > 0; }).slice(0, 4), { empty: none });
+  L = rptTable_(pg, L, 4, cols('  Drag').map(function (c, i) { return i ? c : { h: c.h, k: function (x) { return '  ' + x.sym; }, b: true }; }), con.filter(function (x) { return x.contrib < 0; }).slice(-4).reverse(), { empty: con.length ? '  None' : '  No market caps today' });
   let R2 = rptSection_(pg, top, 7, 6, ' Top gainers');
   R2 = rptRank_(pg, R2, 7, D.gain.slice(0, 5), RPT_T.upBg) + 1;
   R2 = rptSection_(pg, R2, 7, 6, ' Top losers');
