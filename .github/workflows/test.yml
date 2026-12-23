@@ -57,3 +57,5 @@ jobs:
       - run: node --check site/assets/js/fixed-tools.js
       - run: node test/bond-core-test.mjs
       - run: node test/disclosures-test.mjs
+      - run: node --check site/assets/js/results.js
+      - run: node test/results-test.mjs

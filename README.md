@@ -87,6 +87,20 @@ Performance view of the stock table. Test: `node test/metrics-test.mjs`.
   `aliases.__watch` when signed in.
 - `site/assets/js/explain.js`: the small "i" beside measures. Add a term to `TERMS`; it is matched on the visible label.
 
+## Yearly results on the company page (added Dec 2026)
+
+- A stock's popup shows the last three financial years and its full page five: revenue, profit after tax, earnings per
+  share, return on equity, total equity and a link to each report. Code: `site/assets/js/results.js`.
+- The figures are typed in by hand in `site/assets/data/financials.json`, one line per year: `[year, revenue, profit,
+  earnings per share, total equity]`, plus the opening equity when the report restated it. `null` means not given.
+  `unit` is what the money figures are counted in (1000 = thousands). Each figure was looked up in that year's report and
+  compared with the prior-year column of the next one.
+- To add a year: read the group columns (profit for the whole group, total equity with minority interests; banks print
+  those on a separate line, so add them), add the line, and run `node test/results-test.mjs`. It fails when profit and
+  earnings per share no longer point to a similar number of shares, the usual sign of a wrong unit or column.
+- Most companies report between February and April (December year ends) and in July to October (March and June year ends).
+- No ratio here uses the share price; valuation is a later step.
+
 ## Data overview popup (added Dec 2026)
 
 Right-click (mouse), press and hold (touch) or Enter (keyboard) on any price opens its chart, highs and lows, key

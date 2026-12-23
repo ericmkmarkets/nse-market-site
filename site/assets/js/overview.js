@@ -397,11 +397,12 @@
     const keep = box.querySelector('.ov-scroll')?.scrollTop || 0; const pen = document.activeElement?.id === 'wlNote' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     if (full) {
       const past = H ? pastHtml(M, H, rows, 5000) : '';
-      box.innerHTML = `${head}<div class="ov-scroll"><div class="ov-grid"><div class="ov-main">${top}${chart}${past ? `<div class="ov-h3"><h3>Past values</h3><button type="button" class="pill-btn" data-ov-act="csv">Download CSV</button></div><div class="table-wrap">${past}</div>` : ''}</div><aside class="ov-side"><h3>Key figures</h3>${stats}${retHtml}${peersHtml(M.peers, 12)}</aside></div></div>`;
+      box.innerHTML = `${head}<div class="ov-scroll"><div class="ov-grid"><div class="ov-main">${top}${chart}${H && M.kind === 'stock' && window.MPResults ? MPResults.full(M.id) : ''}${past ? `<div class="ov-h3"><h3>Past values</h3><button type="button" class="pill-btn" data-ov-act="csv">Download CSV</button></div><div class="table-wrap">${past}</div>` : ''}</div><aside class="ov-side"><h3>Key figures</h3>${stats}${retHtml}${peersHtml(M.peers, 12)}</aside></div></div>`;
     } else {
       const past = H ? pastHtml(M, H, rows, 5) : '';
-      box.innerHTML = `${head}<div class="ov-scroll">${top}${chart}${stats}${M.peers?.always ? peersHtml(M.peers, 6) : past ? `<h3>Latest values</h3>${past}` : ''}</div><footer class="ov-foot">${btn('full', 'full', 'Open full screen', 'Full screen')}</footer>`;
+      box.innerHTML = `${head}<div class="ov-scroll">${top}${chart}${stats}${H && M.kind === 'stock' && window.MPResults ? MPResults.small(M.id) : ''}${M.peers?.always ? peersHtml(M.peers, 6) : past ? `<h3>Latest values</h3>${past}` : ''}</div><footer class="ov-foot">${btn('full', 'full', 'Open full screen', 'Full screen')}</footer>`;
     }
+    if (full && H && M.kind === 'stock') window.MPResults?.links(box);
     if (full || phone()) box.style.left = box.style.top = ''; // the chart is measured next: let the box take its full width first
     const c = box.querySelector('.ov-chart'); if (c && H && !H.error) { drawChart(c, M, H, rows, full); if (!st.drawn || window.MPMotion?.recent()) window.MPMotion?.draw(c.querySelector('svg')); st.drawn = true; }
     box.querySelector('.ov-scroll').scrollTop = keep; place();
@@ -415,7 +416,7 @@
     if (first) { root.classList.remove('full', 'closing'); [root, box].forEach((e) => e.getAnimations?.().forEach((a) => a.cancel())); root.hidden = false; document.documentElement.classList.add('ov-on'); depth = 1; window.history.pushState({ mpov: 1 }, ''); }
     box.querySelector('.ov-scroll')?.scrollTo(0, 0); draw(); if (first) window.MPMotion?.pop(box, { x: st.x, y: st.y, sheet: phone() }); box.focus({ preventScroll: true });
     const me = st; let H;
-    try { H = await load(M); } catch (e) { console.warn('overview', ref, e); H = { rows: [], splits: [], error: true }; }
+    try { [H] = await Promise.all([load(M), M.kind === 'stock' ? window.MPResults?.ready() : null]); } catch (e) { console.warn('overview', ref, e); H = { rows: [], splits: [], error: true }; }
     if (st !== me) return true;
     if (M.intraday) H.day = true;
     st.H = H; draw(); return true;
