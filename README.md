@@ -72,6 +72,12 @@ The **Historical prices** section shows daily closes, change % and volume for ev
 - Data: the sheet's `Hist_Price`, `Hist_Volume` and `Hist_ChangePct` tabs (LSEG Refinitiv backfill from 2010, then the sheet's daily archive). `scripts/history.mjs` turns them into `site/data/history/index.json` plus one `<SYMBOL>.json` per counter; they are re-read only when the sheet has a new day, otherwise copied from the live site. `HISTORY_FORCE=1` forces a rebuild.
 - The page loads a stock's file only when it is selected. The Excel and PDF libraries (SheetJS, jsPDF) load from their CDNs only when those buttons are pressed. PDFs are capped at 20,000 rows (use weekly or monthly for long ranges).
 
+## Risk, screener and performance (added Dec 2026)
+
+`site/assets/js/metrics.js` holds the arithmetic (weekly closes from `data/history/levels.json`, dividends from
+`company-actions.json`, NASI and the 91-day T-bill rate), `risk.js` the Risk and Screener sections and the
+Performance view of the stock table. Test: `node test/metrics-test.mjs`.
+
 ## Data overview popup (added Dec 2026)
 
 Right-click (mouse), press and hold (touch) or Enter (keyboard) on any price opens its chart, highs and lows, key

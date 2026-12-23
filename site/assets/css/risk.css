@@ -1,0 +1,32 @@
+/* Risk and return, share screener, Performance view (risk.js) */
+#risk .sec-inner > .empty:only-child, #screener .sec-inner > .empty:only-child { min-height: 100vh; }
+svg.chart.rk-plot { max-width: 1100px; max-height: none; }
+svg.chart.rk-plot:not(.hist-svg) text { font-size: 12px; }
+.rk-plot .zero { stroke: var(--muted); }
+.rk-dot { fill: var(--c2); stroke: var(--bg); stroke-width: 1.5; cursor: pointer; }
+.rk-dot:hover { r: 7; }
+.rk-base { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; }
+.rk-plot .rk-name { pointer-events: none; }
+svg.chart.rk-plot .rk-nasi { fill: var(--text); font-weight: 600; }
+.hleg i.rk-key { width: 9px; height: 9px; border-radius: 0; background: var(--accent); transform: rotate(45deg); }
+
+.sc-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px; margin: 26px 0 6px; }
+.sc-filters .select { width: 100%; }
+.sc-filters .pill-btn { min-height: 42px; }
+.sc-count { margin: 16px 0 10px; font: 14px/1.5 var(--ui); color: var(--muted); }
+.sc-tick { display: inline-grid; place-items: center; width: 40px; height: 32px; margin: -4px 0 -4px -8px; cursor: pointer; }
+.sc-tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: inherit; }
+.sc-tick input:disabled { cursor: not-allowed; opacity: .45; }
+.sc-picked { display: flex; flex-wrap: wrap; gap: 8px; }
+.sc-picked .pill-btn { display: inline-flex; align-items: center; gap: 8px; }
+.sc-picked i { width: 10px; height: 10px; border-radius: 50%; }
+table.data.sc-side th[scope=row] { position: static; font-weight: 400; color: var(--muted); background: none; box-shadow: none; border-bottom: 1px solid var(--line); white-space: normal; }
+.sc-side { margin-top: 18px; }
+table.data.sc-side th small { display: block; font-size: 12px; }
+table.data.sc-side td { white-space: normal; }
+
+.rg { display: inline-grid; grid-template-columns: 58px minmax(70px, 130px) 58px; align-items: center; gap: 8px; }
+.rg-n { font-size: 13px; color: var(--muted); } .rg-n.r { text-align: left; }
+.rg-b { position: relative; height: 4px; border-radius: 2px; background: var(--line); }
+.rg-b i { position: absolute; top: -4px; width: 4px; height: 12px; margin-left: -2px; border-radius: 1px; background: var(--text); }
+@media (max-width: 820px) { .sc-table th:first-child, .sc-table td:first-child { padding-right: 0; } .sc-filters { grid-template-columns: 1fr 1fr; } .sc-filters .select { font-size: 14px; padding-left: 10px; } }
