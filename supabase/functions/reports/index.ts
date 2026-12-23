@@ -9,6 +9,7 @@ import * as pdfLib from 'npm:pdf-lib@1.17.1';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { overview, overviewHtml, overviewPdf } from './overview.js';
+import { removeOrphans } from './orphans.js';
 import { ask, relay } from '../_shared/relay.ts';
 
 const SITE = 'https://ericmkmarkets.github.io/nse-market-site/';
@@ -115,11 +116,14 @@ async function claim(body: any) {
     if (kind === 'manual') { const { data } = await db.storage.from('reports').createSignedUploadUrl(`${r.user_id}/${r.id}/market.pdf`, { upsert: true }); item.uploadUrl = data?.signedUrl || ''; }
     items.push(item);
   }
-  if (kind === 'daily') await cleanup();
+  if (kind === 'daily') {      // tidying up must never stop the daily e-mails
+    try { await cleanup(); } catch (e) { console.error('cleanup:', (e as Error).message); }
+    try { await removeOrphans(db); } catch (e) { console.error('orphans:', (e as Error).message); }
+  }
   return json({ ok: true, items, suppress, manageUrl: `${SITE}#portfolio` });
 }
 
-// On-demand files are kept for 7 days.
+// On-demand files are kept for 7 days. Files of deleted accounts go in removeOrphans (orphans.js).
 async function cleanup() {
   const old = must(await db.from('report_deliveries').select('id,files').lt('created_at', ago(7 * 1440)).neq('files', '{}').limit(200));
   if (!old.length) return;

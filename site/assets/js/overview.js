@@ -1,7 +1,7 @@
 /* Data overview: right-click (mouse), press and hold (touch) or Enter (keyboard) on anything marked
    data-ov="<ref>" opens a popup with its chart, highs and lows, key figures and past values.
    "Full screen" opens the same item over the whole page; the browser's back button steps back out.
-   Shift + right-click keeps the browser's own menu.
+   A plain click or tap opens it as well. Shift + right-click keeps the browser's own menu.
 
    Refs: stock:SCOM  index:NASI  q:^GSPC (indices, world stocks, commodities, currency pairs)  crypto:BTC
          fx:USD (against the shilling)  cbk:cbr  sector:Banking  breadth:NSE  bond:<ISIN or issue>|<auction date>  trade:<issue>
@@ -113,7 +113,7 @@
       const peers = S.equities.rows.filter((x) => x.sec === r.sec && x.s !== id && r.sec !== 'Unclassified').sort((a, b) => (b.mc || 0) - (a.mc || 0));
       const total = nseValue(S.equities.rows);
       return Object.assign(M, { title: name(id), logo: logo(id, 34), sub: [id, r.sec === 'Unclassified' ? 'NSE' : r.sec], unit: /^(TRFC|ALP)$/.test(id) ? 'USD' : 'KES', price: r.p, chg: r.c, pct: r.pct, d: 2, at: isoDay(S.equities.asOf), when: S.equities.asOf,
-        stats: [stat('Previous close', nf(r.pc, 2)), stat('Last trade', S.equities.official && isNum(r.last) ? nf(r.last, 2) : ''), stat('Market value', isNum(r.mc) ? big(r.mc, 'KES ') : ''), stat('Share of NSE value', isNum(r.mc) && total && !apart(r) ? `${nf(r.mc / total * 100, 1)}%` : ''), stat('P/E ratio', isNum(r.pe) ? nf(r.pe, 1) : ''), stat('Price to book', isNum(r.pb) ? nf(r.pb, 2) : ''), stat('Dividend yield', isNum(r.dy) ? `${nf(r.dy, 1)}%` : '')],
+        stats: [stat('Previous close', nf(r.pc, 2)), stat('Last trade', S.equities.official && isNum(r.last) ? nf(r.last, 2) : ''), stat('Market value', isNum(r.mc) ? big(r.mc, 'KES ') : ''), stat('Share of NSE value', isNum(r.mc) && total && !apart(r) ? `${nf(r.mc / total * 100, 1)}%` : ''), stat('P/E ratio', isNum(r.pe) ? nf(r.pe, 1) : ''), stat('Price to book', isNum(r.pb) ? nf(r.pb, 2) : ''), stat('Dividend yield', r.dy > 0 ? `${nf(r.dy, 1)}%` : '')],
         peers: peers.length ? { title: `Others in ${r.sec}`, rows: peers.map((x) => ({ ref: `stock:${x.s}`, n: x.s, full: name(x.s), logo: logo(x.s, 20), v: nf(x.p, 2), pct: x.pct })) } : null });
     }
     if (kind === 'index') {
@@ -327,7 +327,7 @@
   function priceHtml(M) {
     const when = M.when ? (M.daily || /^\d{4}-\d{2}(-\d{2})?$/.test(M.when) || /Q/.test(M.when) ? day(M.when) : stamp(M.when)) : '';
     const ch = M.rate && !M.intraday ? (isNum(M.chg) ? `${arrow(M.chg)} ${signed(M.chg, M.d)}${M.pts || ' pts'}` : '') : isNum(M.pct) ? `${arrow(M.pct)} ${isNum(M.chg) ? `${signed(M.chg, M.d)} (${pct(M.pct)})` : pct(M.pct)}` : '';
-    const c = cls(M.rate && !M.intraday ? M.chg : M.pct);
+    const c = M.rate ? '' : cls(M.pct); // a higher rate is neither good nor bad
     return `${isNum(M.price) ? `<span class="ov-price">${nf(M.price, M.d)}<small>${esc(M.unit)}</small></span>` : ''}<span class="ov-chg ${c}">${ch}${M.pctNote ? ` <small>${esc(M.pctNote)}</small>` : ''}</span><span class="ov-when">${esc([M.priceNote, when].filter(Boolean).join(', '))}</span>`;
   }
   function stamp(t) {
@@ -347,7 +347,7 @@
     if (!rows.length || H.day) return ''; const vol = !!limit && limit > 10 && rows.some((r) => isNum(r.v)); const list = [];
     const all = H.rows; let i = all.length - 1; const first = rows[0].t;
     for (; i >= 0 && all[i].t >= first && list.length < limit; i--) { const r = all[i], b = all[i - 1]; list.push({ r, x: !b ? null : M.rate ? r.c - b.c : H.splits.includes(r.d) || H.indexed || r.live ? r.p : (r.c / b.c - 1) * 100 }); }
-    return `<table class="data ${limit <= 10 ? 'no-tx' : ''}" data-tkey="ov-past" data-tx-limit="15"><thead><tr><th class="l">Date</th><th>${H.indexed ? 'Level' : M.kind === 'stock' ? `Close (${M.unit})` : M.unit === '%' ? 'Rate' : 'Value'}</th><th>Change</th>${vol ? '<th>Volume</th>' : ''}</tr></thead><tbody>${list.map(({ r, x }) => `<tr><td class="l" data-sort="${esc(r.d)}">${esc(day(r.d))}${r.live ? ' <small class="muted">latest</small>' : ''}</td><td>${nf(r.c, H.indexed ? 1 : M.d)}${M.unit === '%' ? '%' : ''}</td><td class="${cls(x)}">${x === null ? '—' : M.rate ? `${signed(x, M.d)}` : pct(x)}</td>${vol ? `<td>${isNum(r.v) ? nf(r.v, 0) : '—'}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+    return `<table class="data ${limit <= 10 ? 'no-tx' : ''}" data-tkey="ov-past" data-tx-limit="15"><thead><tr><th class="l">Date</th><th>${H.indexed ? 'Level' : M.kind === 'stock' ? `Close (${M.unit})` : M.unit === '%' ? 'Rate' : 'Value'}</th><th>Change</th>${vol ? '<th>Volume</th>' : ''}</tr></thead><tbody>${list.map(({ r, x }) => `<tr><td class="l" data-sort="${esc(r.d)}">${esc(day(r.d))}${r.live ? ' <small class="muted">latest</small>' : ''}</td><td>${nf(r.c, H.indexed ? 1 : M.d)}${M.unit === '%' ? '%' : ''}</td><td class="${M.rate ? '' : cls(x)}">${x === null ? '—' : M.rate ? `${signed(x, M.d)}` : pct(x)}</td>${vol ? `<td>${isNum(r.v) ? nf(r.v, 0) : '—'}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   }
   function peersHtml(P, limit) {
     if (!P?.rows.length) return '';
@@ -467,6 +467,11 @@
     const tr = t.closest('tr'); const s = (tr?.querySelector('td.sym[data-sort]')?.dataset.sort || tr?.querySelector('.pf-stock b')?.textContent || '').trim();
     return s && (data().sections?.equities?.rows || []).some((r) => r.s === s) ? `stock:${s}` : null;
   }
+  // a plain click or tap opens it too, unless it landed on something with a job of its own
+  document.addEventListener('click', (e) => {
+    if (st || !e.target.closest?.('#sections, .tape') || e.target.closest('a, button, input, select, label, summary, th, svg.hist-svg') || String(getSelection() || '')) return;
+    const ref = refAt(e.target); if (ref) show(ref, { x: e.clientX, y: e.clientY });
+  });
   let hold = null, heldAt = 0, swallow = false, touch = false;
   const drop = () => { if (hold) { clearTimeout(hold.timer); hold = null; } };
   document.addEventListener('pointerdown', (e) => {

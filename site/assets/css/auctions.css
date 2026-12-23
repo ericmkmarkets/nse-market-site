@@ -2,7 +2,7 @@
 .au-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px; }
 .au-card { font-family: var(--ui); padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); box-shadow: var(--lift); font-size: 14px; }
 .au-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; margin-bottom: 6px; color: var(--muted); }
-.au-head h4 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.au-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
 .au-head b { font-size: 17px; font-weight: 600; color: var(--text); }
 .au-from { color: var(--muted); }
 .au-bond { display: grid; grid-template-columns: 1fr auto minmax(15ch, auto); gap: 12px; padding: 3px 0; color: var(--muted); }
