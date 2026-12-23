@@ -25,7 +25,7 @@
     const from = a.sources?.length ? `<div class="au-from">Swap from ${a.sources.map(esc).join(', ')}</div>` : '';
     const bonds = a.bonds.map((b) => `<div class="au-bond"${ov(a, b)}><b>${esc(b.issue)}</b><span>${isNum(b.yearsLeft) ? `${b.yearsLeft} yrs` : ''}</span><span>${isNum(b.coupon) ? `${rate(b.coupon)} coupon` : ''}</span></div>`).join('');
     const upcoming = a.saleStart && a.saleStart > today();
-    return `<div class="au-card"><div class="au-head"><h4>${esc(TYPES[a.type] || a.type)}${a.type === 'primary' || a.type === 'switch' ? ' auction' : ''}</h4><span>${isNum(a.offeredM) ? `<b>KES ${bn(a.offeredM)} bn</b> on offer` : 'Amount in prospectus'}</span></div>${from}${bonds}
+    return `<div class="au-card"><div class="au-head"><h2>${esc(TYPES[a.type] || a.type)}${a.type === 'primary' || a.type === 'switch' ? ' auction' : ''}</h2><span>${isNum(a.offeredM) ? `<b>KES ${bn(a.offeredM)} bn</b> on offer` : 'Amount in prospectus'}</span></div>${from}${bonds}
       <dl class="au-dates">${upcoming ? `<div><dt>Bids open</dt><dd>${day(a.saleStart)}</dd></div>` : ''}<div><dt>Bids close</dt><dd>${day(closes(a))} <span class="muted">${left(closes(a))}</span></dd></div>${a.auctionDate && a.auctionDate !== closes(a) ? `<div><dt>Auction</dt><dd>${day(a.auctionDate)}</dd></div>` : ''}<div><dt>Settlement</dt><dd>${day(a.settlementDate)}</dd></div></dl>
       ${link(a.prospectusUrl, 'Prospectus (PDF)')}</div>`;
   }
@@ -51,7 +51,7 @@
     if (!rows.length) return '';
     const types = ['all', ...Object.keys(TYPES).filter((t) => rows.some((a) => a.type === t))];
     if (!types.includes(filter)) filter = 'all';
-    return `<div class="chart-card au-results"><h4>Treasury bond auction results, KES bn</h4>${updated}<div class="controls"><div class="seg" role="group" aria-label="Auction type">${types.map((t) => `<button type="button" data-au="${t}" class="${t === filter ? 'on' : ''}" aria-pressed="${t === filter}">${t === 'all' ? 'All' : TYPES[t]}</button>`).join('')}</div></div><div class="au-body">${tableHtml()}</div></div>`;
+    return `<div class="chart-card au-results"><h2>Treasury bond auction results, KES bn</h2>${updated}<div class="controls"><div class="seg" role="group" aria-label="Auction type">${types.map((t) => `<button type="button" data-au="${t}" class="${t === filter ? 'on' : ''}" aria-pressed="${t === filter}">${t === 'all' ? 'All' : TYPES[t]}</button>`).join('')}</div></div><div class="au-body">${tableHtml()}</div></div>`;
   }
 
   function bind(el) {

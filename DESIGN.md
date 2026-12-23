@@ -16,7 +16,7 @@ Values live in `site/assets/css/style.css` (top of the file). Use the variable, 
 | Links and orange text | `--accent-text` | #FF7F38 | #B8430A |
 | Rising, falling | `--up`, `--down` | #3FB68B, #EE6A62 | #17704A, #B8322A |
 
-- Green and red mean up and down, nothing else.
+- Green and red mean up and down in price, nothing else. Interest rates, yields and inflation keep the text colour: a higher rate is not good news. The small trend lines are neutral too, because they cover weeks and the figure beside them only the day.
 - The menu stays charcoal in both themes.
 - Board blocks: `orange` (NASI), `cream` (breadth), `brass` (shilling), `photo` (world markets). All carry a photograph; on the first three it shows through the colour on the right, behind dark ink.
 - Heat map: four steps each way, split at 1%, 3% and 5% (`--hu1` to `--hu4`, `--hd1` to `--hd4`). Unchanged is neutral grey, suspended is black. The PDF uses the light set. Suspended counters come from the S in the "Trading status" column of the NSE price list (`suspendedNow` in `scripts/pricelist.mjs`).
@@ -39,7 +39,7 @@ Files are in `site/assets/img/photos` (Pexels, stored with the site) at 1600, 80
 
 ## Shape and spacing
 
-Every quote, rate or index has its own card (`.card` in `.cards`), read top to bottom: name, value, change, trend, small print. Nothing sits beside the name on a laptop, so long names never squeeze. The menu carries no figures.
+Every quote, rate or index has its own card (`.card` in `.cards`), read top to bottom: name, value, change, trend, small print. A click or a tap on any figure opens its details (as do right-click and press and hold). A price that is more than one trading day behind the others says so on a brass label. Nothing sits beside the name on a laptop, so long names never squeeze. The menu carries no figures.
 
 Cards 14 px radius, controls 6 px, board blocks 12 px with a tab on the top left. Shadows only on things that float (popups, menus). Page width 1200 px.
 

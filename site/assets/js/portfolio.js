@@ -313,7 +313,7 @@
       <div class="pf-auth">
         <div class="pf-auth-art" aria-hidden="true"><span class="brand-mark"><i></i><i></i><i></i></span><h3>Your portfolio, kept private</h3><p class="muted small">Track every deposit, trade and withdrawal across your brokers, with live NSE prices. Only you can see your account.</p></div>
         <div class="pf-auth-form">
-          ${cloud ? `<div class="seg pf-tabs" role="tablist"><button data-t="in" class="${tab === 'in' ? 'on' : ''}">Sign in</button><button data-t="up" class="${tab === 'up' ? 'on' : ''}">Create account</button></div>
+          ${cloud ? `<div class="seg pf-tabs" role="group" aria-label="Account"><button type="button" data-t="in" aria-pressed="${tab === 'in'}" class="${tab === 'in' ? 'on' : ''}">Sign in</button><button type="button" data-t="up" aria-pressed="${tab === 'up'}" class="${tab === 'up' ? 'on' : ''}">Create account</button></div>
           <form novalidate>
             <label class="pf-f up-only"><span>Your name</span><input class="input" name="name" autocomplete="name" maxlength="80" placeholder="e.g. Eric"></label>
             <label class="pf-f"><span>Email</span><input class="input" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required value=""></label>
@@ -328,7 +328,7 @@
           <p class="muted tiny">Statements are read in your browser. Only the transactions are saved, never the file. For your security you are signed out when you leave the page or after 5 minutes without activity.</p>
         </div>
       </div>`, { wide: true, cls: 'auth' });
-    const setTab = (t) => { tab = t; m.classList.toggle('mode-up', t === 'up'); $$('.pf-tabs button', m).forEach((b) => b.classList.toggle('on', b.dataset.t === t)); const sb = m.querySelector('[type=submit]'); if (sb) sb.textContent = t === 'in' ? 'Sign in' : 'Create account'; const pw = m.querySelector('[name=password]'); if (pw) pw.autocomplete = t === 'in' ? 'current-password' : 'new-password'; const er = m.querySelector('.pf-err'); if (er) { er.className = 'pf-err'; er.textContent = ''; } };
+    const setTab = (t) => { tab = t; m.classList.toggle('mode-up', t === 'up'); $$('.pf-tabs button', m).forEach((b) => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-pressed', String(b.dataset.t === t)); }); const sb = m.querySelector('[type=submit]'); if (sb) sb.textContent = t === 'in' ? 'Sign in' : 'Create account'; const pw = m.querySelector('[name=password]'); if (pw) pw.autocomplete = t === 'in' ? 'current-password' : 'new-password'; const er = m.querySelector('.pf-err'); if (er) { er.className = 'pf-err'; er.textContent = ''; } };
     setTab(tab);
     $$('.pf-tabs button', m).forEach((b) => b.addEventListener('click', () => setTab(b.dataset.t)));
     m.querySelector('.pf-local').addEventListener('click', async () => { S.store = localStore(); S.user = await S.store.signIn(); await afterLogin(); });
