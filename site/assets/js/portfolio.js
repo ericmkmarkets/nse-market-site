@@ -115,6 +115,8 @@
       },
       async remove(ids) { for (let i = 0; i < ids.length; i += 200) { const { error } = await sb.from('pf_transactions').delete().in('id', ids.slice(i, i + 200)); if (error) throw error; } },
       async update(ids, patch) { const { error } = await sb.from('pf_transactions').update(patch).in('id', ids); if (error) throw error; },
+      // edit one saved row; ref, source and seq stay as they were so a re-imported statement still finds it
+      async edit(id, t) { const { user_id, ref, source, seq, ...patch } = toDb(t, S.user.id); const { error } = await sb.from('pf_transactions').update(patch).eq('id', id); if (error) throw error; },
       async saveProfile(p) { const { error } = await sb.from('pf_profiles').upsert({ user_id: S.user.id, display_name: p.display_name || null, brokers: p.brokers || [], aliases: p.aliases || {}, updated_at: new Date().toISOString() }); if (error) throw error; },
     };
     sb.auth.onAuthStateChange((evt, session) => {
@@ -142,6 +144,7 @@
       },
       async remove(ids) { const d = read(); const s = new Set(ids); d.txns = d.txns.filter((t) => !s.has(t.id)); write(d); },
       async update(ids, patch) { const d = read(); const s = new Set(ids); d.txns.forEach((t) => { if (s.has(t.id)) Object.assign(t, patch.symbol !== undefined ? { symbol: patch.symbol } : patch); }); write(d); },
+      async edit(id, t) { const d = read(); const x = d.txns.find((y) => y.id === id); if (x) { const { ref, source, seq, id: _i, ...patch } = t; Object.assign(x, patch); } write(d); },
       async saveProfile(p) { const d = read(); d.profile = p; write(d); },
       wipe() { localStorage.removeItem(LOCAL_KEY); tabStore.removeItem(LOCAL_KEY + '-on'); },
     };
@@ -185,6 +188,7 @@
     else if (a === 'alloc') { S.alloc = b.dataset.v; draw(); }
     else if (a === 'signin') authModal();
     else if (a === 'del') delTx(b.dataset.id);
+    else if (a === 'edit') { const t = S.txns.find((x) => x.id === b.dataset.id); if (t) txModal(t); }
     else if (a === 'link') linkModal(b.dataset.name);
     else if (a === 'export') exportCsv();
     else if (a === 'brokers') brokersModal();
@@ -462,13 +466,18 @@
   }
 
   // Manual entry
-  function txModal() {
+  function txModal(ed = null) {
     const syms = [...liveSymbols()].sort();
-    const defBroker = S.broker !== 'all' ? S.broker : (S.profile.brokers?.[0] || S.txns.at(-1)?.broker || '');
-    const m = modal(`<h3>Add a transaction</h3>
+    const defBroker = ed ? ed.broker : S.broker !== 'all' ? S.broker : (S.profile.brokers?.[0] || S.txns.at(-1)?.broker || '');
+    // A statement line is matched on re-import by broker + type + reference, so those two stay fixed for it.
+    const locked = !!(ed && ed.ref && ed.source === 'statement');
+    const KINDS = ['deposit', 'buy', 'sell', 'withdrawal', 'dividend', 'fee'];
+    const m = modal(`<h3>${ed ? 'Edit transaction' : 'Add a transaction'}</h3>
       <form class="pf-form" novalidate>
-        <div class="pf-f"><span>Broker</span><div class="pf-bsel"></div></div>
-        <div class="pf-f"><span>Type</span><div class="seg pf-kinds">${['deposit', 'buy', 'sell', 'withdrawal', 'dividend', 'fee'].map((k, i) => `<button type="button" data-k="${k}" class="${i === 1 ? 'on' : ''}">${KIND_LABEL[k].replace(' / charge', '')}</button>`).join('')}</div></div>
+        ${locked ? `<p class="muted small pf-lockn">This came from your ${esc(C.brokerById(ed.broker).name)} statement (ref ${esc(ed.ref)}), so its broker and type stay as imported. That way, importing the same statement again won’t add it twice. If the broker or type is wrong, delete the row and add it again.</p>
+        <div class="pf-grid2"><div class="pf-f"><span>Broker</span><div class="pf-bname">${logo(ed.broker, 18)}${esc(C.brokerById(ed.broker).name)}</div></div><div class="pf-f"><span>Type</span><div><span class="pf-kind k-${ed.kind}">${KIND_LABEL[ed.kind]}</span></div></div></div>`
+        : `<div class="pf-f"><span>Broker</span><div class="pf-bsel"></div></div>
+        <div class="pf-f"><span>Type</span><div class="seg pf-kinds">${(ed && !KINDS.includes(ed.kind) ? [...KINDS, ed.kind] : KINDS).map((k) => `<button type="button" data-k="${k}" class="${k === (ed ? ed.kind : 'buy') ? 'on' : ''}">${KIND_LABEL[k].replace(' / charge', '')}</button>`).join('')}</div></div>`}
         <div class="pf-grid2">
           <label class="pf-f"><span>Date</span><input class="input" name="date" type="date" required value="${C.isoToday()}" max="${C.isoToday()}"></label>
           <label class="pf-f trade div"><span>Stock (ticker)</span><input class="input" name="symbol" list="pfSyms" autocomplete="off" placeholder="e.g. SCOM" maxlength="40"></label>
@@ -481,16 +490,18 @@
         <datalist id="pfSyms">${syms.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
         <p class="muted tiny pf-hint"></p>
         <p class="pf-err" role="alert"></p>
-        <div class="pf-row end"><button type="button" class="pill-btn" data-more>Save &amp; add another</button><button class="pf-btn" type="submit">Save</button></div>
+        <div class="pf-row end">${ed ? '' : '<button type="button" class="pill-btn" data-more>Save &amp; add another</button>'}<button class="pf-btn" type="submit">${ed ? 'Save changes' : 'Save'}</button></div>
       </form>`, { wide: true });
-    let kind = 'buy'; let broker = defBroker;
-    brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; sync(); } });
+    let kind = ed ? ed.kind : 'buy'; let broker = defBroker;
+    if (!locked) brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; sync(); } });
     const f = m.querySelector('form'); const hint = m.querySelector('.pf-hint');
-    let feesTouched = false; f.fees.addEventListener('input', () => (feesTouched = f.fees.value !== ''));
+    if (ed) { f.date.value = ed.date; f.symbol.value = ed.symbol || ''; f.qty.value = ed.qty || ''; f.price.value = ed.price || ''; f.fees.value = ed.fees ? ed.fees : ''; f.amount.value = ed.amount || ''; f.note.value = ed.note || ''; }
+    // when editing, keep the saved fees unless the person clears the box
+    let feesTouched = !!ed; f.fees.addEventListener('input', () => (feesTouched = f.fees.value !== ''));
     const sync = () => {
       const trade = kind === 'buy' || kind === 'sell';
       $$('.trade', m).forEach((x) => (x.hidden = !trade)); m.querySelector('.div').hidden = !(trade || kind === 'dividend');
-      m.querySelector('.amt-l').textContent = { buy: 'Total paid (KES)', sell: 'Net received (KES)', deposit: 'Amount deposited (KES)', withdrawal: 'Amount withdrawn (KES)', dividend: 'Dividend received (KES)', fee: 'Charge (KES)' }[kind];
+      m.querySelector('.amt-l').textContent = { buy: 'Total paid (KES)', sell: 'Net received (KES)', deposit: 'Amount deposited (KES)', withdrawal: 'Amount withdrawn (KES)', dividend: 'Dividend received (KES)', fee: 'Charge (KES)', income: 'Amount received (KES)' }[kind] || 'Amount (KES)';
       if (trade) {
         const q = +f.qty.value, p = +f.price.value; let est = null;
         if (q && p && !feesTouched && broker) { est = feeEst(broker, q * p, f.date.value); f.fees.value = est.total.toFixed(2); }
@@ -504,7 +515,8 @@
     ['qty', 'price', 'fees', 'date'].forEach((k) => f[k].addEventListener('input', sync)); sync();
     const save = async (again) => {
       const er = m.querySelector('.pf-err'); er.textContent = '';
-      const t = { broker, kind, date: f.date.value, amount: +f.amount.value, note: f.note.value.trim(), source: 'manual' };
+      const t = { broker, kind, date: f.date.value, amount: +f.amount.value, note: f.note.value.trim(), source: ed ? ed.source : 'manual' };
+      if (ed) { t.symbol = ed.symbol || ''; t.name = ed.name || ''; t.qty = 0; t.price = 0; t.fees = 0; }
       if (!broker) return (er.textContent = 'Choose the broker.');
       if (!t.date || t.date > C.isoToday()) return (er.textContent = 'Enter a valid date (not in the future).');
       if (kind === 'buy' || kind === 'sell' || kind === 'dividend') {
@@ -514,14 +526,16 @@
       if (kind === 'buy' || kind === 'sell') {
         t.qty = +f.qty.value; t.price = +f.price.value; t.fees = +f.fees.value || 0;
         if (!(t.qty > 0) || !(t.price > 0)) return (er.textContent = 'Enter the number of shares and the price.');
-        if (kind === 'sell') { const held = C.compute(S.txns.filter((x) => x.broker === broker && x.date <= t.date)).holdings.find((h) => h.symbol === t.symbol)?.qty || 0; if (held + 1e-9 < t.qty) return (er.textContent = `You only hold ${nq(held)} ${t.symbol} at ${C.brokerById(broker).name} on that date.`); }
+        if (kind === 'sell') { const held = C.compute(S.txns.filter((x) => x.broker === broker && x.date <= t.date && (!ed || x.id !== ed.id))).holdings.find((h) => h.symbol === t.symbol)?.qty || 0; if (held + 1e-9 < t.qty) return (er.textContent = `You only hold ${nq(held)} ${t.symbol} at ${C.brokerById(broker).name} on that date.`); }
       }
       if (!(t.amount > 0)) return (er.textContent = 'Enter the amount.');
+      if (ed && !['buy', 'sell', 'dividend'].includes(kind)) { t.symbol = ''; t.name = ''; }
+      if (ed) { try { await S.store.edit(ed.id, t); await reload(); toast('Changes saved'); closeModal(); } catch (x) { er.textContent = friendly(x); } return; }
       try { await S.store.add([t]); await reload(); toast(`${KIND_LABEL[kind]} saved`); if (again) { feesTouched = false; f.qty.value = f.price.value = f.fees.value = f.amount.value = f.note.value = ''; f.symbol.value = ''; sync(); } else closeModal(); }
       catch (x) { er.textContent = friendly(x); }
     };
     f.addEventListener('submit', (e) => { e.preventDefault(); save(false); });
-    m.querySelector('[data-more]').addEventListener('click', () => save(true));
+    m.querySelector('[data-more]')?.addEventListener('click', () => save(true));
   }
   const alias = (raw) => { const k = C.cleanName(raw); const v = (S.profile.aliases || {})[k]; return typeof v === 'string' ? v : C.resolveTicker(raw, liveSymbols()); };
   // ---------- trading costs ----------
@@ -827,7 +841,7 @@
     const list = C.sortTx(tx).reverse().filter((t) => S.txKind === 'all' || t.kind === S.txKind);
     if (!list.length) return '<div class="empty">No transactions of this type.</div>';
     return `<div class="table-wrap tall"><table class="data pf-t"><thead><tr><th class="l">Date</th><th class="l">Type</th><th class="l">Stock / detail</th><th class="hide-sm">Shares</th><th class="hide-sm">Price</th><th class="hide-sm">Fees</th><th>Amount</th><th class="l hide-sm">Broker</th><th></th></tr></thead><tbody>
-      ${list.map((t) => { const sg = C.cashEffect(t); return `<tr><td class="l">${dShort(t.date)}</td><td class="l"><span class="pf-kind k-${t.kind}">${KIND_LABEL[t.kind]}</span></td><td class="l">${t.symbol ? `<b>${esc(t.symbol)}</b> ` : ''}<span class="muted small">${esc(t.note || (t.symbol && t.name !== t.symbol ? t.name : ''))}</span></td><td class="hide-sm">${t.qty ? nq(t.qty) : ''}</td><td class="hide-sm">${t.price ? n2(t.price) : ''}</td><td class="hide-sm">${t.fees ? n2(t.fees) : ''}</td><td class="${sg >= 0 ? 'up' : 'down'}">${money(sg, { sign: true, cur: false })}</td><td class="l hide-sm"><span class="pf-bname">${logo(t.broker, 18)}${esc(C.brokerById(t.broker).name)}</span></td><td><button class="pf-del" data-act="del" data-id="${esc(t.id)}" aria-label="Delete transaction">×</button></td></tr>`; }).join('')}
+      ${list.map((t) => { const sg = C.cashEffect(t); return `<tr><td class="l">${dShort(t.date)}</td><td class="l"><span class="pf-kind k-${t.kind}">${KIND_LABEL[t.kind]}</span></td><td class="l">${t.symbol ? `<b>${esc(t.symbol)}</b> ` : ''}<span class="muted small">${esc(t.note || (t.symbol && t.name !== t.symbol ? t.name : ''))}</span></td><td class="hide-sm">${t.qty ? nq(t.qty) : ''}</td><td class="hide-sm">${t.price ? n2(t.price) : ''}</td><td class="hide-sm">${t.fees ? n2(t.fees) : ''}</td><td class="${sg >= 0 ? 'up' : 'down'}">${money(sg, { sign: true, cur: false })}</td><td class="l hide-sm"><span class="pf-bname">${logo(t.broker, 18)}${esc(C.brokerById(t.broker).name)}</span></td><td class="pf-acts"><button class="pf-edit" data-act="edit" data-id="${esc(t.id)}" aria-label="Edit transaction" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button><button class="pf-del" data-act="del" data-id="${esc(t.id)}" aria-label="Delete transaction" title="Delete">×</button></td></tr>`; }).join('')}
       </tbody></table></div>`;
   }
 
