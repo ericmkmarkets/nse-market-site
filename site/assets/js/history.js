@@ -98,6 +98,16 @@ window.MPHistory = (() => {
   }
 
   // ---------- UI ----------
+  // a browser shows its date box in its own order (often MM/DD), so the date is typed and read as
+  // DD/MM/YYYY in a text box, with the browser's calendar behind the icon
+  const dateBox = (label, k) => `<div class="hist-date"><label for="hd-${k}">${label}</label><span class="hist-dt"><input class="input" id="hd-${k}" type="text" inputmode="numeric" placeholder="DD/MM/YYYY" maxlength="10" autocomplete="off" data-${k}-text><input type="date" tabindex="-1" aria-hidden="true" title="Open the calendar" data-${k}></span></div>`;
+  const dmy = (iso) => String(iso || '').split('-').reverse().join('/');
+  function readDmy(s) {
+    const m = /^\s*(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4})\s*$/.exec(s); if (!m) return null;
+    const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; const d = new Date(`${iso}T00:00:00Z`);
+    return !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : null;
+  }
+  const showDates = () => ['from', 'to'].forEach((k) => { root.querySelector(`[data-${k}-text]`).value = dmy(root.querySelector(`[data-${k}]`).value); });
   function skeleton() {
     root.innerHTML = `
       <div class="hist">
@@ -112,8 +122,8 @@ window.MPHistory = (() => {
           </div>
           <div class="hist-chips hist-syms" data-syms role="group" aria-label="Stocks"></div>
           <div class="controls hist-ctl">
-            <label class="hist-date">From <input class="input" type="date" data-from></label>
-            <label class="hist-date">To <input class="input" type="date" data-to></label>
+            ${dateBox('From', 'from')}
+            ${dateBox('To', 'to')}
             <div class="seg" role="group" aria-label="Quick range" data-quick><button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="1Y" class="on">1Y</button><button data-r="5Y">5Y</button><button data-r="ALL">All</button></div>
             <select class="select" data-freq aria-label="Frequency"><option value="D">Daily</option><option value="W">Weekly</option><option value="M">Monthly</option></select>
           </div>
@@ -182,7 +192,7 @@ window.MPHistory = (() => {
     // drawn at the card's real width (760 max) so labels stay readable on phones instead of shrinking with the SVG
     const W = Math.round(Math.max(320, Math.min(760, (el.clientWidth || 760) - 32))), Hh = W < 520 ? 240 : 260, R = 12, T = 12, B = 26;
     chartW = W;
-    const L = Math.max(40, Math.max(...ticks.map((v) => fmtY(v).length)) * 6.2 + 12);
+    const L = Math.max(40, Math.max(...ticks.map((v) => fmtY(v).length)) * (W < 520 ? 7.4 : 6.2) + 12);
     const xs = (d) => L + (xi.get(d) / Math.max(1, allDates.length - 1)) * (W - L - R);
     const ys = (v) => T + (1 - (v - lo) / (hi - lo)) * (Hh - T - B);
     const grid = ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${ys(v).toFixed(1)}" y2="${ys(v).toFixed(1)}"/><text x="${L - 6}" y="${(ys(v) + 3).toFixed(1)}" text-anchor="end">${fmtY(v)}</text>`).join('');
@@ -197,7 +207,7 @@ window.MPHistory = (() => {
     const legend = shown.map((x, k) => { const a = x.rows[0].close, b = x.rows[x.rows.length - 1].close; const ch = (b / a - 1) * 100; return `<span class="hleg"><i style="background:${COLORS[k]}"></i><b>${esc(x.s)}</b> ${nf(b)} <span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${pctS(ch)}</span></span>`; }).join('');
     const title = one ? `${esc(shown[0].s)}${unitOf(shown[0].s) ? ` (${esc(unitOf(shown[0].s))})` : ''}` : pct ? `% change since ${esc(pretty(allDates[0]))}` : closeHead().replace('Close', 'Closing prices');
     const modeSeg = one ? '' : `<div class="seg hist-mode" role="group" aria-label="Chart values"><button data-mode="price" class="${pct ? '' : 'on'}" aria-pressed="${!pct}">Price</button><button data-mode="pct" class="${pct ? 'on' : ''}" aria-pressed="${pct}">% change</button></div>`;
-    el.innerHTML = `<div class="hist-chart-head"><div><h4>${title}</h4><p class="muted small">${esc(pretty(allDates[0]))} to ${esc(pretty(allDates[allDates.length - 1]))} · ${{ D: 'daily', W: 'weekly', M: 'monthly' }[S.freq]} closes · low ${pct ? pctS(vMin) : one ? inU(vMin, shown[0].s) : nf(vMin)}, high ${pct ? pctS(vMax) : one ? inU(vMax, shown[0].s) : nf(vMax)}${ser.length > shown.length ? ` · chart shows the first ${shown.length} of ${ser.length}; downloads include all` : ''}</p></div>${modeSeg}</div>
+    el.innerHTML = `<div class="hist-chart-head"><div><h2>${title}</h2><p class="muted small">${esc(pretty(allDates[0]))} to ${esc(pretty(allDates[allDates.length - 1]))} · ${{ D: 'daily', W: 'weekly', M: 'monthly' }[S.freq]} closes · low ${pct ? pctS(vMin) : one ? inU(vMin, shown[0].s) : nf(vMin)}, high ${pct ? pctS(vMax) : one ? inU(vMax, shown[0].s) : nf(vMax)}${ser.length > shown.length ? ` · chart shows the first ${shown.length} of ${ser.length}; downloads include all` : ''}</p></div>${modeSeg}</div>
       <div class="hist-plot"><svg class="chart hist-svg" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${title}" tabindex="0">${grid}${base}${paths}${lab}<g class="hx" style="display:none"><line class="hx-line" y1="${T}" y2="${Hh - B}"/>${shown.map((_, k) => `<circle class="hx-dot" r="3.5" fill="${COLORS[k]}"/>`).join('')}</g></svg><div class="htip" role="status" aria-live="polite" hidden></div></div><div class="hlegend">${legend}</div>`;
     hover(el, { shown, allDates, xs, ys, val, pct, L, Wp: W - L - R, T, Hh, B });
   }
@@ -250,8 +260,12 @@ window.MPHistory = (() => {
     document.addEventListener('pointerdown', hoverOff);
   }
   let hoverOff = null; let chartW = 0; let resizeT = 0;
-  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { const el = root?.querySelector('[data-chart]'); if (el && chartW && Math.abs(Math.max(320, Math.min(760, el.clientWidth - 32)) - chartW) > 24) chart(); }, 200); });
+  // drawn again when its room changes: a turned phone, or a chart first drawn while its page was hidden
+  function watchWidth(el) {
+    new ResizeObserver(() => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (el.clientWidth && chartW && Math.abs(Math.max(320, Math.min(760, el.clientWidth - 32)) - chartW) > 24) chart(); }, 60); }).observe(el);
+  }
 
+  const short = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}m` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(v));
   function table() {
     const el = root.querySelector('[data-table]');
     const total = S.rows.length;
@@ -259,7 +273,8 @@ window.MPHistory = (() => {
     if (!total) { el.innerHTML = ''; return; }
     // preview: newest first within each stock; the downloads use Symbol A-Z, then Date oldest first
     const prev = S.series.flatMap((x) => [...x.rows].reverse().slice(0, Math.max(10, Math.ceil(PREVIEW_ROWS / S.series.length)))).slice(0, PREVIEW_ROWS);
-    el.innerHTML = `<table class="data"><thead><tr><th class="l">Date</th><th class="l">Symbol</th><th class="l hide-sm">Industry</th><th>${esc(closeHead())}</th><th>Change %</th><th class="hide-sm">Volume</th></tr></thead><tbody>${prev.map((r) => `<tr><td class="l">${esc(r.date)}</td><td class="l sym" data-sort="${esc(r.symbol)}"><span class="symcell">${window.MPLogos && !itemOf(r.symbol)?.f ? window.MPLogos.logo(r.symbol, 20) : ''}${esc(r.symbol)}</span></td><td class="l sec hide-sm">${esc(r.sector)}</td><td>${nf(r.close)}</td><td><span class="pct-pill ${r.chg > 0 ? 'up' : r.chg < 0 ? 'down' : 'flat'}">${pctS(r.chg)}</span></td><td class="hide-sm">${isNum(r.vol) ? r.vol.toLocaleString('en-US') : '—'}</td></tr>`).join('')}</tbody></table>`;
+    el.classList.toggle('one', S.series.length === 1); // on a phone one stock needs no Symbol column
+    el.innerHTML = `<table class="data"><thead><tr><th class="l">Date</th><th class="l">Symbol</th><th class="l hide-sm">Industry</th><th>${esc(closeHead())}</th><th>Change %</th><th>Volume</th></tr></thead><tbody>${prev.map((r) => `<tr><td class="l" data-sort="${esc(r.date)}">${esc(dmy(r.date))}</td><td class="l sym" data-sort="${esc(r.symbol)}"><span class="symcell">${window.MPLogos && !itemOf(r.symbol)?.f ? window.MPLogos.logo(r.symbol, 20) : ''}${esc(r.symbol)}</span></td><td class="l sec hide-sm">${esc(r.sector)}</td><td>${nf(r.close)}</td><td><span class="pct-pill ${r.chg > 0 ? 'up' : r.chg < 0 ? 'down' : 'flat'}">${pctS(r.chg)}</span></td><td data-sort="${isNum(r.vol) ? r.vol : ''}">${isNum(r.vol) ? `<span class="hide-sm">${r.vol.toLocaleString('en-US')}</span><span class="only-sm">${short(r.vol)}</span>` : '—'}</td></tr>`).join('')}</tbody></table>`;
     root.querySelector('[data-note]').innerHTML = `${total > prev.length ? `Showing the latest ${prev.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} rows; the downloads include every row.` : ''}`;
   }
 
@@ -280,11 +295,12 @@ window.MPHistory = (() => {
     const last = S.idx.last; S.to = last;
     S.from = r === 'ALL' ? S.idx.first : r === '5Y' ? addMonths(last, -60) : r === '1Y' ? addMonths(last, -12) : r === '6M' ? addMonths(last, -6) : addMonths(last, -1);
     if (S.from < S.idx.first) S.from = S.idx.first;
-    root.querySelector('[data-from]').value = S.from; root.querySelector('[data-to]').value = S.to;
+    root.querySelector('[data-from]').value = S.from; root.querySelector('[data-to]').value = S.to; showDates();
     root.querySelectorAll('[data-quick] button').forEach((b) => b.classList.toggle('on', b.dataset.r === r));
   }
 
   function wire() {
+    if ('ResizeObserver' in window) watchWidth(root.querySelector('[data-chart]'));
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !root.contains(b)) return;
       if (b.dataset.sym) { S.sel.has(b.dataset.sym) ? S.sel.delete(b.dataset.sym) : S.sel.add(b.dataset.sym); refresh(); }
@@ -302,10 +318,14 @@ window.MPHistory = (() => {
     const dateIn = () => {
       let f = root.querySelector('[data-from]').value || S.idx.first, t = root.querySelector('[data-to]').value || S.idx.last;
       if (f > t) [f, t] = [t, f];
-      S.from = f; S.to = t; root.querySelectorAll('[data-quick] button').forEach((x) => x.classList.remove('on')); refresh();
+      S.from = f; S.to = t; root.querySelector('[data-from]').value = f; root.querySelector('[data-to]').value = t; showDates(); root.querySelectorAll('[data-quick] button').forEach((x) => x.classList.remove('on')); refresh();
     };
     root.querySelector('[data-from]').addEventListener('change', dateIn);
     root.querySelector('[data-to]').addEventListener('change', dateIn);
+    for (const k of ['from', 'to']) root.querySelector(`[data-${k}-text]`).addEventListener('change', (e) => {
+      const iso = readDmy(e.target.value); if (!iso) { showDates(); return; }
+      root.querySelector(`[data-${k}]`).value = iso < S.idx.first ? S.idx.first : iso > S.idx.last ? S.idx.last : iso; dateIn();
+    });
     root.querySelector('[data-freq]').addEventListener('change', (e) => { S.freq = e.target.value; refresh(); });
   }
 

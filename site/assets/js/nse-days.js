@@ -24,5 +24,5 @@
     return (years[y] = map);
   }
   /** Name of the public holiday on yyyy-mm-dd, or null. */
-  window.MPDays = { holiday: (k) => year(+k.slice(0, 4))[k] || null };
+  (typeof window === 'undefined' ? globalThis : window).MPDays = { holiday: (k) => year(+k.slice(0, 4))[k] || null };
 })();

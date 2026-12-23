@@ -9,6 +9,7 @@ import * as pdfLib from 'npm:pdf-lib@1.17.1';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { overview, overviewHtml, overviewPdf } from './overview.js';
+import { removeOrphans } from './orphans.js';
 import { ask, relay } from '../_shared/relay.ts';
 
 const SITE = 'https://ericmkmarkets.github.io/nse-market-site/';
@@ -23,6 +24,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STALE_MIN = 15;       // a report still unfinished after this long has failed
 const GAP_MIN = 5;          // pause between two on-demand reports
 const PER_DAY = 6;          // on-demand reports per person in 24 hours
+const ALL_PER_DAY = 20;     // and for everyone together, so that the shared Gmail allowance lasts
 
 async function account(userId: string) {
   const { data } = await db.auth.admin.getUserById(userId);
@@ -46,6 +48,9 @@ async function request(req: Request, body: any) {
   if (good.some((x: any) => x.status !== 'sent')) return json({ error: 'A report is already being built for you.' }, 429);
   if (good[0] && good[0].created_at > ago(GAP_MIN)) return json({ error: `You just had a report. You can ask for another ${GAP_MIN} minutes after the last one.` }, 429);
   if (recent.length >= PER_DAY) return json({ error: `That is ${PER_DAY} reports in 24 hours, the limit. The next one is available tomorrow.` }, 429);
+  const { count, error: countError } = await db.from('report_deliveries').select('id', { count: 'exact', head: true }).eq('kind', 'manual').gte('created_at', ago(1440));
+  if (countError) throw new Error(countError.message);
+  if ((count ?? 0) >= ALL_PER_DAY) return json({ error: 'The site has reached its limit of reports for today. Please try again tomorrow.' }, 429);
   const ins = await db.from('report_deliveries').insert({ user_id: user.id, kind: 'manual', scope, report_date: eat().slice(0, 10) }).select('id,status,scope,created_at').single();
   if (ins.error) return json({ error: ins.error.code === '23505' ? 'A report is already being built for you.' : 'Could not start the report.' }, 409);
   // Building takes a minute or two: answer now, let the page follow the row.
@@ -82,6 +87,9 @@ async function claim(body: any) {
   const kind = body.kind === 'daily' ? 'daily' : 'manual'; const today = eat().slice(0, 10); const now = new Date().toISOString();
   const suppress: string[] = []; const tokens = new Map<string, string>(); const people = new Map<string, any>();
   if (kind === 'daily') {
+    // The script asks once per daily run, after the PDF is built. The watchdog function reads this to see that the run happened.
+    const { error: noted } = await db.from('mail_relay').update({ last_daily_at: now }).eq('id', 1);
+    if (noted) console.error('last_daily_at:', noted.message);
     const set = must(await db.from('notification_settings').select('user_id,daily_report,unsub_token').not('daily_report', 'is', null));
     for (const s of set) {
       const a = await account(s.user_id); if (!a) continue;
@@ -108,11 +116,14 @@ async function claim(body: any) {
     if (kind === 'manual') { const { data } = await db.storage.from('reports').createSignedUploadUrl(`${r.user_id}/${r.id}/market.pdf`, { upsert: true }); item.uploadUrl = data?.signedUrl || ''; }
     items.push(item);
   }
-  if (kind === 'daily') await cleanup();
+  if (kind === 'daily') {      // tidying up must never stop the daily e-mails
+    try { await cleanup(); } catch (e) { console.error('cleanup:', (e as Error).message); }
+    try { await removeOrphans(db); } catch (e) { console.error('orphans:', (e as Error).message); }
+  }
   return json({ ok: true, items, suppress, manageUrl: `${SITE}#portfolio` });
 }
 
-// On-demand files are kept for 7 days.
+// On-demand files are kept for 7 days. Files of deleted accounts go in removeOrphans (orphans.js).
 async function cleanup() {
   const old = must(await db.from('report_deliveries').select('id,files').lt('created_at', ago(7 * 1440)).neq('files', '{}').limit(200));
   if (!old.length) return;

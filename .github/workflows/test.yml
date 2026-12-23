@@ -19,6 +19,7 @@ jobs:
           node-version: 22
       - run: node --check site/assets/js/reports.js
       - run: node test/report-test.mjs
+      - run: node test/orphans-test.mjs
       - run: node --check site/assets/js/app.js
       - run: node --check site/assets/js/history.js
       - run: node --check site/assets/js/portfolio.js
@@ -35,8 +36,10 @@ jobs:
       - run: node test/bad-ticks-test.mjs
       - run: node test/levels-test.mjs
       - run: node test/alerts-test.mjs
+      - run: node test/watchdog-test.mjs
       - run: node test/prev-close-test.mjs
       - run: node test/nse-days-test.mjs
+      - run: node test/site-data-test.mjs
       - run: node test/tables-test.mjs
       - run: node test/mock-run.mjs /tmp/mock.json
       - run: node test/pricelist-test.mjs

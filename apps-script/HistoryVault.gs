@@ -22,6 +22,8 @@ var HV = {
   start: '2010-01-01',
   sheetId: '',                    // only when the script is not inside the history spreadsheet itself
   importId: '',                   // only for historyVaultImport
+  fixUrl: '',                     // only for historyVaultCorrect
+  fixes: 'Corrections',
   ua: 'Mozilla/5.0 (compatible; MarketPulse-History/1.0)',
   budgetMs: 200 * 1000,           // stop starting new downloads after this long; the next run carries on
   cat: 'Catalogue',
@@ -95,6 +97,37 @@ function historyVaultImport() {
     hvSaveCatalogue_(ss, cat);
   } finally { lock.releaseLock(); }
   console.log(log.join(' | ')); return log;
+}
+
+/**
+ * One-off corrections, from a JSON file at HV.fixUrl: { rows: [[worksheet, series id, day, value ('' = blank), source, reason], ...], marks: { series id: [backfill source, until] } }
+ * Every change is written to the Corrections worksheet with the value it replaced. Run historyVaultUpdate after it, so the website reads the store again.
+ */
+function historyVaultCorrect() {
+  if (!HV.fixUrl) throw new Error('put the address of the corrections in HV.fixUrl first');
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) throw new Error('another run is busy, try again in a few minutes');
+  try {
+    var ss = hvBook_(), cat = hvCatalogue_(ss), F = hvJson_(HV.fixUrl), by = {}, log = [], now = Utilities.formatDate(new Date(), 'Africa/Nairobi', 'yyyy-MM-dd HH:mm');
+    F.rows.forEach(function (r) { if (!cat.by[r[1]]) throw new Error('unknown series ' + r[1]); (by[r[0]] = by[r[0]] || []).push(r); });
+    var total = 0; Object.keys(by).forEach(function (tab) {
+      var T = hvTabJson_(ss, tab, ''), got = {}, n = 0;
+      by[tab].forEach(function (r) {
+        var c = T.ids.indexOf(r[1]), i = T.d.indexOf(r[2]), was = c < 0 || i < 0 || T.c[c][i] === null ? '' : T.c[c][i]; if (was === r[3]) return;
+        (got[r[1]] = got[r[1]] || {})[r[2]] = r[3]; log.push([now, tab, r[1], r[2], was, r[3], r[4], r[5]]); n++;
+      });
+      if (n) hvPut_(ss, tab, got, cat); total += n;
+    });
+    Object.keys(F.marks || {}).forEach(function (id) { cat.by[id][7] = F.marks[id][0]; cat.by[id][8] = F.marks[id][1]; });
+    hvSaveCatalogue_(ss, cat);
+    if (log.length) {
+      var sh = ss.getSheetByName(HV.fixes), head = ['Corrected at', 'Worksheet', 'Series id', 'Day', 'Was', 'Now', 'Source', 'Reason'];
+      if (!sh) { sh = ss.insertSheet(HV.fixes, ss.getNumSheets()); sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#002060').setFontColor('#ffffff'); sh.setFrozenRows(1); }
+      var at = sh.getLastRow() + 1; if (sh.getMaxRows() < at + log.length) sh.insertRowsAfter(sh.getMaxRows(), at + log.length - sh.getMaxRows());
+      sh.getRange(at, 1, log.length, 4).setNumberFormat('@'); sh.getRange(at, 1, log.length, head.length).setValues(log);
+      sh.getRange(1, 1, at + log.length - 1, head.length).setFontFamily('Hadassah Friedlaender').setFontSize(10);
+    }
+  } finally { lock.releaseLock(); }
+  console.log(total + ' values corrected'); return total;
 }
 
 // ---------- web app ----------
