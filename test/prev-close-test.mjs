@@ -1,7 +1,7 @@
 // Day change of the world quotes. 22 Dec 2026 bug: when Yahoo leaves out the bar of the quote's
 // own day, the last close IS the previous close (the Nikkei showed +0.88% instead of -0.69%).
 import assert from 'node:assert/strict';
-import { parseSpark } from '../scripts/fetch-data.mjs';
+import { parseSpark, fixPrev } from '../scripts/fetch-data.mjs';
 
 const T = (s) => Date.parse(s) / 1000;
 const days = ['2026-12-18T00:00:00Z', '2026-12-21T00:00:00Z', '2026-12-22T00:00:00Z'].map(T);
@@ -28,4 +28,17 @@ assert.equal(quote({ ...tokyo, chartPreviousClose: 61438.76 }, [61013.6], [days[
 assert.equal(quote({ ...tokyo, chartPreviousClose: 59000 }, [61438.76], [days[1]]).prev, 61438.76);
 // compact answer without market time: as before
 assert.equal(parseSpark({ X: { close: [1, 2, 3], timestamp: days, chartPreviousClose: 1 } }).X.prev, 2);
+// the bar of the session before is missing: 23 Dec, Yahoo has 21 Dec and today only
+const next = quote({ ...tokyo, regularMarketPrice: 60341.97, regularMarketTime: T('2026-12-23T02:30:00Z') }, [60482.35, 61438.76, null, 60341.97], [...days, T('2026-12-23T00:00:00Z')]);
+assert.deepEqual([next.day, next.prevDay, next.pct.toFixed(2)], ['2026-12-23', '2026-12-21', '-1.79']);
+const old = { day: '2026-12-22', price: 61013.6, prevDay: '2026-12-21', prev: 61438.76 };
+for (const [name, q] of [
+  ['sheet', fixPrev(next, { day: '2026-12-23', price: 60335, pct: -1.11 }, null)],
+  ['last build, day before', fixPrev(next, null, old)],
+  ['last build, same day', fixPrev(next, { day: '2026-12-22', price: 61013.6, pct: -0.69 }, fixPrev(next, null, old))],
+]) { assert.equal(q.pct.toFixed(2), '-1.10', name); assert.equal(q.spark.length, 4, name); assert.equal(q.spark.at(-1), 60341.97, name); }
+assert.equal(fixPrev(next, null, null), next); // nothing better known
+assert.equal(fixPrev(next, null, { day: '2026-12-21', price: 61438.76 }), next); // no newer than Yahoo's own bar
+const good = quote(tokyo, [60482.35, 61438.76, 61013.6]);
+assert.equal(fixPrev(good, { day: '2026-12-22', price: 61013.6, pct: -0.69 }, null), good); // rounding is not a difference
 console.log('previous close: all checks passed');

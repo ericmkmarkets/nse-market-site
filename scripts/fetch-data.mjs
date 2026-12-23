@@ -360,13 +360,14 @@ function dayBefore(meta, close, ts) {
   const closes = bars.map((b) => b.v); const last = bars[bars.length - 1];
   const noBarToday = !!last?.t && !!meta?.regularMarketTime && day(last.t) < day(meta.regularMarketTime);
   if (noBarToday && Number.isFinite(meta.regularMarketPrice)) closes.push(meta.regularMarketPrice);
-  return { closes, prev: closes.length > 1 ? closes[closes.length - 2] : meta?.previousClose ?? meta?.chartPreviousClose };
+  const before = noBarToday ? last : bars[bars.length - 2]; const isoDay = (t) => (t ? new Date(day(t) * 864e5).toISOString().slice(0, 10) : undefined);
+  return { closes, day: isoDay(meta?.regularMarketTime), prevDay: isoDay(before?.t), prev: closes.length > 1 ? closes[closes.length - 2] : meta?.previousClose ?? meta?.chartPreviousClose };
 }
 async function yahooQuote(sym) {
   const j = await getJSON(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=1d`);
   const r = j?.chart?.result?.[0]; if (!r) throw new Error('no result');
-  const m = r.meta; const price = m.regularMarketPrice; const { prev, closes } = dayBefore(m, r.indicators?.quote?.[0]?.close, r.timestamp);
-  return { price, prev, pct: prev ? (price / prev - 1) * 100 : null, currency: m.currency, time: m.regularMarketTime ? new Date(m.regularMarketTime * 1000).toISOString() : null, spark: closes.slice(-22) };
+  const m = r.meta; const price = m.regularMarketPrice; const { prev, closes, day, prevDay } = dayBefore(m, r.indicators?.quote?.[0]?.close, r.timestamp);
+  return { price, prev, day, prevDay, pct: prev ? (price / prev - 1) * 100 : null, currency: m.currency, time: m.regularMarketTime ? new Date(m.regularMarketTime * 1000).toISOString() : null, spark: closes.slice(-22) };
 }
 async function yahooList(list) {
   const out = [];
@@ -483,10 +484,10 @@ function withFxChange(rows, fx) {
 export function parseSpark(j) {
   const out = {};
   const put = (sym, meta, closes, ts) => {
-    const { prev, closes: c } = dayBefore(meta, closes, ts);
+    const { prev, closes: c, day, prevDay } = dayBefore(meta, closes, ts);
     const price = meta?.regularMarketPrice ?? c[c.length - 1];
     if (!Number.isFinite(price)) return;
-    out[sym] = { price, prev, pct: prev ? +((price / prev - 1) * 100).toFixed(4) : null, currency: meta?.currency, time: (meta?.regularMarketTime || ts?.[ts.length - 1]) ? new Date((meta?.regularMarketTime || ts[ts.length - 1]) * 1000).toISOString() : null, spark: c.slice(-22) };
+    out[sym] = { price, prev, day, prevDay, pct: prev ? +((price / prev - 1) * 100).toFixed(4) : null, currency: meta?.currency, time: (meta?.regularMarketTime || ts?.[ts.length - 1]) ? new Date((meta?.regularMarketTime || ts[ts.length - 1]) * 1000).toISOString() : null, spark: c.slice(-22) };
   };
   if (j?.spark?.result) for (const r of j.spark.result) { const x = r.response?.[0]; if (x) put(r.symbol, x.meta, x.indicators?.quote?.[0]?.close, x.timestamp); }
   else if (j && typeof j === 'object') for (const [sym, x] of Object.entries(j)) if (x && Array.isArray(x.close)) put(sym, { regularMarketPrice: x.close[x.close.length - 1], chartPreviousClose: x.chartPreviousClose, previousClose: x.previousClose }, x.close, x.timestamp);
@@ -509,10 +510,25 @@ async function yahooMany(symbols) {
   }
   return got;
 }
-async function worldMarkets(cfg) {
+/** Yahoo can also leave out the bar of the session before (Asia, night of 22 Dec 2026: the map compared two
+ *  sessions again). The sheet's quote of the same day knows the previous close; so does our own last build. */
+export function fixPrev(q, row, before) {
+  let prev = null; let prevDay = q.prevDay;
+  if (row && q.day && row.day === q.day && row.price > 0 && Number.isFinite(row.pct) && row.pct > -100) prev = row.price / (1 + row.pct / 100);
+  else {
+    const known = !before?.day || !q.day || before.day > q.day ? null : before.day < q.day ? { day: before.day, close: before.price } : { day: before.prevDay, close: before.prev };
+    if (known?.day && known.close > 0 && known.day > (q.prevDay || '')) { prev = known.close; prevDay = known.day; }
+  }
+  if (!prev || (q.prev && Math.abs(prev / q.prev - 1) < 2e-4)) return q; // the same close, only rounded
+  return { ...q, prev: +prev.toFixed(4), prevDay, pct: +((q.price / prev - 1) * 100).toFixed(4), spark: [...(q.spark || []).slice(0, -1), +prev.toFixed(4), q.price].slice(-22) };
+}
+async function worldMarkets(cfg, rows = [], old = null) {
   const syms = [...new Set(cfg.countries.flatMap((c) => [...(c.indices || []), ...(c.stocks || [])].map((x) => x.symbol)))];
   const q = await yahooMany(syms);
   if (!Object.keys(q).length) throw new Error('no world quotes');
+  const row = new Map(rows.filter((r) => r.symbol).map((r) => [r.symbol, r]));
+  const was = new Map((old?.countries || []).flatMap((c) => [...(c.indices || []), ...(c.stocks || [])]).map((x) => [x.symbol, x]));
+  for (const k of Object.keys(q)) q[k] = fixPrev(q[k], row.get(k), was.get(k));
   const pick = (list) => (list || []).map((x) => (q[x.symbol] ? { ...x, ...q[x.symbol] } : { ...x, missing: true }));
   const at = nowIso();
   return { fetchedAt: at, updatedAt: at, source: 'Yahoo Finance (delayed)', countries: cfg.countries.filter((c) => !c.local).map((c) => ({ ...c, indices: pick(c.indices), stocks: pick(c.stocks) })).concat(cfg.countries.filter((c) => c.local)) };
@@ -690,7 +706,7 @@ async function main() {
   const pw = prev?.sections?.world;
   if (pw?.fetchedAt && Date.now() - Date.parse(pw.fetchedAt) < 14 * 60e3 && !process.env.FORCE_WORLD) out.sections.world = { ...pw, updatedAt: pw.fetchedAt };
   else {
-    const w = await step('world markets (Yahoo)', () => worldMarkets(sources.world));
+    const w = await step('world markets (Yahoo)', () => worldMarkets(sources.world, out.sections.global?.quotes, pw));
     if (w) out.sections.world = w;
   }
 
