@@ -36,6 +36,7 @@
     { id: 'victoria', name: 'Victoria Wealth Management', domain: 'victoriabank.co.ke', color: '#6A1B9A' },
     // Apps and newer licensees that place NSE orders for retail clients
     { id: 'hisa', name: 'Hisa (app)', domain: 'hisa.co', color: '#0F9D58' },
+    { id: 'pandapanda', name: 'PandaPanda (US shares)', domain: 'pandapanda.app', color: '#111827' },
     { id: 'dosikaa', name: 'Dosikaa (app)', domain: 'dosikaa.com', color: '#1565C0' },
     { id: 'fintrust', name: 'Fintrust Securities', domain: 'fintrust.co.ke', color: '#0B4F6C' },
   ];
@@ -63,10 +64,19 @@
     [/AFRICA MEGA AGRICORP/, 'AMAC'], [/LAPTRUST/, 'LAPR'], [/FAHARI/, 'FAHR'], [/NEW\s*GOLD/, 'GLD'],
   ];
   const cleanName = (s) => String(s || '').toUpperCase().replace(/\s+ORD\.?\s+[\d.]+$/, '').replace(/\s+/g, ' ').trim();
+  /* US shares and funds (Hisa, PandaPanda) are kept as "US:AAPL", so they never clash with an NSE ticker.
+     Every amount is stored in shillings; the dollar price and the rate paid are kept in the note. */
+  const US_RE = /^(?:US|NYSE|NASDAQ|NYSEARCA|AMEX)\s*:\s*([A-Z]{1,5}(?:[.\-][A-Z])?)$/;
+  const isUS = (s) => /^US:/.test(String(s || ''));
+  const usTicker = (s) => String(s || '').replace(/^US:/, '');
+  const usNote = (usd, rate, note = '') => `USD ${+(+usd).toFixed(4)} × ${+(+rate).toFixed(4)}${note ? ` · ${note}` : ''}`;
+  function parseUsNote(note) { const m = /^USD ([\d.]+) × ([\d.]+)(?: · (.*))?$/.exec(String(note || '')); return m && +m[1] > 0 && +m[2] > 0 ? { usd: +m[1], rate: +m[2], note: m[3] || '' } : null; }
+
   // Returns a ticker, or the cleaned company name when the name is not recognised.
   function resolveTicker(name, liveSymbols) {
     const n = cleanName(name);
     if (!n) return '';
+    const us = US_RE.exec(n); if (us) return `US:${us[1].replace('-', '.')}`;
     if (liveSymbols && liveSymbols.has(n)) return n;
     for (const [re, t] of NAME_TO_TICKER) if (re.test(n)) return t;
     if (/^[A-Z0-9]{2,6}$/.test(n)) return n;
@@ -149,8 +159,8 @@
   }
 
   // Generic template: date,type,symbol,quantity,price,fees,amount,ref,note  (type = deposit|withdrawal|buy|sell|fee|dividend|income)
-  const TEMPLATE_HEAD = ['date', 'type', 'symbol', 'quantity', 'price', 'fees', 'amount', 'ref', 'note'];
-  function parseGeneric(rows) {
+  const TEMPLATE_HEAD = ['date', 'type', 'symbol', 'quantity', 'price', 'fees', 'amount', 'ref', 'note', 'currency', 'rate'];
+  function parseGeneric(rows, { usdRate } = {}) {
     const H = rows[0].map((c) => c.trim().toLowerCase());
     if (!H.includes('date') || !H.includes('type')) return null;
     const g = (r, k) => { const i = H.indexOf(k); return i < 0 ? '' : (r[i] || '').trim(); };
@@ -162,16 +172,23 @@
       const qty = num(g(r, 'quantity')); const price = num(g(r, 'price')); const fees = num(g(r, 'fees'));
       let amount = num(g(r, 'amount'));
       if (!amount && (kind === 'buy' || kind === 'sell')) amount = kind === 'buy' ? qty * price + fees : qty * price - fees;
-      const sym = g(r, 'symbol');
-      txns.push({ date, kind, name: sym, rawName: sym, qty, price, fees: r2(fees), amount: r2(Math.abs(amount)), ref: g(r, 'ref') || null, note: g(r, 'note'), seq: seq++ });
+      let sym = g(r, 'symbol'); let note = g(r, 'note'); let k = 1;
+      const cur = g(r, 'currency').toUpperCase(); const us = US_RE.test(cleanName(sym));
+      if (cur === 'USD' || (us && cur !== 'KES')) { // dollars become shillings at the rate given, or the Central Bank's for that day
+        k = num(g(r, 'rate')) || (usdRate ? usdRate(date) : 0) || 0;
+        if (!(k > 0)) { warnings.push(`Skipped row ${seq + 2}: it is in dollars, so it needs the KES per USD rate`); seq++; continue; }
+        if (sym && !us) sym = `US:${sym.trim().toUpperCase()}`;
+        note = price ? usNote(price, k, note) : note;
+      } else if (cur && cur !== 'KES') { warnings.push(`Skipped row ${seq + 2}: ${cur} is not supported, only KES and USD`); seq++; continue; }
+      txns.push({ date, kind, name: us || k !== 1 ? usTicker(resolveTicker(sym)) : sym, rawName: sym, qty, price: k === 1 ? price : +(price * k).toFixed(4), fees: r2(fees * k), amount: r2(Math.abs(amount) * k), ref: g(r, 'ref') || null, note, seq: seq++ });
     }
     return { format: 'Market Pulse template', txns, warnings };
   }
 
-  function parseStatement(text, liveSymbols) {
+  function parseStatement(text, liveSymbols, opts) {
     const rows = parseCSV(text);
     if (!rows.length) return { error: 'The file is empty.' };
-    const out = parseAxys(rows) || parseGeneric(rows);
+    const out = parseAxys(rows) || parseGeneric(rows, opts);
     if (!out) return { error: 'This file does not look like a broker statement or the Market Pulse template. Export your statement as CSV, or use the template.' };
     for (const t of out.txns) if (t.rawName !== undefined && (t.kind === 'buy' || t.kind === 'sell' || t.kind === 'dividend') && t.rawName) t.symbol = resolveTicker(t.rawName, liveSymbols);
     out.check = checkStatement(out);
@@ -227,7 +244,8 @@
   const FEE_SCHEDULES = {
     'aib-axys': { brokerage: 1.30, basis: 'fitted', src: 'AIB-AXYS: 1.30% brokerage + levies + KES 2 stamp duty, worked out from AIB-AXYS contract notes (2026).' },
     ziidi: { brokerage: 1.14, basis: 'published', src: 'Ziidi Trader (M-PESA): 1.14% brokerage + levies + stamp duty (kenyammfcalculator.co.ke, Sep 2026).' },
-    hisa: { allIn: 1.0, basis: 'published', src: 'Hisa: flat 1% per trade, levies included (Kenyan Wall Street, Aug 2026). Another review quotes ~0.5% plus a monthly fee, so check your app.' },
+    hisa: { allIn: 1.0, basis: 'published', src: 'Hisa: flat 1% on every trade in every market (hisa.co, Dec 2026). A review also mentions a margin of about 1.5% when shillings become dollars; that sits in the rate, so type the rate the app gave you.' },
+    pandapanda: { allIn: 2.0, basis: 'published', src: 'PandaPanda Basic: the first 3 investments of a month are free, then 2%, and about 3% inside the dollar rate. Panda Plus: 10 free, then 1%, and about 1.5% in the rate (pandapanda.app/pricing, Aug 2026). Type 0 as the fee for a free one.' },
   };
   const feeSchedule = (brokerId, custom) => {
     const c = custom && custom[brokerId];
@@ -500,8 +518,8 @@
   const daysBetween = (a, b) => (a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) : null);
 
   // Template CSV people can fill for brokers whose statements we don't read yet (e.g. Ziidi).
-  const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA\n`;
+  const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up,,\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA,,\n2026-03-02,buy,US:AAPL,0.5,260,1.30,,,Bought on Hisa,USD,129.5\n`;
 
-  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.PFCore = API;
 })(typeof window !== 'undefined' ? window : globalThis);

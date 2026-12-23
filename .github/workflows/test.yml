@@ -59,3 +59,6 @@ jobs:
       - run: node test/disclosures-test.mjs
       - run: node --check site/assets/js/results.js
       - run: node test/results-test.mjs
+      - run: node --check site/assets/js/shot.js
+      - run: node test/shot-test.mjs
+      - run: node test/us-test.mjs

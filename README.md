@@ -129,7 +129,17 @@ P/L in KES and %, realised P/L per sale, fees, allocation and a value-over-time 
   `node test/portfolio-test.mjs`), `site/assets/js/portfolio.js` (UI), `site/assets/css/portfolio.css`.
 - Accounts: Supabase, see `supabase/README.md` for the one-time setup. Without it the page
   runs in "this device only" mode.
-- Never commit a real client statement: the test uses the made-up `test/fixtures/sample-axys-statement.csv`.
+- Ziidi Trader has no statement to download, so its My Trades screen is read from screenshots:
+  `site/assets/js/shot.js` finds the words on the device with Tesseract (`site/assets/vendor/ocr/`, 7 MB, loaded only
+  when a picture is chosen; Apache 2.0) and `site/assets/js/shot-core.js` turns them into trades. The screen shows no
+  year: it follows from the order of the list, the date of the picture and the market price of the day. Every line is
+  shown for checking first. A trade gets the same reference each time, so overlapping screenshots add nothing twice.
+  Test: `node test/shot-test.mjs` (made-up trades).
+- US shares (Hisa, PandaPanda) are stored as `US:AAPL`, in shillings, with the dollar price and the rate in the note
+  (`USD 260 × 129.5`). `scripts/us.mjs` writes their prices to `data/us.json` (Yahoo, two years, about 100 names; add
+  one to `US_LIST`). In the template CSV put `USD` in `currency` and the rate paid in `rate`; without a rate the Central
+  Bank's for that day is used. A US share split has to be entered by editing the shares and the price of the old buys.
+- Never commit a real client statement or screenshot: the test uses the made-up `test/fixtures/sample-axys-statement.csv`.
 
 ## Refresh timer (added Dec 2026)
 

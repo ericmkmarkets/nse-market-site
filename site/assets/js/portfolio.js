@@ -51,28 +51,47 @@
   function wireLogos(root) { $$('img[data-logo]', root).forEach((i) => { if (i.dataset.w) return; i.dataset.w = 1; const off = () => i.remove(); i.addEventListener('error', off); if (i.complete && !i.naturalWidth) off(); }); }
   function stockBadge(sym) {
     let hsh = 0; for (const ch of String(sym)) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
-    return `<span class="pf-badge" style="--h:${hsh % 360}" aria-hidden="true">${esc(String(sym).replace(/[^A-Z0-9]/gi, '').slice(0, 4))}</span>`;
+    return `<span class="pf-badge" style="--h:${hsh % 360}" aria-hidden="true">${esc(C.usTicker(sym).replace(/[^A-Z0-9]/gi, '').slice(0, 4))}</span>`;
   }
 
   // ---------- market data from the main page ----------
   function quotes() {
     const rows = S.data?.sections?.equities?.rows || [];
-    return new Map(rows.map((r) => [r.s, r]));
+    const m = new Map(rows.map((r) => [r.s, r])); const fx = fxKes('USD');
+    // US shares (Hisa, PandaPanda): New York price in dollars x the Central Bank rate
+    if (X.us && fx) for (const [s, q] of Object.entries(X.us.rows)) m.set(`US:${s}`, { s: `US:${s}`, n: q.n, p: q.p * fx, c: q.prev ? (q.p - q.prev) * fx : null, pc: q.prev ? q.prev * fx : null, pct: q.prev ? (q.p / q.prev - 1) * 100 : null, sec: 'US shares', usd: q.p });
+    return m;
   }
   const BASE = /^https:\/\//.test(CFG.dataBase || '') ? CFG.dataBase.replace(/\/?$/, '/') : '';
-  const X = { closes: new Map(), nasi: null, actions: null, want: new Set() };
+  const X = { closes: new Map(), nasi: null, actions: null, us: null, fx: null, want: new Set() };
   /** Full price history of the shares in the account, the NASI and the corporate calendar; the page redraws as they arrive. */
+  const US_FILES = [['#us', 'data/us.json'], ['#fx', 'data/assets/fx_USD.json']];
+  const histFile = (s) => [s, `data/history/${encodeURIComponent(s)}.json`];
   function loadExtras() {
-    const need = [...new Set(S.txns.filter((t) => t.symbol && (t.kind === 'buy' || t.kind === 'sell')).map((t) => t.symbol))].map((s) => [s, `data/history/${encodeURIComponent(s)}.json`]);
-    need.push(['#nasi', 'data/assets/index_NASI.json'], ['#actions', 'data/company-actions.json']);
-    const todo = need.filter(([k]) => !X.want.has(k)); if (!todo.length) return; todo.forEach(([k]) => X.want.add(k));
+    const syms = [...new Set(S.txns.filter((t) => t.symbol && (t.kind === 'buy' || t.kind === 'sell')).map((t) => t.symbol))];
+    getFiles([...syms.filter((s) => !C.isUS(s)).map(histFile), ['#nasi', 'data/assets/index_NASI.json'], ['#actions', 'data/company-actions.json'], ...(syms.some(C.isUS) ? US_FILES : [])]);
+  }
+  const loading = new Map(); // so a second caller waits for a file that is already on its way
+  function getFiles(need) {
+    const todo = need.filter(([k]) => !X.want.has(k)); if (!todo.length) return Promise.all(need.map(([k]) => loading.get(k))); todo.forEach(([k]) => X.want.add(k));
     const v = String(S.data?.generatedAt || '').slice(0, 13);
-    Promise.all(todo.map(async ([k, f]) => {
+    const all = Promise.all(todo.map(async ([k, f]) => {
       try {
         const res = await fetch(`${BASE}${f}?v=${encodeURIComponent(v)}`); if (!res.ok) throw new Error(res.status); const j = await res.json();
-        if (k === '#actions') X.actions = j.rows; else { const m = new Map(); j.d.forEach((d, i) => { if (isNum(j.c[i])) m.set(d, j.c[i]); }); if (k === '#nasi') X.nasi = m; else X.closes.set(k, m); }
+        if (k === '#actions') X.actions = j.rows; else if (k === '#us') { X.us = j; X.usHist = null; } else { const m = new Map(); j.d.forEach((d, i) => { if (isNum(j.c[i])) m.set(d, j.c[i]); }); if (k === '#nasi') X.nasi = m; else if (k === '#fx') { X.fx = [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)); X.usHist = null; } else X.closes.set(k, m); }
       } catch (e) { if (!/404/.test(e.message)) X.want.delete(k); }
     })).then(() => { if (S.open && S.user) draw(); });
+    todo.forEach(([k]) => loading.set(k, all));
+    return Promise.all(need.map(([k]) => loading.get(k)));
+  }
+  /** KES for one dollar on a day: the last Central Bank rate on or before it. */
+  function usdRate(day) {
+    const a = X.fx; if (!a?.length || day > a.at(-1)[0]) return fxKes('USD') || a?.at(-1)[1] || null;
+    let lo = 0, hi = a.length - 1; if (day < a[0][0]) return null; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m][0] <= day) lo = m; else hi = m - 1; } return a[lo][1];
+  }
+  function usHist() {
+    if (!X.us || !X.fx) return new Map();
+    return (X.usHist ||= new Map([...new Set(S.txns.map((t) => t.symbol).filter(C.isUS))].filter((s) => X.us.c[C.usTicker(s)]).map((s) => [s, new Map(X.us.d.map((d, i) => { const v = X.us.c[C.usTicker(s)][i]; return [d, isNum(v) ? v * usdRate(d) : null]; }))])));
   }
   // KES for one unit of a foreign currency, at the latest Central Bank rate (the bank quotes some of them the other way round)
   const fxKes = (cur) => { const q = (S.data?.sections?.macro?.cbkFx?.rows || []).find((x) => x.code === cur); return q ? (/^KES\s*\//.test(q.name || '') || ['UGX', 'TZS', 'RWF', 'BIF'].includes(cur) ? 1 / q.rate : q.rate) : null; };
@@ -80,7 +99,7 @@
   const entitled = (tx) => C.entitlements(tx, X.actions || [], { trading: tradingDay, fx: fxKes });
   const withExtras = (tx) => [...tx, ...entitled(tx).txns];
   function hist() {
-    const E = S.data?.sections?.equities; const dates = E?.histDates || []; const m = new Map(X.closes);
+    const E = S.data?.sections?.equities; const dates = E?.histDates || []; const m = new Map([...X.closes, ...usHist()]);
     for (const r of E?.rows || []) if (!m.has(r.s)) if (Array.isArray(r.h) && r.h.length === dates.length) m.set(r.s, new Map(dates.map((d, i) => [String(d).slice(0, 10), r.h[i]])));
     return m;
   }
@@ -499,11 +518,13 @@
         <div class="pf-grid2"><div class="pf-f"><span>Broker</span><div class="pf-bname">${logo(ed.broker, 18)}${esc(C.brokerById(ed.broker).name)}</div></div><div class="pf-f"><span>Type</span><div><span class="pf-kind k-${ed.kind}">${KIND_LABEL[ed.kind]}</span></div></div></div>`
         : `<div class="pf-f"><span>Broker</span><div class="pf-bsel"></div></div>
         <div class="pf-f"><span>Type</span><div class="seg pf-kinds">${(ed && !KINDS.includes(ed.kind) ? [...KINDS, ed.kind] : KINDS).map((k) => `<button type="button" data-k="${k}" class="${k === (ed || pre || { kind: 'buy' }).kind ? 'on' : ''}">${KIND_LABEL[k].replace(' / charge', '')}</button>`).join('')}</div></div>`}
+        <div class="pf-f usmk" hidden><span>Market</span><div class="seg"><button type="button" data-mk="ke">Nairobi</button><button type="button" data-mk="us">United States</button></div></div>
         <div class="pf-grid2">
           <label class="pf-f"><span>Date</span><input class="input" name="date" type="date" required value="${C.isoToday()}" max="${C.isoToday()}"></label>
           <label class="pf-f trade div"><span>Stock (ticker)</span><input class="input" name="symbol" list="pfSyms" autocomplete="off" placeholder="e.g. SCOM" maxlength="40"></label>
           <label class="pf-f trade"><span>Shares</span><input class="input" name="qty" type="number" min="0" step="any" inputmode="decimal"></label>
-          <label class="pf-f trade"><span>Price per share (KES)</span><input class="input" name="price" type="number" min="0" step="any" inputmode="decimal"></label>
+          <label class="pf-f trade"><span class="price-l">Price per share (KES)</span><input class="input" name="price" type="number" min="0" step="any" inputmode="decimal"></label>
+          <label class="pf-f usrate" hidden><span>KES for one dollar</span><input class="input" name="rate" type="number" min="0" step="any" inputmode="decimal"></label>
           <label class="pf-f trade"><span>Fees &amp; levies (KES)</span><input class="input" name="fees" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00"></label>
           <label class="pf-f"><span class="amt-l">Total paid (KES)</span><input class="input" name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
           <label class="pf-f full"><span>Note (optional)</span><input class="input" name="note" maxlength="120"></label>
@@ -514,26 +535,38 @@
         <div class="pf-row end">${ed ? '' : '<button type="button" class="pill-btn" data-more>Save &amp; add another</button>'}<button class="pf-btn" type="submit">${ed ? 'Save changes' : 'Save'}</button></div>
       </form>`, { wide: true });
     let kind = ed ? ed.kind : pre ? pre.kind : 'buy'; let broker = defBroker;
-    if (!locked) brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; sync(); } });
+    const US_APPS = ['hisa', 'pandapanda']; let us = ed ? C.isUS(ed.symbol) : broker === 'pandapanda'; let rateTouched = false;
+    if (!locked) brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; us = id === 'pandapanda' || (us && id === 'hisa'); sync(); } });
     const f = m.querySelector('form'); const hint = m.querySelector('.pf-hint');
-    if (ed) { f.date.value = ed.date; f.symbol.value = ed.symbol || ''; f.qty.value = ed.qty || ''; f.price.value = ed.price || ''; f.fees.value = ed.fees ? ed.fees : ''; f.amount.value = ed.amount || ''; f.note.value = ed.note || ''; }
+    if (ed) { f.date.value = ed.date; f.symbol.value = ed.symbol || ''; f.qty.value = ed.qty || ''; f.price.value = ed.price || ''; f.fees.value = ed.fees ? ed.fees : ''; f.amount.value = ed.amount || ''; f.note.value = ed.note || '';
+      if (us) { f.symbol.value = C.usTicker(ed.symbol); const u = C.parseUsNote(ed.note); if (u) { f.price.value = u.usd; f.rate.value = u.rate; f.note.value = u.note; rateTouched = true; } else if (ed.price) { rateTouched = true; f.rate.value = 1; getFiles(US_FILES).then(() => { const k = usdRate(ed.date); if (k && +f.rate.value === 1) { f.rate.value = k; f.price.value = +(ed.price / k).toFixed(4); sync(); } }); } } }
     else if (pre) { f.date.value = pre.date; f.symbol.value = pre.symbol; f.amount.value = pre.amount; f.note.value = pre.note; }
     // when editing, keep the saved fees unless the person clears the box
     let feesTouched = !!ed; f.fees.addEventListener('input', () => (feesTouched = f.fees.value !== ''));
+    let mkLoaded = false;
     const sync = () => {
       const trade = kind === 'buy' || kind === 'sell';
+      const shares = trade || kind === 'dividend'; if (!shares) us = us && ed && C.isUS(ed.symbol);
+      m.querySelector('.usmk').hidden = !shares || !(us || US_APPS.includes(broker)); $$('[data-mk]', m).forEach((b) => b.classList.toggle('on', (b.dataset.mk === 'us') === !!us));
+      m.querySelector('.usrate').hidden = !us || !trade; m.querySelector('.price-l').textContent = `Price per share (${us ? 'USD' : 'KES'})`; f.symbol.placeholder = us ? 'e.g. AAPL' : 'e.g. SCOM';
+      if (us && !mkLoaded) { mkLoaded = true; getFiles(US_FILES).then(() => { if (m.isConnected) sync(); }); }
+      const list = us ? Object.entries(X.us?.rows || {}).map(([s, q]) => `<option value="${esc(s)}">${esc(q.n)}</option>`).join('') : syms.map((s) => `<option value="${esc(s)}">`).join(''); const dl = m.querySelector('#pfSyms'); if (dl.dataset.k !== `${us}${list.length}`) { dl.dataset.k = `${us}${list.length}`; dl.innerHTML = list; }
+      if (us && trade && !rateTouched) { const k = usdRate(f.date.value || C.isoToday()); f.rate.value = k ? +k.toFixed(4) : ''; }
       $$('.trade', m).forEach((x) => (x.hidden = !trade)); m.querySelector('.div').hidden = !(trade || kind === 'dividend');
       m.querySelector('.amt-l').textContent = { buy: 'Total paid (KES)', sell: 'Net received (KES)', deposit: 'Amount deposited (KES)', withdrawal: 'Amount withdrawn (KES)', dividend: 'Dividend received (KES)', fee: 'Charge (KES)', income: 'Amount received (KES)' }[kind] || 'Amount (KES)';
       if (trade) {
-        const q = +f.qty.value, p = +f.price.value; let est = null;
+        const q = +f.qty.value, k = us ? +f.rate.value || 0 : 1, p = +f.price.value * k; let est = null;
         if (q && p && !feesTouched && broker) { est = feeEst(broker, q * p, f.date.value); f.fees.value = est.total.toFixed(2); }
         const fe = +f.fees.value || 0;
-        if (q && p) { f.amount.value = (kind === 'buy' ? q * p + fe : q * p - fe).toFixed(2); hint.textContent = `${nq(q)} × ${n2(p)} = KES ${n2(q * p)} ${kind === 'buy' ? '+' : '−'} fees KES ${n2(fe)}${est ? ` (estimated ${est.pct.toFixed(2)}%, ${BASIS[est.basis] || ''}; type the contract-note figure if it differs)` : ''}`; }
+        if (q && p) { f.amount.value = (kind === 'buy' ? q * p + fe : q * p - fe).toFixed(2); hint.textContent = `${nq(q)} × ${us ? `USD ${n2(+f.price.value)} × ${n2(k)}` : n2(p)} = KES ${n2(q * p)} ${kind === 'buy' ? '+' : '−'} fees KES ${n2(fe)}${est ? ` (estimated ${est.pct.toFixed(2)}%, ${BASIS[est.basis] || ''}; type the contract-note figure if it differs)` : ''}`; }
+        else if (us) hint.textContent = 'The rate shown is the Central Bank’s for that day. Apps add a margin of their own, so type the rate the app gave you if you know it.';
         else hint.textContent = 'Fees fill in from your broker’s rate and the total from shares × price ± fees. Your contract note shows the exact fees.';
       }
       else hint.textContent = '';
     };
     $$('.pf-kinds button', m).forEach((b) => b.addEventListener('click', () => { kind = b.dataset.k; $$('.pf-kinds button', m).forEach((x) => x.classList.toggle('on', x === b)); sync(); }));
+    f.rate.addEventListener('input', () => { rateTouched = f.rate.value !== ''; sync(); });
+    $$('[data-mk]', m).forEach((b) => b.addEventListener('click', () => { us = b.dataset.mk === 'us'; f.symbol.value = ''; sync(); }));
     ['qty', 'price', 'fees', 'date'].forEach((k) => f[k].addEventListener('input', sync)); sync();
     const save = async (again) => {
       const er = m.querySelector('.pf-err'); er.textContent = '';
@@ -543,12 +576,16 @@
       if (!t.date || t.date > C.isoToday()) return (er.textContent = 'Enter a valid date (not in the future).');
       if (kind === 'buy' || kind === 'sell' || kind === 'dividend') {
         const raw = f.symbol.value.trim(); if (!raw) return (er.textContent = 'Enter the stock ticker or name.');
-        t.symbol = alias(raw); t.name = raw.toUpperCase() === t.symbol ? t.symbol : C.titleCase(raw);
+        if (us) {
+          const hit = Object.entries(X.us?.rows || {}).find(([, q]) => q.n.toLowerCase() === raw.toLowerCase()); t.symbol = C.resolveTicker(`US:${hit ? hit[0] : raw.replace(/^us:/i, '')}`); t.name = C.usTicker(t.symbol);
+          if (!C.isUS(t.symbol)) return (er.textContent = 'Enter the US ticker, such as AAPL.');
+        } else { t.symbol = alias(raw); t.name = raw.toUpperCase() === t.symbol ? t.symbol : C.titleCase(raw); }
       }
       if (kind === 'buy' || kind === 'sell') {
         t.qty = +f.qty.value; t.price = +f.price.value; t.fees = +f.fees.value || 0;
         if (!(t.qty > 0) || !(t.price > 0)) return (er.textContent = 'Enter the number of shares and the price.');
-        if (kind === 'sell') { const held = C.compute(S.txns.filter((x) => x.broker === broker && x.date <= t.date && (!ed || x.id !== ed.id))).holdings.find((h) => h.symbol === t.symbol)?.qty || 0; if (held + 1e-9 < t.qty) return (er.textContent = `You only hold ${nq(held)} ${t.symbol} at ${C.brokerById(broker).name} on that date.`); }
+        if (us) { const k = +f.rate.value; if (!(k > 0)) return (er.textContent = 'Enter how many shillings one dollar cost.'); t.note = C.usNote(t.price, k, t.note); t.price = +(t.price * k).toFixed(4); }
+        if (kind === 'sell') { const held = C.compute(S.txns.filter((x) => x.broker === broker && x.date <= t.date && (!ed || x.id !== ed.id))).holdings.find((h) => h.symbol === t.symbol)?.qty || 0; if (held + 1e-9 < t.qty) return (er.textContent = `You only hold ${nq(held)} ${C.usTicker(t.symbol)} at ${C.brokerById(broker).name} on that date.`); }
       }
       if (!(t.amount > 0)) return (er.textContent = 'Enter the amount.');
       if (ed && !['buy', 'sell', 'dividend'].includes(kind)) { t.symbol = ''; t.name = ''; }
@@ -571,24 +608,27 @@
   // Statement import
   function importModal() {
     const m = modal(`<h3>Import a client statement</h3>
-      <p class="muted small">Works with the AIB-AXYS equity statement (CSV export). For other brokers such as Ziidi, fill in the <button type="button" class="pf-link" data-tpl>Market Pulse template</button> and upload it. The file is read on this device only.</p>
+      <p class="muted small">Choose the AIB-AXYS equity statement (CSV export), or screenshots of the My Trades screen in Ziidi Trader. For other brokers, including Hisa and PandaPanda, fill in the <button type="button" class="pf-link" data-tpl>Market Pulse template</button> and upload it. Files and pictures are read on this device only.</p>
       <div class="pf-f"><span>Broker for this statement</span><div class="pf-bsel"></div></div>
-      <label class="pf-drop"><input type="file" accept=".csv,text/csv" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12l-4 4m4-4l4 4M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg><b>Drop the statement here</b><span class="muted small">or tap to choose a .csv file</span></label>
+      <label class="pf-drop"><input type="file" accept=".csv,text/csv,image/*" multiple hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12l-4 4m4-4l4 4M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg><b>Drop the statement or screenshots here</b><span class="muted small">or tap to choose a .csv file or pictures</span></label>
       <div class="pf-preview"></div>`, { wide: true });
     let broker = S.broker !== 'all' ? S.broker : (S.profile.brokers?.includes('aib-axys') ? 'aib-axys' : S.profile.brokers?.[0] || 'aib-axys');
     let parsed = null;
-    brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; if (parsed) preview(); } });
+    const pick = () => brokerPicker(m.querySelector('.pf-bsel'), { value: broker, onChange: (id) => { broker = id; if (parsed) preview(); } }); pick();
     m.querySelector('[data-tpl]').addEventListener('click', () => download('market-pulse-transactions-template.csv', C.TEMPLATE_CSV, 'text/csv'));
     const drop = m.querySelector('.pf-drop'); const inp = drop.querySelector('input');
-    inp.addEventListener('change', () => inp.files[0] && readFile(inp.files[0]));
+    inp.addEventListener('change', () => { const l = [...inp.files]; inp.value = ''; take(l); });
     ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
     ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
-    drop.addEventListener('drop', (e) => e.dataTransfer.files[0] && readFile(e.dataTransfer.files[0]));
+    drop.addEventListener('drop', (e) => take([...e.dataTransfer.files]));
+    const isPic = (x) => /^image\//.test(x.type) || /\.(png|jpe?g|webp|heic|heif)$/i.test(x.name);
+    function take(files) { if (!files.length) return; const pics = files.filter(isPic); if (pics.length) { parsed = null; broker = 'ziidi'; pick(); readShots(m, pics); } else readFile(files[0]); }
     async function readFile(file) {
       const pv = m.querySelector('.pf-preview');
       if (file.size > 5e6) { pv.innerHTML = '<p class="pf-err">That file is too large for a statement (over 5 MB).</p>'; return; }
       if (/\.(pdf|xlsx?)$/i.test(file.name)) { pv.innerHTML = '<p class="pf-err">Please export the statement as CSV (AIB-AXYS: Statement → Download → CSV). PDF and Excel are not read yet.</p>'; return; }
-      parsed = C.parseStatement(await file.text(), liveSymbols());
+      const text = await file.text(); if (/\bUSD\b|\bUS:|NYSE|NASDAQ/i.test(text)) await getFiles(US_FILES);
+      parsed = C.parseStatement(text, liveSymbols(), { usdRate });
       if (parsed.error) { pv.innerHTML = `<p class="pf-err">${esc(parsed.error)}</p>`; parsed = null; return; }
       parsed.txns.forEach((t) => { if (t.rawName && (S.profile.aliases || {})[C.cleanName(t.rawName)]) t.symbol = S.profile.aliases[C.cleanName(t.rawName)]; });
       parsed.file = file.name; preview();
@@ -598,7 +638,7 @@
       const c = C.compute(tx, quotes());
       const counts = {}; tx.forEach((t) => (counts[t.kind] = (counts[t.kind] || 0) + 1));
       const live = liveSymbols();
-      const unknown = [...new Set(tx.filter((t) => t.symbol && !live.has(t.symbol)).map((t) => t.symbol))];
+      const unknown = [...new Set(tx.filter((t) => t.symbol && !live.has(t.symbol) && !(C.isUS(t.symbol) && quotes().has(t.symbol))).map((t) => C.usTicker(t.symbol)))];
       const dates = tx.map((t) => t.date).sort();
       const ck = parsed.check;
       pv.innerHTML = `
@@ -609,7 +649,7 @@
           <div><span>Trading fees</span><b>${money(c.fees.trading)}</b></div><div><span>Other charges</span><b>${money(c.fees.other)}</b></div>
           <div><span>Realised profit</span><b class="${cls(c.realisedTotal)}">${money(c.realisedTotal, { sign: true })}</b></div><div><span>Cash left</span><b>${money(c.cash)}</b></div>
         </div>
-        ${unknown.length ? `<p class="muted small">No live NSE price found for: ${unknown.map((u) => `<b>${esc(u)}</b>`).join(', ')}. They will use their last traded price. You can link a ticker later from Holdings.</p>` : ''}
+        ${unknown.length ? `<p class="muted small">No live price found for: ${unknown.map((u) => `<b>${esc(u)}</b>`).join(', ')}. They will use their last traded price. You can link a ticker later from Holdings.</p>` : ''}
         ${[...parsed.warnings, ...c.warnings].map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}
         <p class="pf-err" role="alert"></p>
         <div class="pf-row end"><button class="pf-btn" data-save>Save ${tx.length} transactions to ${esc(C.brokerById(broker).name)}</button></div>`;
@@ -623,6 +663,69 @@
         } catch (x) { pv.querySelector('.pf-err').textContent = friendly(x); e.target.disabled = false; e.target.textContent = 'Try again'; }
       });
     }
+  }
+
+  // Screenshots of Ziidi Trader: read, then shown for checking before anything is saved
+  async function readShots(m, files) {
+    const pv = m.querySelector('.pf-preview'); const live = liveSymbols(); const note = (t) => { const b = pv.querySelector('[data-say]'); if (b) b.textContent = t; };
+    pv.innerHTML = '<p class="muted small" data-say role="status">Getting the reader ready. The first time it downloads about 7 MB.</p>';
+    const notes = []; let found = [];
+    try {
+      if (!live.size) throw new Error('The share list has not loaded yet. Try again in a moment.');
+      const today = C.isoToday(); const got = [];
+      for (const [i, file] of files.entries()) {
+        if (file.size > 2e7) { notes.push(`${file.name} is over 20 MB and was skipped.`); continue; }
+        const r = await window.MPShot.read(file, { live, fee: (v) => C.estimateFee('ziidi', v, today).total, progress: (p) => note(`Reading picture ${i + 1} of ${files.length}: ${Math.round(p * 100)}%`) });
+        if (!r.trades.length) { notes.push(`No trades were found on ${file.name}. Use the My Trades screen of Ziidi Trader, with whole cards showing.`); continue; }
+        if (r.cut) notes.push(`${r.cut} card${r.cut > 1 ? 's' : ''} on ${file.name} ${r.cut > 1 ? 'are' : 'is'} cut off or unclear and ${r.cut > 1 ? 'were' : 'was'} left out.`);
+        const day = file.lastModified ? new Date(file.lastModified + 3 * 36e5).toISOString().slice(0, 10) : today;
+        got.push({ trades: r.trades, until: day < today ? day : today });
+      }
+      await getFiles([...new Set(got.flatMap((g) => g.trades.map((t) => t.symbol)))].filter((s) => live.has(s)).map(histFile));
+      const fits = (s, d, p) => { const h = X.closes.get(s); if (!h) return null; for (let k = 0; k < 6; k++) { const c = h.get(C.addDay(d, -k)); if (isNum(c)) return Math.abs(p / c - 1) <= 0.12; } return null; };
+      const SC = window.MPShotCore; const seen = new Set();
+      for (const g of got) for (const t of SC.addRefs(SC.addYears(g.trades, g.until, fits))) if (!seen.has(t.ref)) { seen.add(t.ref); found.push(t); }
+      found.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+    } catch (e) { notes.push(e.message || 'The picture could not be read.'); }
+    if (!m.isConnected) return;
+    const saved = new Set(S.txns.filter((t) => t.broker === 'ziidi' && t.ref).map((t) => t.ref));
+    const fees = (t) => Math.round((t.kind === 'buy' ? t.amount - t.qty * t.price : t.qty * t.price - t.amount) * 100) / 100;
+    // an edited trade gets the reference of what it now says, still different from every other line
+    const refOf = (t) => { const base = window.MPShotCore.addRefs([t])[0].ref; let x = base; for (let i = 2; found.some((o) => o !== t && o.ref === x); i++) x = `${base}#${i}`; return x; };
+    const fresh = () => found.filter((t) => !saved.has(t.ref));
+    const render = () => {
+      const old = found.length - fresh().length;
+      pv.innerHTML = `${notes.map((n) => `<p class="pf-warn">${esc(n)}</p>`).join('')}
+        ${found.length ? `<p class="small">Check each line against your screenshot. Ziidi shows no year, so the year is worked out from the order of the trades and the market price of the day.${old ? ` ${old} of these ${old > 1 ? 'are' : 'is'} already in your portfolio and will be skipped.` : ''}</p>
+        <div class="pf-shots">${found.map((t, i) => { const was = saved.has(t.ref); return `<fieldset data-i="${i}" ${was ? 'disabled' : ''} class="${was ? 'was' : t.flags.length ? 'look' : ''}" aria-label="Trade ${i + 1}">
+          <label><span>Date</span><input class="input" type="date" name="date" value="${t.date}" max="${C.isoToday()}"></label>
+          <label><span>Type</span><select class="select" name="kind"><option value="buy" ${t.kind === 'buy' ? 'selected' : ''}>Buy</option><option value="sell" ${t.kind === 'sell' ? 'selected' : ''}>Sell</option></select></label>
+          <label><span>Stock</span><input class="input" name="symbol" value="${esc(t.symbol)}" maxlength="8" autocomplete="off"></label>
+          <label><span>Shares</span><input class="input" name="qty" inputmode="decimal" value="${t.qty}"></label>
+          <label><span>Price (KES)</span><input class="input" name="price" inputmode="decimal" value="${t.price}"></label>
+          <label><span>${t.kind === 'buy' ? 'Paid' : 'Received'} (KES)</span><input class="input" name="amount" inputmode="decimal" value="${t.amount}"></label>
+          <p class="muted tiny">${was ? 'Already saved' : `Charges <b data-fee>${n2(fees(t))}</b>`}</p>${was ? '' : '<button type="button" class="pf-del" data-rm aria-label="Leave this trade out" title="Leave out">×</button>'}
+          ${t.flags.length && !was ? `<p class="pf-warn">${t.flags.map(esc).join(' ')}</p>` : ''}</fieldset>`; }).join('')}</div>` : ''}
+        <p class="pf-err" role="alert"></p>
+        ${fresh().length ? `<div class="pf-row end"><button class="pf-btn" data-save>Save ${fresh().length} trade${fresh().length > 1 ? 's' : ''} to Ziidi Trader</button></div>` : ''}`;
+      $$('.pf-shots fieldset', pv).forEach((fs) => {
+        const t = found[+fs.dataset.i];
+        fs.addEventListener('change', (e) => { const k = e.target.name; if (!k) return; const v = e.target.value.trim(); t[k] = ['qty', 'price', 'amount'].includes(k) ? +v.replace(/,/g, '') : k === 'symbol' ? alias(v) : v; t.flags = []; t.ref = refOf(t); if (k === 'kind' || k === 'symbol') return render(); const b = fs.querySelector('[data-fee]'); if (b) b.textContent = n2(fees(t)); fs.classList.remove('look'); fs.querySelector('.pf-warn')?.remove(); });
+        fs.querySelector('[data-rm]')?.addEventListener('click', () => { found = found.filter((x) => x !== t); render(); });
+      });
+      pv.querySelector('[data-save]')?.addEventListener('click', async (e) => {
+        const er = pv.querySelector('.pf-err'); er.textContent = ''; const list = fresh();
+        const bad = list.find((t) => !live.has(t.symbol) || !t.date || t.date > C.isoToday() || !(t.qty > 0) || !(t.price > 0) || !(t.amount > 0) || fees(t) < 0);
+        if (bad) { er.textContent = `Trade ${found.indexOf(bad) + 1} needs a look: ${!live.has(bad.symbol) ? 'the stock must be an NSE ticker, such as SCOM' : fees(bad) < 0 ? 'the charges come out below zero, so one of the numbers or the type is wrong' : 'the date, shares, price and amount must all be filled in'}.`; return; }
+        e.target.disabled = true; e.target.textContent = 'Saving…';
+        try {
+          const n = await S.store.add([...list].reverse().map((t, i) => ({ broker: 'ziidi', date: t.date, kind: t.kind, symbol: t.symbol, name: t.symbol, qty: t.qty, price: t.price, amount: t.amount, fees: fees(t), ref: t.ref, note: '', source: 'statement', seq: i })));
+          if (!S.profile.brokers?.includes('ziidi')) { S.profile.brokers = [...(S.profile.brokers || []), 'ziidi']; try { await S.store.saveProfile(S.profile); } catch {} }
+          await reload(); closeModal(); toast(`${n} trade${n === 1 ? '' : 's'} saved`);
+        } catch (x) { er.textContent = friendly(x); e.target.disabled = false; e.target.textContent = 'Try again'; }
+      });
+    };
+    render(); window.MPShot.stop();
   }
 
   function linkModal(name) {
@@ -641,11 +744,11 @@
     const t = S.txns.find((x) => x.id === id); if (!t) return;
     confirmModal('Delete this transaction?', `${KIND_LABEL[t.kind]} on ${dShort(t.date)}${t.symbol ? ' · ' + t.symbol : ''} · KES ${n2(t.amount)}`, 'Delete', async () => { try { await S.store.remove([id]); await reload(); toast('Deleted'); } catch (e) { toast(friendly(e)); } });
   }
-  async function reload() { const { txns } = await S.store.load(); S.txns = txns; draw(); }
+  async function reload() { const { txns } = await S.store.load(); S.txns = txns; X.usHist = null; draw(); }
 
   function exportCsv() {
     const q = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
-    const rows = C.sortTx(filtered()).map((t) => [t.date, t.kind, t.symbol || '', t.qty || '', t.price || '', t.fees || '', t.amount, t.ref || '', `${C.brokerById(t.broker).name}${t.note ? ' · ' + t.note : ''}`].map(q).join(','));
+    const rows = C.sortTx(filtered()).map((t) => [t.date, t.kind, t.symbol || '', t.qty || '', t.price || '', t.fees || '', t.amount, t.ref || '', `${C.brokerById(t.broker).name}${t.note ? ' · ' + t.note : ''}`, 'KES', ''].map(q).join(','));
     download(`portfolio-transactions-${C.isoToday()}.csv`, `${C.TEMPLATE_HEAD.join(',')}\n${rows.join('\n')}\n`, 'text/csv');
   }
   function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
@@ -731,7 +834,7 @@
     if (S.alloc === 'broker') { for (const b of new Set(filtered().map((t) => t.broker))) { const cb = C.compute(filtered().filter((t) => t.broker === b)).cash; if (cb > 0.5) items.set(b, (items.get(b) || 0) + cb); } }
     else if (c.cash > 0.5) items.set('Cash', c.cash);
     const total = [...items.values()].reduce((a, b) => a + b, 0);
-    return [...items.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, label: S.alloc === 'broker' ? C.brokerById(k).name : k, v, p: total ? v / total * 100 : 0 }));
+    return [...items.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, label: S.alloc === 'broker' ? C.brokerById(k).name : C.usTicker(k), v, p: total ? v / total * 100 : 0 }));
   }
   const PAL = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `var(--c${n})`); const REST = 'var(--c-rest)';
   function donut(items) {
@@ -820,13 +923,14 @@
     }).join('')}</tbody></table></div>`;
   }
   function holdingsTable(c, ent = []) {
+    const Q = quotes();
     if (!c.holdings.length) return `<div class="empty">No shares held right now${c.cash > 0.5 ? `. Cash at the broker: ${money(c.cash)}` : ''}.</div>`;
     const tot = c.marketValue + Math.max(0, c.cash);
     // total return of the shares held now: price gain plus the dividends since the first of them was bought
     const withDiv = (hh) => { const d = ent.filter((r) => r.s === hh.symbol && divPaid(r) && r.date >= hh.first).reduce((a, r) => a + r.net, 0); return d > 0 && hh.cost ? `<small class="muted pf-tr">with dividends ${pctTxt((hh.upl + d) / hh.cost * 100)}</small>` : ''; };
     return `<div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Stock</th><th>Shares</th><th class="hide-sm">Avg cost</th><th class="hide-sm" title="Price you need to sell at to get back everything you paid, after selling fees">Break-even</th><th>Price</th><th>Invested</th><th>Current value</th><th>Gain</th><th class="hide-sm">Today</th><th class="hide-sm">Weight</th></tr></thead><tbody>
-      ${c.holdings.map((hh) => `<tr><td class="l"><div class="pf-stock">${stockBadge(hh.symbol)}<span><b>${esc(hh.symbol)}</b><small class="muted">${esc(hh.name)}${hh.brokers.length ? ' · ' + hh.brokers.map((b) => esc(C.brokerById(b).name)).join(', ') : ''}</small>${hh.priceSrc !== 'live' ? `<small class="warn-t">${/\s/.test(hh.symbol) ? `<button class="pf-link" data-act="link" data-name="${esc(hh.symbol)}">Link ticker</button>` : ''} Price: ${esc(hh.priceSrc)}</small>` : ''}</span></div></td>
-        <td>${nq(hh.qty)}</td><td class="hide-sm">${S.hide ? '•••' : n2(hh.avg)}</td><td class="hide-sm">${S.hide ? '•••' : isNum(hh.breakEven) ? `${n2(hh.breakEven)}<br><small class="${hh.toBreakEven > 0 ? 'down' : 'up'}">${hh.toBreakEven > 0 ? `needs +${hh.toBreakEven.toFixed(2)}%` : 'in profit'}</small>` : '—'}</td><td>${n2(hh.price)}</td><td>${money(hh.cost, { cur: false })}</td><td>${money(hh.value, { cur: false })}</td>
+      ${c.holdings.map((hh) => `<tr><td class="l"><div class="pf-stock">${stockBadge(hh.symbol)}<span><b>${esc(C.usTicker(hh.symbol))}</b><small class="muted">${esc(Q.get(hh.symbol)?.n && C.isUS(hh.symbol) ? Q.get(hh.symbol).n : hh.name)}${hh.brokers.length ? ' · ' + hh.brokers.map((b) => esc(C.brokerById(b).name)).join(', ') : ''}</small>${hh.priceSrc !== 'live' ? `<small class="warn-t">${/\s/.test(hh.symbol) ? `<button class="pf-link" data-act="link" data-name="${esc(hh.symbol)}">Link ticker</button>` : ''} Price: ${esc(hh.priceSrc)}</small>` : ''}</span></div></td>
+        <td>${nq(hh.qty)}</td><td class="hide-sm">${S.hide ? '•••' : n2(hh.avg)}</td><td class="hide-sm">${S.hide ? '•••' : isNum(hh.breakEven) ? `${n2(hh.breakEven)}<br><small class="${hh.toBreakEven > 0 ? 'down' : 'up'}">${hh.toBreakEven > 0 ? `needs +${hh.toBreakEven.toFixed(2)}%` : 'in profit'}</small>` : '—'}</td><td>${n2(hh.price)}${Q.get(hh.symbol)?.usd ? `<br><small class="muted">USD ${n2(Q.get(hh.symbol).usd)}</small>` : ''}</td><td>${money(hh.cost, { cur: false })}</td><td>${money(hh.value, { cur: false })}</td>
         <td><span class="${cls(hh.upl)}">${money(hh.upl, { sign: true, cur: false })}</span><br><span class="pct-pill ${cls(hh.uplPct)}">${pctTxt(hh.uplPct)}</span>${withDiv(hh)}</td>
         <td class="hide-sm ${cls(hh.day)}">${isNum(hh.dayPct) ? pctTxt(hh.dayPct) : '—'}</td><td class="hide-sm">${tot ? (hh.value / tot * 100).toFixed(1) + '%' : '—'}</td></tr>`).join('')}
       </tbody><tfoot><tr><td class="l"><b>Total</b></td><td></td><td class="hide-sm"></td><td class="hide-sm"></td><td></td><td><b>${money(c.invested, { cur: false })}</b></td><td><b>${money(c.marketValue, { cur: false })}</b></td><td><b class="${cls(c.unrealised)}">${money(c.unrealised, { sign: true, cur: false })}</b><br><span class="pct-pill ${cls(c.openPct)}">${pctTxt(c.openPct)}</span></td><td class="hide-sm ${cls(c.today)}">${money(c.today, { sign: true, cur: false })}</td><td class="hide-sm"></td></tr></tfoot></table></div>`;
@@ -893,7 +997,7 @@
     const list = C.sortTx(tx).reverse().filter((t) => S.txKind === 'all' || t.kind === S.txKind);
     if (!list.length) return '<div class="empty">No transactions of this type.</div>';
     return `<div class="table-wrap tall"><table class="data pf-t"><thead><tr><th class="l">Date</th><th class="l">Type</th><th class="l">Stock / detail</th><th class="hide-sm">Shares</th><th class="hide-sm">Price</th><th class="hide-sm">Fees</th><th>Amount</th><th class="l hide-sm">Broker</th><th></th></tr></thead><tbody>
-      ${list.map((t) => { const sg = C.cashEffect(t); return `<tr><td class="l">${dShort(t.date)}</td><td class="l"><span class="pf-kind k-${t.kind}">${KIND_LABEL[t.kind]}</span></td><td class="l">${t.symbol ? `<b>${esc(t.symbol)}</b> ` : ''}<span class="muted small">${esc(t.note || (t.symbol && t.name !== t.symbol ? t.name : ''))}</span></td><td class="hide-sm">${t.qty ? nq(t.qty) : ''}</td><td class="hide-sm">${t.price ? n2(t.price) : ''}</td><td class="hide-sm">${t.fees ? n2(t.fees) : ''}</td><td class="${sg >= 0 ? 'up' : 'down'}">${money(sg, { sign: true, cur: false })}</td><td class="l hide-sm"><span class="pf-bname">${logo(t.broker, 18)}${esc(C.brokerById(t.broker).name)}</span></td><td class="pf-acts"><button class="pf-edit" data-act="edit" data-id="${esc(t.id)}" aria-label="Edit transaction" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button><button class="pf-del" data-act="del" data-id="${esc(t.id)}" aria-label="Delete transaction" title="Delete">×</button></td></tr>`; }).join('')}
+      ${list.map((t) => { const sg = C.cashEffect(t); return `<tr><td class="l">${dShort(t.date)}</td><td class="l"><span class="pf-kind k-${t.kind}">${KIND_LABEL[t.kind]}</span></td><td class="l">${t.symbol ? `<b>${esc(C.usTicker(t.symbol))}</b> ` : ''}<span class="muted small">${esc(t.note || (t.symbol && t.name !== t.symbol ? t.name : ''))}</span></td><td class="hide-sm">${t.qty ? nq(t.qty) : ''}</td><td class="hide-sm">${t.price ? n2(t.price) : ''}</td><td class="hide-sm">${t.fees ? n2(t.fees) : ''}</td><td class="${sg >= 0 ? 'up' : 'down'}">${money(sg, { sign: true, cur: false })}</td><td class="l hide-sm"><span class="pf-bname">${logo(t.broker, 18)}${esc(C.brokerById(t.broker).name)}</span></td><td class="pf-acts"><button class="pf-edit" data-act="edit" data-id="${esc(t.id)}" aria-label="Edit transaction" title="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button><button class="pf-del" data-act="del" data-id="${esc(t.id)}" aria-label="Delete transaction" title="Delete">×</button></td></tr>`; }).join('')}
       </tbody></table></div>`;
   }
 
