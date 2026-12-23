@@ -20,6 +20,7 @@ import { openVault } from './vault.mjs';
 import { buildLevels } from './levels.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
+import { bondList } from './bond-list.mjs';
 import { buildTrades } from './bond-trades.mjs';
 import { buildDisclosures } from './disclosures.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
@@ -671,7 +672,7 @@ async function main() {
     const oldTrades = (await previousSnapshot())?.sections?.fixedIncome?.trades || null;
     const trades = oldTrades && Date.now() - Date.parse(oldTrades.fetchedAt) < 3 * 3600e3 ? oldTrades
       : (await step('bond trades (CBK)', () => buildTrades({ log }))) || oldTrades;
-    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, updatedAt: cbk.fetchedAt || nowIso(), source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds, auctions: auc.auctions, auctionsUpdatedAt: auc.complete ? auc.fetchedAt : null, ...(trades ? { trades } : {}) };
+    if (cbk?.tbills || cbk?.bonds) out.sections.fixedIncome = { asOf: cbk.tbills?.latest?.[0]?.date || cbk.bonds?.latestAuction || null, updatedAt: cbk.fetchedAt || nowIso(), source: `Central Bank of Kenya${cbk.viaSheet ? ' via Google Sheet' : ''}`, tbills: cbk.tbills, bonds: cbk.bonds, auctions: auc.auctions, auctionsUpdatedAt: auc.complete ? auc.fetchedAt : null, ...(trades ? { trades } : {}), list: bondList({ auctions: auc.auctions, trades: trades?.rows, recent: cbk.bonds?.recent }) };
 
     // optional tabs (global / commodities / crypto) written by other jobs
     for (const [section, names] of Object.entries(sources.sheetTabs)) {
