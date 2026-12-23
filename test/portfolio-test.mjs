@@ -50,8 +50,20 @@ assert.equal(bad.warnings.length, 1);
 // generic template round trip
 const g = P.parseStatement(P.TEMPLATE_CSV, new Set(['SCOM']));
 assert.equal(g.format, 'Market Pulse template');
-assert.equal(g.txns.length, 4);
-const gc = P.compute(g.txns.map((t) => ({ ...t, broker: 'ziidi' })));
+assert.equal(g.txns.length, 5);
+// the dollar row of the template: 0.5 x USD 260 + USD 1.30, at 129.5
+const usd = g.txns.at(-1);
+assert.deepEqual([usd.symbol, usd.name, usd.price, usd.fees, usd.amount], ['US:AAPL', 'AAPL', 33670, 168.35, 17003.35]);
+assert.deepEqual(P.parseUsNote(usd.note), { usd: 260, rate: 129.5, note: 'Bought on Hisa' });
+assert.equal(P.parseUsNote('Paid to M-PESA'), null);
+assert.equal(P.resolveTicker('nasdaq: brk-b'), 'US:BRK.B'); assert.equal(P.resolveTicker('GLD'), 'GLD'); assert.ok(!P.isUS('KCB'));
+// no rate given: the Central Bank's for that day; none known: the row is left out with a warning; shillings stay as they are
+const usRow = (extra) => `date,type,symbol,quantity,price,fees,amount,ref,note,currency,rate\n2026-03-02,buy,${extra}\n`;
+assert.equal(P.parseStatement(usRow('AAPL,1,200,2,,,,USD,'), new Set(), { usdRate: () => 130 }).txns[0].amount, 26260);
+const noRate = P.parseStatement(usRow('AAPL,1,200,2,,,,USD,'), new Set()); assert.equal(noRate.txns.length, 0); assert.match(noRate.warnings[0], /rate/);
+assert.equal(P.parseStatement(usRow('US:AAPL,1,26000,260,,,USD 200 × 130,KES,'), new Set()).txns[0].amount, 26260);
+assert.equal(P.estimateFee('pandapanda', 1000, '2026-12-01').total, 20); assert.equal(P.estimateFee('hisa', 1000, '2026-12-01').total, 10);
+const gc = P.compute(g.txns.slice(0, 4).map((t) => ({ ...t, broker: 'ziidi' })));
 assert.equal(gc.realisedTotal, 355.4);
 
 const s = P.series(tx, quotes, new Map(), '2026-03-20');

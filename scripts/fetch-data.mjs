@@ -19,6 +19,7 @@ import { buildAssets, fileOf, idxId } from './assets.mjs';
 import { openVault } from './vault.mjs';
 import { buildLevels } from './levels.mjs';
 import { buildTurnover } from './turnover.mjs';
+import { buildUs } from './us.mjs';
 import { updateOfficial, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { bondList } from './bond-list.mjs';
@@ -751,6 +752,7 @@ async function main() {
   out.assetsIndex = assets ? { updatedAt: assets.updatedAt, series: assets.items.length, misses: assets.misses.length, ...(assets.vaultAt ? { storeUpdatedAt: assets.vaultAt } : {}) } : null;
 
   await mkdir(dirname(OUT), { recursive: true });
+  try { log(`us shares: ${await buildUs(join(dirname(OUT), 'us.json'), { getJSON, pages: PAGES_URL, warn })}`); } catch (e) { warn(`US shares: ${e.message}`); } // only the portfolio uses them
   await writeFile(OUT, JSON.stringify(out));
 
   // news.json: rebuilt when the last list is 5 h old (or NEWS_FORCE=1), else carried forward
