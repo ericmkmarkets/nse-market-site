@@ -78,7 +78,16 @@
     const redirect = `${location.origin}${location.pathname}?pf=1`;
     const store = {
       kind: 'cloud', sb,
-      async deleteAccount() { const { error } = await sb.rpc('delete_my_account'); if (error) throw error; },
+      async deleteAccount() {
+        // report PDFs live in storage under <user id>/<report id>/ and do not cascade, so remove them first
+        try {
+          const B = sb.storage.from('reports'); const uid = S.user.id;
+          const { data: dirs } = await B.list(uid, { limit: 1000 }); const paths = [];
+          for (const d of dirs || []) { const { data: fs } = await B.list(`${uid}/${d.name}`, { limit: 100 }); (fs || []).forEach((f) => paths.push(`${uid}/${d.name}/${f.name}`)); }
+          for (let i = 0; i < paths.length; i += 100) await B.remove(paths.slice(i, i + 100));
+        } catch (e) { console.warn('report files', e); }
+        const { error } = await sb.rpc('delete_my_account'); if (error) throw error;
+      },
       async session() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; return data.user; },
       async signUp(email, password, name) { const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name }, emailRedirectTo: redirect } }); if (error) throw error; return data; },

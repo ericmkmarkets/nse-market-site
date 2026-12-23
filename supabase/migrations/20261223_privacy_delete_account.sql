@@ -12,6 +12,12 @@ end $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
 
+-- 1b. Report PDFs in the private "reports" bucket are not rows that cascade. The site removes the person's own
+--     files through the storage API just before calling delete_my_account(), so they need delete on their own folder.
+drop policy if exists "delete own report files" on storage.objects;
+create policy "delete own report files" on storage.objects for delete to authenticated
+  using (bucket_id = 'reports' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
 -- 2. Signed-in users only need to read and write their own portfolio rows (row-level security already
 --    limits which rows). Drop the default extra table rights.
 revoke truncate, references, trigger on public.pf_profiles, public.pf_transactions from authenticated;
