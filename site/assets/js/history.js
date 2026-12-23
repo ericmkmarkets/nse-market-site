@@ -11,8 +11,9 @@ window.MPHistory = (() => {
   const DATA_BASE = /^https:\/\//.test((window.MP_CONFIG || {}).dataBase || '') ? window.MP_CONFIG.dataBase.replace(/\/?$/, '/') : '';
   const IDX_URL = `${DATA_BASE}data/history/index.json`;
   const LIBS = {
-    xlsx: ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'],
-    pdf: ['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js'],
+    // stored with the site (assets/vendor), so nothing loads from outside servers
+    xlsx: ['assets/vendor/xlsx-0.20.3.full.min.js'],
+    pdf: ['assets/vendor/jspdf-2.5.2.umd.min.js', 'assets/vendor/jspdf-autotable-3.8.4.min.js'],
   };
   const PDF_MAX_ROWS = 20000;
   const PREVIEW_ROWS = 400;
