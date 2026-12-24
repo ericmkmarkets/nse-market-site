@@ -17,12 +17,13 @@ export function isTradingDay(now, holiday, status) {
 
 /**
  * One entry per part: ok true, false, or null when it cannot be judged now (outside its hours, or hidden by a bigger fault).
- * @param {{ now: number, snap: any, holiday: (key: string) => string | null, lastRun?: string, lastDailyAt?: string | null, daily?: { status: string }[] }} o
+ * @param {{ now: number, snap: any, holiday: (key: string) => string | null, lastRun?: string, lastDailyAt?: string | null, backup?: { at?: string, error?: string } | null, daily?: { status: string }[] }} o
+ *   backup: alert_state 'backup'.
  *   snap: latest.json, or null if the site did not answer. daily: today's daily report rows.
  */
-export function health({ now, snap, holiday, lastRun, lastDailyAt, daily = [] }) {
+export function health({ now, snap, holiday, lastRun, lastDailyAt, backup, daily = [] }) {
   const t = eat(now); const at = (min) => Date.parse(`${t.date}T00:00:00+03:00`) + min * MIN;
-  const part = { timer: null, prices: null, alerts: null, report: null };
+  const part = { timer: null, prices: null, alerts: null, report: null, backup: null };
   const problems = [];
   const judge = (id, ok, title, body) => { part[id] = ok; if (!ok) problems.push({ id, title, body }); };
   if (t.min < 7 * 60 || t.min >= 21 * 60 + 30 || !isTradingDay(now, holiday, snap?.status)) return { part, problems };
@@ -42,6 +43,10 @@ export function health({ now, snap, holiday, lastRun, lastDailyAt, daily = [] })
     judge('alerts', now - ran <= 20 * MIN, 'Market alerts have stopped', `The last check ran at ${when(ran, now)}. Price, auction and news alerts are not being sent.`);
   }
 
+  // Weekly, and tried again every morning after a miss, so nine days means at least two failures
+  const saved = Date.parse(backup?.at);
+  judge('backup', now - saved <= 9 * 1440 * MIN, 'The weekly backup has stopped', `The last copy of accounts and portfolios is from ${when(saved, now)}.${backup?.error ? ` Reason: ${backup.error}` : ''}`);
+
   // The run starts at about 16:00, waits for the NSE price list until 17:10, and has a second try at 17:30
   if (t.min >= 18 * 60 + 45) {
     const ran = Date.parse(lastDailyAt); const missed = daily.filter((r) => r.status !== 'sent').length;
@@ -51,4 +56,4 @@ export function health({ now, snap, holiday, lastRun, lastDailyAt, daily = [] })
   return { part, problems };
 }
 
-export const BACK = { timer: 'The website is updating again', prices: 'NSE prices are updating again', alerts: 'Market alerts are running again', report: 'The daily report has now been sent' };
+export const BACK = { timer: 'The website is updating again', prices: 'NSE prices are updating again', alerts: 'Market alerts are running again', report: 'The daily report has now been sent', backup: 'The weekly backup is working again' };
