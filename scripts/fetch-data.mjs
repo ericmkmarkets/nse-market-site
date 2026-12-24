@@ -283,6 +283,15 @@ export function tableUpdated(headers, rows) {
   return i < 0 ? null : latestIso(rows.map((r) => (typeof r[i] === 'string' ? r[i] : cellText(r[i]))));
 }
 
+/** DigiTrader gives a rights issue the ticker of its share (Express Kenya, from 23 Dec 2026: XPRS twice, the second one
+ *  is what the NSE lists as XPRS-R). A right is worth less than the share it buys, so the row with the higher previous
+ *  close is the share; the other is left out. The page does the same with the live feed (mergeLive in app.js). */
+export function sharesOnly(rows) {
+  const ref = (r) => r.pc ?? r.p ?? 0; const best = new Map();
+  for (const r of rows) if (!best.has(r.s) || ref(r) > ref(best.get(r.s))) best.set(r.s, r);
+  return rows.filter((r) => best.get(r.s) === r);
+}
+
 async function sheetEquities() {
   // Column A is text all the way down (ticker block, then the Live Trades
   // block, also symbols), so one query is safe once leading blanks are padded.
@@ -307,7 +316,8 @@ async function sheetEquities() {
     rows.push({ s: sym, p: price, c: chg ?? (price !== null && prev !== null ? +(price - prev).toFixed(4) : null), pc: prev, pct: pct === null ? null : +pct.toFixed(4) });
   }
   if (declared && rows.length !== declared) warn(`equities: ${rows.length} of ${declared} tickers read`);
-  return { asOf, rows };
+  const shares = sharesOnly(rows); if (shares.length < rows.length) log(`equities: left out a second row of ${[...new Set(rows.filter((r) => !shares.includes(r)).map((r) => r.s))].join(', ')} (rights issue)`);
+  return { asOf, rows: shares };
 }
 
 async function sheetSectors() {
