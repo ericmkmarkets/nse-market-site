@@ -24,6 +24,7 @@ import { updateOfficial, pdfStamp, applyToEquities, applyToSeries, indexRows, in
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { bondList } from './bond-list.mjs';
 import { buildTrades } from './bond-trades.mjs';
+import { applyCoins, coinGeckoUrl, fillFromHistory, indexCloses, keepNewer } from './gaps.mjs';
 import { buildDisclosures } from './disclosures.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
@@ -745,8 +746,27 @@ async function main() {
   }
   if (!out.status && prev?.status) out.status = { ...prev.status, stale: true };
 
+  // coins and indices the sheet could not refresh (gaps.mjs)
+  const cry = out.sections.crypto;
+  if (cry?.tables && !cry.stale) {
+    // a refusal is not an error of the site: the sheet's rows and the last build stand in
+    const coins = await getJSON(coinGeckoUrl).catch((e) => { warn(`CoinGecko: ${e.message}`); return null; });
+    const n = coins?.length ? applyCoins(cry, coins) : keepNewer(cry, prev?.sections?.crypto);
+    if (n) {
+      const t = cry.tables[0]; const si = t.headers.indexOf('Source'); const srcs = [...new Set(t.rows.map((r) => r[si]).filter(Boolean))];
+      cry.source = srcs.join() === 'CoinGecko' ? 'CoinGecko' : `${srcs.join(', ')} via Google Sheet`; cry.updatedAt = tableUpdated(t.headers, t.rows) || cry.updatedAt;
+    }
+    log(`crypto: ${n} of ${cry.quotes.length} coins ${coins?.length ? 'from CoinGecko' : 'kept from the last build'}`);
+  }
+  const closes = out.sections.global?.stale ? {} : await indexCloses(out.sections.global, { getJSON, warn });
+
   // daily history for everything that is not an NSE stock (overview popup): data/assets/*.json
-  const assets = await step('asset history', () => buildAssets(out.sections, { sheet: !!SHEET_ID, gviz, tabExists, readColA, cellText, cellNum, colLetter, getJSON, outDir: join(dirname(OUT), 'assets'), pagesUrl: PAGES_URL, log, warn, vault }));
+  const assets = await step('asset history', () => buildAssets(out.sections, { sheet: !!SHEET_ID, gviz, tabExists, readColA, cellText, cellNum, colLetter, getJSON, outDir: join(dirname(OUT), 'assets'), pagesUrl: PAGES_URL, log, warn, vault, closes }));
+  if (assets) {
+    const has = new Set(assets.items.map((x) => x.id));
+    const n = await step('missing changes', () => fillFromHistory(out.sections, async (id) => (has.has(id) ? JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf(id)), 'utf8')) : null)));
+    if (n) log(`missing changes: ${n.closes} indices brought up to date, ${n.filled} cards filled`);
+  }
   // the small chart on each NSE index card: the last 60 closes, not only the days since the price lists were first read
   if (assets) for (const r of out.sections.indices?.rows || []) { try { const f = JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf(idxId(r.name))), 'utf8')); if (f.c.length > (r.h?.length || 0)) r.h = f.c.slice(-60); } catch {} }
   out.assetsIndex = assets ? { updatedAt: assets.updatedAt, series: assets.items.length, misses: assets.misses.length, ...(assets.vaultAt ? { storeUpdatedAt: assets.vaultAt } : {}) } : null;

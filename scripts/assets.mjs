@@ -136,7 +136,7 @@ async function cbkSeries(warn) {
 
 /** ctx: the sheet helpers of fetch-data.mjs (sheet = false when no sheet is configured). */
 export async function buildAssets(S, ctx) {
-  const { sheet, gviz, tabExists, cellText, cellNum, getJSON, outDir, pagesUrl = '', log = () => {}, warn = log, now = Date.now(), budgetMs = 200e3, vault = null } = ctx;
+  const { sheet, gviz, tabExists, cellText, cellNum, getJSON, outDir, pagesUrl = '', log = () => {}, warn = log, now = Date.now(), budgetMs = 200e3, vault = null, closes = {} } = ctx;
   const t0 = Date.now(); const late = () => Date.now() - t0 > budgetMs;
   const series = new Map(); // id -> {day: close}
   const merge = (id, o) => { if (o && Object.keys(o).length) series.set(id, { ...(series.get(id) || {}), ...o }); };
@@ -202,6 +202,7 @@ export async function buildAssets(S, ctx) {
     }
   }
   for (const x of todays(S)) merge(x.id, { [x.d]: x.c });
+  for (const [id, o] of Object.entries(closes)) merge(id, o); // indices without a Yahoo symbol, see gaps.mjs
   for (const [id, o] of Object.entries(store || {})) if (Object.keys(o).length) series.set(id, extend(o, series.get(id)));
 
   // 3. write
