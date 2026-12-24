@@ -62,3 +62,4 @@ jobs:
       - run: node --check site/assets/js/shot.js
       - run: node test/shot-test.mjs
       - run: node test/us-test.mjs
+      - run: node test/fundamentals-test.mjs

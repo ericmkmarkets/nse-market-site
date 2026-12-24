@@ -173,10 +173,10 @@
       return `<div class="ov-scroll">${top}${say(words.slice(0, 2))}${chart}<h3>By period</h3>${periodTable(M, H, U, H.periods.filter((p) => ['1 week', '1 month', 'This year', '1 year', '5 years'].includes(p.k)), 'Period', true)}<h3>Stocks in this sector</h3><table class="data no-tx sc-mini"><thead><tr><th class="l">Stock</th><th>Price</th><th>Today</th><th>1 year</th></tr></thead><tbody>${[...H.rows].sort((a, b) => (b.pct ?? -99) - (a.pct ?? -99)).map((r) => `<tr data-ov="stock:${U.esc(r.s)}" tabindex="0">${who(r, U)}<td>${price(r, U)}</td>${cell(r.pct, U)}${cell(y ? H.stock(r.s, y.a) : null, U)}</tr>`).join('')}</tbody></table></div>`;
     }
     const end = H.d[H.d.length - 1], cut = back(end, 60); const jumps = H.rows.flatMap((r) => (H.jumps[r.s] || []).filter((j) => j[0] > cut).map((j) => `${r.s} ${U.pct1(j[1])} on ${U.day(j[0])}`));
-    const size = sizeTable(M, H, U);
+    const size = sizeTable(M, H, U), figs = window.MPMetrics?.figuresAsOf(U.figureDates?.(), ['mc', 'pe', 'pb', 'dy'], U.day);
     return `<div class="ov-scroll sc-full">${top}${say(words)}<section>${chart}</section>
       <section><h3>How the stocks compare</h3>${returnsTable(M, H, U)}${jumps.length ? `<p class="ov-note">Very large one-day moves in the last five years, often after a suspension or a change in the share count, weigh on these averages: ${U.esc(jumps.join('; '))}.</p>` : ''}</section>
-      ${size ? `<section><h3>Size and valuation</h3>${size}</section>` : ''}
+      ${size ? `<section><h3>Size and valuation</h3>${size}${figs ? `<p class="ov-note">${U.esc(figs)}</p>` : ''}</section>` : ''}
       <section><h3>Performance by period</h3><div class="table-wrap">${periodTable(M, H, U, H.periods, 'Period')}</div>${oddNote(H.periods, U)}</section>
       ${H.years.length > 1 ? `<section><h3>Performance by year</h3>${yearBars(H, U)}<div class="table-wrap">${periodTable(M, H, U, H.years, 'Year')}</div>${oddNote(H.years, U)}</section>` : ''}
       <p class="ov-note">Averages count every stock equally: the same amount in each at the start of the period, held to its end. Splits and bonus issues are allowed for; dividends are not included. Only stocks still listed are covered.</p></div>`;
