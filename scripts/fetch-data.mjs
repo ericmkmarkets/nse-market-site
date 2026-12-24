@@ -20,6 +20,7 @@ import { openVault } from './vault.mjs';
 import { buildLevels } from './levels.mjs';
 import { buildTurnover } from './turnover.mjs';
 import { buildUs } from './us.mjs';
+import { FIGURES, keepLastGood } from './fundamentals.mjs';
 import { updateOfficial, pdfStamp, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { bondList } from './bond-list.mjs';
@@ -542,7 +543,8 @@ async function worldMarkets(cfg, rows = [], old = null) {
 // ---------- intraday carry-forward ----------
 let prevSnapshot; // read once per build
 function previousSnapshot() {
-  prevSnapshot ??= PAGES_URL ? getJSON(`${PAGES_URL}/data/latest.json?ts=${Date.now()}`, { timeout: 15000 }).catch(() => null) : Promise.resolve(null);
+  const read = () => getJSON(`${PAGES_URL}/data/latest.json?ts=${Date.now()}`, { timeout: 15000 });
+  prevSnapshot ??= PAGES_URL ? read().catch(read).catch(() => null) : Promise.resolve(null); // second try: kept figures live only in this file
   return prevSnapshot;
 }
 
@@ -584,7 +586,9 @@ async function main() {
     const eq = await step('equities', sheetEquities);
     const sectors = (await step('sectors', sheetSectors)) || {};
     for (const [s, x] of Object.entries(SECTOR_FALLBACK)) if (!sectors[s] || /^(unclassified|other)$/i.test(sectors[s])) sectors[s] = x;
-    const fund = (await step('fundamentals', sheetFundamentals)) || {};
+    const { _asOf: fundAsOf, ...fresh } = (await step('fundamentals', sheetFundamentals)) || {};
+    const fund = keepLastGood(fresh, fundAsOf || null, (await previousSnapshot())?.sections?.equities);
+    if (fund.kept.length) warn(`fundamentals: no new ${fund.kept.join(', ')}, kept those of ${fund.asOf}`);
     const hist = await step('history', () => sheetHistory(60));
     // Official closes (VWAP) from the NSE daily price list, see pricelist.mjs. The feed only knows the last trade.
     const official = await step('official closes', () => officialCloses(eq, hist, out.status));
@@ -597,10 +601,10 @@ async function main() {
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';
-        const f = fund[r.s]; if (f) Object.assign(r, { pe: f.pe, pb: f.pb, dy: f.dy, mc: f.mc });
+        const f = fund.rows[r.s]; for (const k of FIGURES) r[k] = f?.[k] ?? null;
         const h = hist?.series?.[r.s]; if (h && h.some((x) => x !== null)) r.h = h;
       }
-      out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, updatedAt: toIso(eq.asOf) || toIso(out.status?.lastPull) || nowIso(), source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund._asOf || null, histDates: hist?.dates || [], rows: eq.rows };
+      out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, updatedAt: toIso(eq.asOf) || toIso(out.status?.lastPull) || nowIso(), source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund.asOf, fundamentalsDates: fund.dates, histDates: hist?.dates || [], rows: eq.rows };
       applyToEquities(out.sections.equities, official);
     }
     const offDay = Object.keys(official?.days || {}).filter((d) => official.days[d].mcapBn).sort().pop();

@@ -81,5 +81,13 @@
     return { end, change, since, range, risk, lines, has: (s) => !!price[s] };
   }
 
-  (typeof window === 'undefined' ? globalThis : window).MPMetrics = { build, dividends, back };
+  /** "Market value and P/E as at 22 Dec 2026." for the figures in `keys`; dates = equities.fundamentalsDates */
+  const FIGURE = { mc: 'market value', pe: 'P/E', pb: 'price to book', dy: 'dividend yield' };
+  function figuresAsOf(dates, keys, pretty) {
+    const by = new Map();
+    for (const k of keys) if (dates?.[k]) by.set(dates[k], [...(by.get(dates[k]) || []), FIGURE[k]]);
+    return [...by].map(([d, n]) => { const t = n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0]; return `${t[0].toUpperCase()}${t.slice(1)} as at ${pretty(d)}.`; }).join(' ');
+  }
+
+  (typeof window === 'undefined' ? globalThis : window).MPMetrics = { build, dividends, back, figuresAsOf };
 })();
