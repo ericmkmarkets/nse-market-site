@@ -1,4 +1,4 @@
-// Watchdog: tells the site's owner when prices, the update timer, the alerts or the daily report stop on a trading day.
+// Watchdog: tells the site's owner when prices, the update timer, the alerts, the daily report or the weekly backup stop on a trading day.
 // Called by its own pg_cron job every 10 minutes (header x-cron-secret), apart from the alerts function so that it can watch that one.
 //   body {"dry":true} reports what it sees and sends nothing; {"test":true} sends the owner one test message.
 // The owner is alert_state 'owner' ({"user_id": ...}). The rules are in health.js.
@@ -45,13 +45,13 @@ async function once(owner: string, a: Alert) {
 async function run(dry: boolean) {
   const now = Date.now(); const date = eat(now).date;
   const read = async (q: PromiseLike<{ data: unknown; error: { message: string } | null }>) => { const { data, error } = await q; if (error) throw new Error(error.message); return data; };
-  const [snap, lastRun, relayRow, daily, owner, before] = await Promise.all([
+  const [snap, lastRun, relayRow, daily, owner, before, backup] = await Promise.all([
     snapshot(), getState('last_run'),
     read(db.from('mail_relay').select('last_daily_at').eq('id', 1).maybeSingle()) as Promise<{ last_daily_at: string | null } | null>,
     read(db.from('report_deliveries').select('status').eq('kind', 'daily').eq('report_date', date)) as Promise<{ status: string }[]>,
-    getState('owner'), getState('health'),
+    getState('owner'), getState('health'), getState('backup'),
   ]);
-  const { part, problems } = health({ now, snap, holiday, lastRun: lastRun?.at, lastDailyAt: relayRow?.last_daily_at, daily });
+  const { part, problems } = health({ now, snap, holiday, lastRun: lastRun?.at, lastDailyAt: relayRow?.last_daily_at, backup, daily });
   const out = { at: new Date(now).toISOString(), part, problems: problems.map((p) => p.title) };
   if (dry) return out;
   if (!owner?.user_id) throw new Error('no owner set');

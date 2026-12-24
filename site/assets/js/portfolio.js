@@ -351,13 +351,14 @@
       <li><b>Emails and phone alerts</b> are sent only if you switch them on, and you can switch them off at any time.</li>
       <li><b>“This device only”</b> mode keeps everything in this browser and sends nothing to the database.</li>
       <li><b>Leaving:</b> <i>Delete my account</i> in the account menu removes your account and everything saved with it, straight away. Export your transactions first if you want a copy.</li>
+      <li><b>Backups:</b> once a week a copy of accounts, portfolios and settings is saved to the site owner's private Google Drive, in case the database is lost. It never contains passwords. Old copies are deleted, so a deleted account is gone from every backup within three months.</li>
     </ul>
     <p class="muted tiny">There are no adverts or tracking cookies. Sign-in uses a session that ends when you close the tab. Not investment advice.</p>
     <div class="pf-row end"><button class="pf-btn" data-close>OK</button></div>`;
   function privacyModal(back) { const m = modal(PRIVACY); m.querySelector('[data-close]').addEventListener('click', () => { closeModal(); if (back) setTimeout(back, 220); }); }
   function deleteAccountModal() {
     const m = modal(`<h3>Delete your account?</h3>
-      <p class="small">This permanently removes your account, every transaction, your brokers, and your alert and email settings. It cannot be undone. <button type="button" class="pf-link" data-exp>Export your transactions first</button>.</p>
+      <p class="small">This permanently removes your account, every transaction, your brokers, and your alert and email settings. It cannot be undone. Weekly backup copies that still hold your data are deleted within three months. <button type="button" class="pf-link" data-exp>Export your transactions first</button>.</p>
       <form class="pf-form" novalidate><label class="pf-f"><span>Type DELETE to confirm</span><input class="input" name="c" autocomplete="off" autocapitalize="characters"></label>
       <p class="pf-err" role="alert"></p>
       <div class="pf-row end"><button type="button" class="pill-btn" data-cancel>Cancel</button><button class="pf-btn danger" type="submit" disabled>Delete my account</button></div></form>`);

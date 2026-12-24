@@ -50,5 +50,6 @@ Notes
 - `functions/watchdog` runs from its own job (`site-watchdog`, every 10 minutes) and tells the owner's phone, or email if the
   phone cannot be reached, when prices, the site's updates, the alerts or the daily report stop on a trading day, and when they
   are back. `migrations/20261223_alerts_watchdog.sql` creates the job and says how to set the owner. Deploy it like `alerts`.
+  It also speaks up when the weekly backup (`BACKUP.md`) is more than nine days old.
   Its last look is `select * from alert_state where key = 'health'`. It runs on Supabase, so it cannot report Supabase itself being down.
   Rules are tested by `node test/watchdog-test.mjs`.
