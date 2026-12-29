@@ -12,7 +12,7 @@ const UA = 'Mozilla/5.0 (compatible; MarketPulse news reader)';
 export async function loadSiteFeed() {
   const src = await readFile(new URL('../apps-script/SiteFeed.gs', import.meta.url), 'utf8');
   const ctx = vm.createContext({});
-  vm.runInContext(`${src}\n;this.__api = { SITEFEED, sfParseFeed_, sfDecode_ };`, ctx);
+  vm.runInContext(`${src}\n;this.__api = { SITEFEED, sfParseFeed_, sfDecode_, sfIsNews_, sfOrder_ };`, ctx);
   return ctx.__api;
 }
 
@@ -29,16 +29,16 @@ async function getText(url, timeout = 15000) {
 const titleKey = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 70);
 
 /** Fetch every feed, de-duplicate, add og:image where missing. getter(url) -> Promise<string>. */
-export async function buildNews({ getter = getText, api } = {}) {
+export async function buildNews({ getter = getText, api, now = Date.now() } = {}) {
   api ||= await loadSiteFeed();
-  const { SITEFEED, sfParseFeed_, sfDecode_ } = api;
+  const { SITEFEED, sfParseFeed_, sfDecode_, sfIsNews_, sfOrder_ } = api;
   const feeds = SITEFEED.FEEDS;
   const res = await Promise.allSettled(feeds.map((f) => getter(f.url)));
   const all = []; const spare = []; const seen = new Set(); const errors = [];
   res.forEach((r, i) => {
     const f = feeds[i];
     if (r.status !== 'fulfilled') { errors.push(`${f.name || f.cat}: ${r.reason?.message || r.reason}`); return; }
-    const items = sfParseFeed_(r.value, f);
+    const items = sfParseFeed_(r.value, f).filter((x) => sfIsNews_(x, now));
     if (!items.length) errors.push(`${f.name || f.cat}: no items`);
     let n = 0;
     for (const it of items) {
@@ -58,6 +58,6 @@ export async function buildNews({ getter = getText, api } = {}) {
     const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
     if (og) x.image = sfDecode_(og[1]);
   }));
-  all.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  sfOrder_(all);
   return { ok: true, v: 'news', fetchedAt: new Date().toISOString(), items: all.slice(0, SITEFEED.NEWS_MAX), errors };
 }

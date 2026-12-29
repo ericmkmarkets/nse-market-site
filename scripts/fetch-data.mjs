@@ -29,6 +29,8 @@ import { bondList } from './bond-list.mjs';
 import { buildTrades } from './bond-trades.mjs';
 import { applyCoins, coinGeckoUrl, fillFromHistory, indexCloses, keepNewer } from './gaps.mjs';
 import { buildDisclosures } from './disclosures.mjs';
+import { readStored } from './stored.mjs';
+import { cleanBreadth, isBreadthPoint } from './breadth.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
 const SHEET_ID = process.env.SHEET_ID || '';
@@ -214,6 +216,9 @@ export function normalizeQuotes(headers, rows) {
 }
 
 // ---------- sheet sections ----------
+/** The sheet's own fault messages ("LOGIN LOCKED - fix password") are for its owner, not for a public file. */
+export const feedText = (t) => (t && /lock|login|password|credential|error|fail|expired/i.test(t) ? 'Paused' : t);
+
 async function sheetStatus() {
   const g = await gviz('Dashboard', 'A1:B12');
   const map = {};
@@ -225,7 +230,7 @@ async function sheetStatus() {
     reason: map['Reason'] || null,
     session: map['Session phase'] || null,
     lastPull: map['Last live pull'] || null,
-    feed: map['Feed status'] || null,
+    feed: feedText(map['Feed status'] || null),
     lastArchived: map['Last archived day'] || null,
   };
 }
@@ -349,7 +354,8 @@ async function sheetIndices() {
     .filter((r) => r.name && r.level !== null);
 }
 
-async function sheetHistory(keep = 60) {
+export async function sheetHistory(keep = 60, io = { gviz, readColA }) {
+  const { gviz, readColA } = io;
   const colA = await readColA('Hist_Price', 400);
   const h = colA.findIndex((s) => /closing price/i.test(s));
   if (h < 0) return null;
@@ -360,12 +366,17 @@ async function sheetHistory(keep = 60) {
   let end = h + 1; while (end < colA.length && colA[end]) end++;
   if (!cols.length || end <= h + 1) return null;
   const firstCol = colLetter(cols[0]); const lastCol = colLetter(cols[cols.length - 1]);
-  const data = await gviz('Hist_Price', `${firstCol}${h + 2}:${lastCol}${end}`);
-  const series = {};
-  colA.slice(h + 1, end).forEach((sym, k) => {
-    if (!sym) return;
-    series[sym] = cols.map((ci) => cellNum(data[k]?.[ci - cols[0]] ?? null));
-  });
+  // Google drops the row of a share with no price in the whole range, so rows are matched by ticker, not by position
+  const syms = colA.slice(h + 1, end); let rows;
+  try {
+    const g = await gviz('Hist_Price', `A${h + 2}:${lastCol}${end}`, `select A,${cols.map((ci) => `\`${colLetter(ci)}\``).join(',')}`);
+    rows = new Map(g.map((r) => [cellText(r[0]), r.slice(1)]));
+  } catch (e) {
+    const g = await gviz('Hist_Price', `${firstCol}${h + 2}:${lastCol}${end}`);
+    if (g.length !== syms.length) throw new Error(`Hist_Price: query failed (${e.message}) and the plain read returned ${g.length} of ${syms.length} rows`);
+    rows = new Map(syms.map((x, k) => [x, cols.map((ci) => g[k]?.[ci - cols[0]] ?? null)]));
+  }
+  const series = Object.fromEntries(syms.map((x) => [x, cols.map((_, j) => cellNum(rows.get(x)?.[j] ?? null))]));
   return { dates: cols.map((ci) => cellText(hdr[ci])), series };
 }
 
@@ -569,9 +580,7 @@ function eatDay(d = new Date()) { return new Date(d.getTime() + 3 * 3600e3).toIS
 const SECTOR_FALLBACK = { QMRT: 'Commercial & Services', DNTE: 'Global Depository Receipts', WSAB: 'Exchange Traded Funds', TRFC: 'Real Estate Investment Trusts', LAPR: 'Real Estate Investment Trusts', ALP: 'Real Estate Investment Trusts' };
 
 // ---------- official closes ----------
-async function officialCloses(eq, hist, status) {
-  let store = null;
-  if (PAGES_URL) { try { store = await getJSON(`${PAGES_URL}/data/official.json?ts=${Date.now()}`, { timeout: 15000 }); } catch {} }
+async function officialCloses(eq, hist, status, store) {
   const order = numericDateOrder(hist?.dates || []);
   const days = (hist?.dates || []).map((d) => normDate(d, order).slice(0, 10)).filter((d) => d >= '2026-12-10'); // earlier days come from Refinitiv, which already holds the VWAP
   const feedDay = String(eq?.asOf || '').slice(0, 10);
@@ -593,6 +602,8 @@ async function main() {
     catch (e) { warn(`${name}: ${e.message}`); out.errors.push({ section: name, message: e.message }); return null; }
   };
 
+  // read first: without its own record of official closes the build stops, and the live site stays as it is
+  const store = PAGES_URL && SHEET_ID ? await readStored({ get: () => getJSON(`${PAGES_URL}/data/official.json?ts=${Date.now()}`, { timeout: 15000 }), siteUp: async () => !!(await previousSnapshot()) }) : null;
   const vault = process.env.HISTORY_URL ? await step('history store', () => openVault({ url: process.env.HISTORY_URL, getJSON, hide: sources.hideHistoryFrom, log })) : null;
   if (SHEET_ID) {
     dashboardFingerprint = await step('fingerprint', () => fingerprint('Dashboard'));
@@ -605,7 +616,7 @@ async function main() {
     if (fund.kept.length) warn(`fundamentals: no new ${fund.kept.join(', ')}, kept those of ${fund.asOf}`);
     const hist = await step('history', () => sheetHistory(60));
     // Official closes (VWAP) from the NSE daily price list, see pricelist.mjs. The feed only knows the last trade.
-    const official = await step('official closes', () => officialCloses(eq, hist, out.status));
+    const official = await step('official closes', () => officialCloses(eq, hist, out.status, store));
     applyToSeries(hist, official);
     out.historyIndex = await step('history files', () => buildHistory({ gviz, readColA, cellText, cellNum, colLetter, getJSON, sectors, outDir: join(dirname(OUT), 'history'), pagesUrl: PAGES_URL, log, official, vault }))
       .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
@@ -750,8 +761,9 @@ async function main() {
   const eqRows = out.sections.equities?.rows || [];
   const today = eatDay();
   // and the last finished session, which the site shows until the new day has a line of its own
-  let intraday = prev?.intraday?.day === today ? prev.intraday : { day: today, points: [], last: lastSession(prev?.intraday) };
-  if (eqRows.length && out.status?.lastPull && /OPEN/i.test(out.status?.dayStatus || '')) {
+  const kept = cleanBreadth(prev?.intraday);
+  const intraday = kept?.day === today ? kept : { day: today, points: [], last: lastSession(kept) };
+  if (eqRows.length && isBreadthPoint({ t: out.status?.lastPull }, today) && /OPEN/i.test(out.status?.dayStatus || '')) {
     const v = eqRows.map((r) => r.pct).filter((x) => x !== null);
     const pt = { t: out.status.lastPull, ew: +(v.reduce((a, b) => a + b, 0) / (v.length || 1)).toFixed(3), adv: v.filter((x) => x > 0).length, dec: v.filter((x) => x < 0).length, unch: v.filter((x) => x === 0).length };
     const last = intraday.points[intraday.points.length - 1];

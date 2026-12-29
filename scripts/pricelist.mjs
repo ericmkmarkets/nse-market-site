@@ -264,7 +264,10 @@ const RECHECK_MS = 36 * 3600e3;
 export async function updateOfficial({ store, days, feed, max = 3, log = () => {}, warn = () => {}, getPdf = fetchPdf, read = readPriceList, stat = async () => null, now = Date.now() }) {
   const out = store?.schema === 1 ? store : { schema: 1, days: {} };
   let changed = false, tried = 0;
-  for (const day of [...days].sort().slice(-12)) {
+  // a list that could not be read is tried again after the others, so it never holds up a newer one
+  const missed = out.missed || {}; const queue = [...days].sort().slice(-12).sort((a, b) => !!missed[a] - !!missed[b] || (a < b ? -1 : 1));
+  for (const day of queue) {
+    let counted = false;
     if (tried >= max) continue;
     try {
       const have = out.days[day]?.url ? out.days[day] : null;
@@ -275,7 +278,7 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
       }
       const f = await getPdf(listUrl(day));
       if (!f) { log(`price list ${day}: not posted yet`); continue; }
-      tried++;
+      tried++; counted = true;
       const r = await read(f.pdf, { log });
       const pd = dayBefore(out.days, day); const adjacent = pd && days.includes(pd) && !days.some((d) => d > pd && d < day);
       const prev = adjacent ? closesOf(out.days[pd]) : {};
@@ -288,9 +291,11 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
       if (v.rejected.length) log(`price list ${day}: left out ${v.rejected.join('; ')}`);
       const old = out.days[day]?.rows || {}; for (const [s, x] of Object.entries(old)) { if (!v.rows[s]) v.rows[s] = x; }
       out.days[day] = { url: listUrl(day), publishedAt: f.publishedAt, readAt: new Date().toISOString(), idx: r.idx, ...r.totals, ...(r.acts?.length ? { acts: r.acts } : {}), rows: v.rows, susp: Object.entries(r.raw).filter(([s, x]) => x.status === 's' && !x.vol && LISTED[s]).map(([s]) => s) };
-      changed = true; log(`price list ${day}: ${n} closes, ${Object.keys(r.idx).length} indices`);
-    } catch (e) { tried++; warn(`price list ${day}: ${e.message}`); }
+      delete missed[day]; changed = true; log(`price list ${day}: ${n} closes, ${Object.keys(r.idx).length} indices`);
+    } catch (e) { if (!counted) tried++; missed[day] = (missed[day] || 0) + 1; warn(`price list ${day}: ${e.message}`); }
   }
+  for (const d of Object.keys(missed)) if (!queue.includes(d)) delete missed[d];
+  if (Object.keys(missed).length) out.missed = missed; else delete out.missed;
   if (fillFromNext(out, days)) changed = true;
   if (feed?.regular && confirmWithFeed(out, days, feed, log)) changed = true;
   const all = Object.keys(out.days).sort(); for (const d of all.slice(0, -KEEP_DAYS)) { out.days[d].rows = {}; } // old days keep only index levels and market totals
