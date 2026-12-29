@@ -65,3 +65,4 @@ jobs:
       - run: node test/us-test.mjs
       - run: node test/fundamentals-test.mjs
       - run: node test/gaps-test.mjs
+      - run: node test/official-add-test.mjs
