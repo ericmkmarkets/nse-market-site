@@ -299,13 +299,28 @@ export function confirmWithFeed(out, days, feed, log = () => {}) {
   return changed;
 }
 
-/** After the list is out, a day's price is the official close; the last trade is kept as `last`. */
+/** Trading days after the last one the sheet knows of (its feed or archive can stop, 28 and 29 Dec 2026), up to `now`.
+ *  The newest day counts from 15:20 EAT. `holiday(day)` names a public holiday; other closed days have no list to read. */
+export function daysSince(last, now, holiday = () => null) {
+  const eat = new Date(now + 3 * 3600e3); const end = eat.toISOString().slice(0, 10); const late = eat.getUTCHours() * 60 + eat.getUTCMinutes() >= 15 * 60 + 20;
+  const out = []; if (!last) return out;
+  for (let t = Date.parse(last) + 86400e3; ; t += 86400e3) {
+    const d = new Date(t).toISOString().slice(0, 10); if (d > end || (d === end && !late)) return out.slice(-7);
+    if (![0, 6].includes(new Date(t).getUTCDay()) && !holiday(d)) out.push(d);
+  }
+}
+
+/** After the list is out, a day's price is the official close; the last trade is kept as `last`.
+ *  When the feed stopped on an earlier day, the newest list gives the prices and the date. */
 export function applyToEquities(section, store) {
   if (section?.rows) section.suspended = suspendedNow(store).map((x) => ({ ...x, sec: section.rows.find((r) => r.s === x.s)?.sec || x.sec || 'Other' }));
-  const day = String(section?.asOf || '').slice(0, 10); const rec = store?.days?.[day]; if (!rec?.url) return false;
+  const feedDay = String(section?.asOf || '').slice(0, 10); if (!feedDay) return false;
+  const newest = Object.keys(store?.days || {}).filter((d) => store.days[d].url && Object.keys(store.days[d].rows || {}).length >= 45).sort().pop();
+  const day = newest > feedDay ? newest : feedDay; const rec = store?.days?.[day]; if (!rec?.url) return false;
+  if (day > feedDay) { section.feedAsOf = section.asOf; section.asOf = `${day} 15:00:00 EAT`; section.updatedAt = rec.publishedAt || rec.readAt || section.updatedAt; }
   for (const r of section.rows) {
     const o = rec.rows[r.s]; if (!o) continue;
-    const pc = o[1] > 0 ? o[1] : r.pc; r.last = r.p; r.p = o[0]; if (o[4] !== null) r.vol = o[4];
+    const pc = o[1] > 0 ? o[1] : r.pc; if (day === feedDay) r.last = r.p; r.p = o[0]; if (o[4] !== null) r.vol = o[4];
     if (pc > 0) { r.pc = pc; r.c = +(o[0] - pc).toFixed(4); r.pct = +((o[0] / pc - 1) * 100).toFixed(4); }
   }
   section.official = { day, publishedAt: rec.publishedAt || null };

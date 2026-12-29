@@ -81,3 +81,18 @@ assert.deepEqual(names(sus), ['ARM', 'CABL', 'DCON', 'KQ', 'MSC', 'TCL']);
 assert.deepEqual(suspendedNow(sus)[0], { s: 'ARM', name: 'ARM Cement Plc', sec: 'Construction & Allied', p: 5.55 });
 const secS = { asOf: '2027-01-05 10:00:00 EAT', rows: [{ s: 'KQ', sec: 'Commercial & Services', p: 5 }] }; applyToEquities(secS, sus);
 assert.equal(secS.suspended.find((x) => x.s === 'KQ').sec, 'Commercial & Services'); // listed even before the day's price list is out
+
+// the sheet stopped (login locked 28 Dec 2026, 09:55): later lists are still looked for, and the newest one gives the prices
+const { daysSince } = await import('../scripts/pricelist.mjs'); await import('../site/assets/js/nse-days.js');
+const hol = globalThis.MPDays.holiday; const at = (s) => Date.parse(`${s}+03:00`);
+assert.deepEqual(daysSince('2026-12-28', at('2026-12-29T19:00'), hol), ['2026-12-29']);
+assert.deepEqual(daysSince('2026-12-28', at('2026-12-29T15:19'), hol), []);
+assert.deepEqual(daysSince('2026-12-29', at('2026-12-29T19:00'), hol), []);
+assert.deepEqual(daysSince('2026-12-23', at('2027-01-04T10:00'), hol), ['2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']); // Christmas, weekends and New Year left out
+assert.deepEqual(daysSince('', at('2026-12-29T19:00'), hol), []);
+const flat = (p) => Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`X${i}`, [p, p - 1, p, p, 10, 1]]));
+const late = { days: { '2026-12-28': { url: 'a', publishedAt: '2026-12-28T12:30:00.000Z', rows: flat(10) }, '2026-12-29': { url: 'b', publishedAt: '2026-12-29T12:30:28.000Z', rows: flat(11) }, '2026-12-30': { url: 'c', rows: {} } } };
+const stuck = { asOf: '2026-12-28 09:54:44 EAT', rows: [{ s: 'X1', p: 9.5, pc: 9 }] }; assert.equal(applyToEquities(stuck, late), true);
+assert.equal(stuck.feedAsOf, '2026-12-28 09:54:44 EAT'); // the watchdog still sees that the feed stopped
+assert.deepEqual([stuck.asOf, stuck.updatedAt, stuck.official.day, stuck.rows[0].p, stuck.rows[0].pc, stuck.rows[0].last], ['2026-12-29 15:00:00 EAT', '2026-12-29T12:30:28.000Z', '2026-12-29', 11, 10, undefined]);
+const live = { asOf: '2026-12-31 10:00:00 EAT', rows: [{ s: 'X1', p: 12, pc: 11 }] }; assert.equal(applyToEquities(live, late), false); assert.equal(live.rows[0].p, 12);

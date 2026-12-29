@@ -33,7 +33,7 @@ export function health({ now, snap, holiday, lastRun, lastDailyAt, backup, daily
   else judge('timer', now - built <= 40 * MIN, 'The website has stopped updating', `Its last update was at ${when(built, now)}. Check the refresh timer and the last site build on GitHub.`);
 
   // Compared with the build time, not with now, so that a stopped timer is not reported as stopped prices too
-  const close = at(closeMin(t.date)); const pulled = sheetTime(snap?.sections?.equities?.asOf);
+  const close = at(closeMin(t.date)); const pulled = sheetTime(snap?.sections?.equities?.feedAsOf || snap?.sections?.equities?.asOf); // feedAsOf: official closes replaced a stopped feed's prices
   if (part.timer && built >= at(10 * 60)) {
     judge('prices', Math.min(built, close) - pulled <= 25 * MIN, 'NSE prices have stopped updating', `The last prices are from ${when(pulled, now)}. Check the DigiTrader feed in the Google Sheet.`);
   }
