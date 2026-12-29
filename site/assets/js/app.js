@@ -400,7 +400,7 @@
       const list = rows.filter(match);
       if (eqState.view === 'heat') { const known = new Set(rows.map((r) => r.s)); view.innerHTML = heatmap([...list, ...(S.suspended || []).filter((r) => !known.has(r.s) && match(r))], new Set((S.suspended || []).map((r) => r.s))); view.classList.remove('in'); observe(view); return; }
       if (eqState.view === 'perf' && window.MPRisk) {
-        MPRisk.performance(d, list, riskTools).then((html) => { if (eqState.view === 'perf') { view.innerHTML = html; view.classList.add('in'); } }, () => { view.innerHTML = '<div class="empty">The price history could not be loaded.</div>'; });
+        const show = () => MPRisk.performance(d, list, riskTools).then((html) => { if (eqState.view === 'perf') { view.innerHTML = html; view.classList.add('in'); } }, () => { if (eqState.view === 'perf') MPRetry(view, 'The price history could not be loaded. Check the connection.', show); }); show();
         return;
       }
       const cols = [['s', 'Ticker', 'l'], ['sec', 'Sector', 'l hide-sm'], ['p', 'Price'], ['c', 'Chg', 'hide-sm'], ['pct', '% Chg', '', 'desc'], ['h', `${(S.histDates || []).length || ''}D trend`, 'hide-sm nosort'], ['mc', 'Mkt cap', 'hide-sm'], ['pe', 'P/E', 'hide-sm'], ['dy', 'Div yld', 'hide-sm']];
@@ -733,6 +733,7 @@
       s.src = `${url}${url.includes('?') ? '&' : '?'}callback=${cb}`; document.head.append(s);
     });
   }
+  const web = (u) => (/^https?:\/\//i.test(u || '') ? u : ''); // what a feed calls a link must be a web address
   async function feed(params) {
     const url = `${CFG.feedUrl}?${params}&t=${Date.now()}`;
     try { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return await r.json(); }
@@ -829,9 +830,10 @@
     const used = {}; const stock = (x) => { const p = NEWS_PHOTOS[x.cat] || NEWS_PHOTOS['Kenya business']; const n = used[x.cat] = (used[x.cat] ?? -1) + 1; return `<img class="ni" src="${photo(p[n % p.length], 400)}" alt="" loading="lazy">`; };
     grid.innerHTML = list.map((x, i) => {
       const pub = x.published ? new Date(x.published) : null;
-      return `<a class="news-card" style="--i:${i}" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">
-        <span class="nb"><h2>${esc(x.title)}</h2>${x.summary ? `<p>${esc(x.summary.length > 160 ? x.summary.slice(0, 157) + '…' : x.summary)}</p>` : ''}<span class="nmeta"><b>${esc(x.source || '')}</b><span>${esc(x.cat || 'Markets')}</span><span>${pub && !isNaN(pub) ? ago(pub) : ''}</span></span></span>${x.image ? `<img class="ni" src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : stock(x)}</a>`;
+      return `<a class="news-card" style="--i:${i}" href="${esc(web(x.link) || '#news')}" target="_blank" rel="noopener noreferrer">
+        <span class="nb"><h2>${esc(x.title)}</h2>${x.summary ? `<p>${esc(x.summary.length > 160 ? x.summary.slice(0, 157) + '…' : x.summary)}</p>` : ''}<span class="nmeta"><b>${esc(x.source || '')}</b><span>${esc(x.cat || 'Markets')}</span><span>${pub && !isNaN(pub) ? ago(pub) : ''}</span></span></span>${web(x.image) ? `<img class="ni" src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : stock(x)}</a>`;
     }).join('') || '<div class="empty">No stories in this category.</div>';
+    grid.querySelectorAll('img[referrerpolicy]').forEach((i) => i.addEventListener('error', () => i.remove()));
     grid.classList.remove('in'); observe(grid);
   }
 
@@ -945,7 +947,7 @@
       if (!r.ok) throw new Error(r.status);
       d = await r.json();
     } catch (e) {
-      if (first) { $('#stampSub').textContent = 'Could not load data yet. Retrying every minute.'; document.querySelectorAll('[data-body]').forEach((b) => (b.innerHTML = '<div class="empty">No data yet.</div>')); loaded(); }
+      if (first) { $('#stampSub').textContent = 'Could not load data yet. Retrying every minute.'; document.querySelectorAll('[data-body]').forEach((b) => MPRetry(b, 'The figures have not arrived. Check the connection.', () => load(true))); loaded(); }
       return;
     }
     if (d.generatedAt === lastGen) { renderHero(merged()); return; }

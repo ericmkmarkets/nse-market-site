@@ -27,7 +27,7 @@ window.MPCompany = (() => {
   /** Draws a section when it is on screen; hidden sections wait until they are opened. */
   function section(el, file, draw) {
     const go = async () => {
-      let d; try { d = await get(file); } catch { if (!shown.has(el)) el.innerHTML = '<div class="empty">This list could not be loaded. Check the connection and open the section again.</div>'; return; }
+      let d; try { d = await get(file); } catch { if (!shown.has(el)) window.MPRetry(el, 'This list could not be loaded. Check the connection.', go); return; }
       const v = `${d.checkedAt}|${d.rows.length}|${today()}`; if (shown.get(el) === v) return; shown.set(el, v); draw(el, d);
     };
     if (el.closest('.sec')?.classList.contains('open')) return go();

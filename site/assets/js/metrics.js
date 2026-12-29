@@ -71,7 +71,8 @@
       const vol = Math.sqrt(vr / (n - 1) * 52) * 100, rf = cash(steps); const span = (Date.parse(d[steps[n]]) - Date.parse(d[steps[0]])) / (365.25 * DAY);
       const sdT = Math.sqrt(rt.reduce((a, x) => a + (x - mean(rt)) ** 2, 0) / (n - 1) * 52) * 100;
       const days = d.slice(steps[0], steps[n] + 1).map((_, i) => v[steps[0] + i]);
-      return { ret: (total[n] ** (1 / span) - 1) * 100, priceRet: ((p[n] / p[0]) ** (1 / span) - 1) * 100, vol, beta: vm ? cov / vm : null, fit: vm && vr ? cov * cov / (vm * vr) : null, fall: fall(days), sharpe: sdT > 0 && rf !== null ? (mean(rt) * 5200 - rf) / sdT : null, traded: r.filter((x) => Math.abs(x) > 1e-4).length / n * 100, rf, from: d[steps[0]], to: d[steps[n]] };
+      const traded = r.filter((x) => Math.abs(x) > 1e-4).length / n * 100; const thin = s !== null && traded < 25; // a price that seldom moves says nothing about the market
+      return { thin, ret: (total[n] ** (1 / span) - 1) * 100, priceRet: ((p[n] / p[0]) ** (1 / span) - 1) * 100, vol, beta: vm && !thin ? cov / vm : null, fit: vm && vr && !thin ? cov * cov / (vm * vr) : null, fall: fall(days), sharpe: sdT > 0 && rf !== null && !thin ? (mean(rt) * 5200 - rf) / sdT : null, traded, rf, from: d[steps[0]], to: d[steps[n]] };
     }
     /** growth of 100, dividends included, week by week, for a comparison chart */
     function lines(list, years) {

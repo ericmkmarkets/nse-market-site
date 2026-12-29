@@ -233,11 +233,12 @@
   function openPortfolio() {
     if (!root) buildRoot();
     $('#navDropdown')?.classList.remove('open');
-    if (!S.open) { S.open = true; root.hidden = false; document.body.classList.add('pf-on'); requestAnimationFrame(() => root.classList.add('show')); if (location.hash !== '#portfolio') history.pushState(null, '', '#portfolio'); }
+    if (!S.open) { S.from = window.scrollY; S.open = true; root.hidden = false; document.body.classList.add('pf-on'); requestAnimationFrame(() => root.classList.add('show')); if (location.hash !== '#portfolio') history.pushState(null, '', '#portfolio'); }
     start();
   }
   function closePortfolio() {
     S.open = false; root.classList.remove('show'); document.body.classList.remove('pf-on');
+    const back = S.from || 0; if (window.scrollY !== back) window.scrollTo({ top: back, behavior: 'instant' }); // where the page was before
     closeModal(); setTimeout(() => { if (!S.open) root.hidden = true; }, reduceMotion ? 0 : 320);
     if (location.hash === '#portfolio') history.pushState(null, '', location.pathname + location.search.replace(/([?&])pf=1&?/, '$1').replace(/\?$/, ''));
   }

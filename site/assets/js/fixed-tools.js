@@ -60,7 +60,18 @@
   }
   const quote = () => (S.quote === null ? defaultQuote() : num(S.quote));
 
-  const field = (name, label, value, attrs = 'inputmode="decimal"') => `<label class="fx-f"><span>${label}</span><input class="input" name="${name}" value="${esc(value)}" autocomplete="off" ${attrs}></label>`;
+  /** What is wrong with a box, or '' */
+  function wrong(name) {
+    const n = (v) => /^[\d,.\s]+%?$/.test(String(v).trim()) && num(v) !== null; const last = theBond()?.maturity;
+    if (name === 'face') return num(S.face) > 0 ? '' : 'Type an amount above zero, such as 100,000.';
+    if (name === 'rate') { const x = S.rate; return x === null ? (billRate() > 0 ? '' : 'Type the rate from the auction, such as 8.8.') : !n(x) || !(num(x) > 0) ? 'Type the rate as a number, such as 8.8.' : num(x) >= 100 ? 'A rate this high is not possible. Check the decimal point.' : ''; }
+    if (name === 'inflation') return S.inflation === null || S.inflation === '' ? '' : !/^-?[\d.,\s]+%?$/.test(S.inflation.trim()) || num(S.inflation) === null ? 'Type inflation as a number, such as 4.5.' : Math.abs(num(S.inflation)) >= 100 ? 'Check the decimal point.' : '';
+    if (name === 'quote') { const x = S.quote, y = S.by === 'yield'; return x === null ? (quote() > 0 ? '' : `Type the ${S.by}: no recent one is known for this bond.`) : !n(x) || !(num(x) > 0) ? `Type the ${S.by} as a number, such as ${y ? '13.5' : '98.25'}.` : y && num(x) >= 100 ? 'A yield this high is not possible. Check the decimal point.' : !y && num(x) > 1000 ? 'The price is per 100 of face value, such as 98.25.' : ''; }
+    if (name === 'settle') { const d = S.settle || today(); return last && d >= last ? `This bond ends on ${day(last)}. Choose an earlier day.` : d < '2010-01-01' ? 'Choose a day after 2010.' : ''; }
+    return '';
+  }
+  const boxes = () => (S.mode === 'bill' ? ['face', 'rate', 'inflation'] : ['face', 'quote', 'settle', 'inflation']);
+  const field = (name, label, value, attrs = 'inputmode="decimal"') => `<label class="fx-f"><span>${label}</span><input class="input" name="${name}" value="${esc(value)}" autocomplete="off" aria-describedby="fx-${name}-no" ${attrs}><small class="fx-no" id="fx-${name}-no" role="status"></small></label>`;
   const seg = (name, now, opts, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([k, t]) => `<button type="button" data-fx-${name}="${k}" class="${k === now ? 'on' : ''}" aria-pressed="${k === now}">${t}</button>`).join('')}</div>`;
   const show3 = (x, d = 3) => (isNum(x) ? String(+x.toFixed(d)) : '');
   function form() {
@@ -76,17 +87,16 @@
   }
   const row = (k, v, cls = '') => `<div${cls ? ` class="${cls}"` : ''}><dt>${k}</dt><dd>${v}</dd></div>`;
   function answer() {
-    const face = num(S.face), inf = inflation();
-    if (!(face > 0)) return '<p class="empty">Enter a face value.</p>';
+    const bad = boxes().filter((k) => k !== 'inflation' && wrong(k)); if (bad.length) return '<p class="empty">The answer appears once the marked box is right.</p>';
+    const face = num(S.face), inf = wrong('inflation') ? null : inflation();
     let r, rows, net, notes = [];
     if (S.mode === 'bill') {
-      const rate = billRate(), days = +S.tenor; if (!(rate > 0)) return '<p class="empty">Enter a rate.</p>';
+      const rate = billRate(), days = +S.tenor;
       r = B.bill({ face, rate, days }); net = r.netYield;
       rows = row('You pay', kes(r.cost)) + row(`You receive after ${days} days`, kes(face)) + row('Interest', kes(r.interest)) + row('Tax on interest, 15%', `− ${kes(r.tax)}`) + row('Interest you keep', kes(r.net), 'fx-sum');
       if (face < 50000) notes.push('The Central Bank sells bills from KES 50,000 of face value.');
     } else {
       const b = theBond(), q = quote(); if (!b) return '<p class="empty">Choose a bond.</p>';
-      if (!(q > 0)) return `<p class="empty">Enter a ${S.by}.</p>`;
       const tax = B.taxRate(b.issue), terms = { coupon: b.coupon, maturity: b.maturity, settle: S.settle || today(), tax };
       r = B.bond({ ...terms, [S.by]: q, parts: b.parts });
       if (!r) return '<p class="empty">No answer for these figures. Check the price and the date.</p>';
@@ -121,7 +131,8 @@
     });
     const box = el.querySelector('#fxCalc'); if (!box) return;
     const f = box.querySelector('form'), out = box.querySelector('.fx-out');
-    const redraw = (focus) => { f.innerHTML = form(); out.innerHTML = answer(); if (focus) f.querySelector(focus)?.focus(); };
+    const check = () => boxes().forEach((k) => { const i = f.elements[k], t = i && f.querySelector(`#fx-${k}-no`), w = wrong(k); if (!i) return; i.toggleAttribute('aria-invalid', !!w); if (w) i.setAttribute('aria-invalid', 'true'); if (t.textContent !== w) t.textContent = w; }); check();
+    const redraw = (focus) => { f.innerHTML = form(); out.innerHTML = answer(); check(); if (focus) f.querySelector(focus)?.focus(); };
     f.addEventListener('submit', (e) => e.preventDefault());
     box.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -137,7 +148,7 @@
       if (name === 'issue') { S.issue = value; S.quote = null; redraw('[name="issue"]'); return; }
       if (name === 'face') S.face = value.replace(/[^\d.]/g, ''); else if (name === 'settle') S.settle = value || null; else if (name in S) S[name] = value.trim() === '' ? '' : value;
       if (name === 'quote') f.querySelector('.fx-hint')?.remove();
-      out.innerHTML = answer();
+      out.innerHTML = answer(); check();
     });
     f.addEventListener('focusout', (e) => { if (e.target.name === 'face' && num(S.face)) e.target.value = nf(num(S.face), num(S.face) % 1 ? 2 : 0); });
   }
