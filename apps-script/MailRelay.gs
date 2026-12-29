@@ -6,6 +6,7 @@
  *   On-demand report "Generate report now" on the website -> Supabase edge function "reports" -> doPost ->
  *                    mpRunQueue_: builds a fresh PDF, e-mails it, and puts it in the person's account.
  *   mail.send        plain e-mail for other edge functions (market alerts).
+ *   backup.save      weekly copy of the website's accounts and portfolios, kept in a private Drive folder.
  *
  * Install once: see apps-script/MAIL_RELAY_INSTALL.md (paste, two one-line edits, new version, run mpSetup).
  * Holdings never touch this workbook's sheets: the portfolio part arrives ready made for each e-mail.
@@ -13,6 +14,7 @@
  */
 var MP_CFG = {
   API: 'https://gxevlmvpeydjoxwcyxuk.supabase.co/functions/v1/reports',
+  BACKUP_FOLDER: 'Market Pulse backups (private)', BACKUP_KEEP: 8,   // weekly copies; the privacy notice on the website depends on this
   BUILD_MAX_MS: 6 * 60000                     // a script can't run longer than 6 minutes, so an older build lock is dead
 };
 
@@ -47,6 +49,7 @@ function mpRoute_(e) {
     else if (b.mp === 'ping') out = { ok: true };
     else if (b.mp === 'mail.send') out = mpMailSend_(b);
     else if (b.mp === 'report.run') out = mpRunQueue_();
+    else if (b.mp === 'backup.save') out = mpBackupSave_(b);
     else out = { ok: false, error: 'unknown action' };
   } catch (err) { log_('WARN', 'Mail relay ' + b.mp + ': ' + err.message); out = { ok: false, error: String(err.message || err) }; }
   out.mp = 1;
@@ -68,6 +71,34 @@ function mpMailSend_(b) {
   var opt = { name: 'NSE Market Pulse' }; if (b.html) opt.htmlBody = String(b.html);
   GmailApp.sendEmail(to, String(b.subject).slice(0, 200), String(b.text || 'Open this e-mail in an app that shows HTML.'), opt);
   return { ok: true };
+}
+
+/* ---------------------------------------------------------------- weekly backup */
+function mpSha_(bytes) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join('');
+}
+
+function mpBackupFolder_() {
+  var p = PropertiesService.getScriptProperties(), id = p.getProperty('MP_BACKUP_FOLDER_ID'), d = null;
+  if (id) { try { d = DriveApp.getFolderById(id); if (d.isTrashed()) d = null; } catch (e) { d = null; } }
+  if (!d) { d = DriveApp.createFolder(MP_CFG.BACKUP_FOLDER); p.setProperty('MP_BACKUP_FOLDER_ID', d.getId()); }
+  // These files hold other people's data, so nothing is saved where anyone but the owner can look.
+  if (d.getSharingAccess() !== DriveApp.Access.PRIVATE || d.getEditors().length || d.getViewers().length) throw new Error('the backup folder in Google Drive is shared. Make it private again.');
+  return d;
+}
+
+/** Saves one copy, reads it back, and only then lets go of the oldest ones (Drive's bin empties after 30 days). */
+function mpBackupSave_(b) {
+  var name = String(b.name || ''), ours = /^Market_Pulse_backup_\d{4}-\d\d-\d\d\.sql$/;
+  if (!ours.test(name) || !b.content) return { ok: false, error: 'a file name and its content are needed' };
+  var d = mpBackupFolder_(), f = d.createFile(Utilities.newBlob(String(b.content), 'text/plain', name)), sha = mpSha_(f.getBlob().getBytes());
+  if (sha !== b.sha) { f.setTrashed(true); return { ok: false, error: 'the saved file does not match what was sent' }; }
+  var old = [], it = d.getFiles(), x;
+  while (it.hasNext()) { x = it.next(); if (x.getId() !== f.getId() && ours.test(x.getName())) old.push(x); }
+  old = old.filter(function (o) { if (o.getName() !== name) return true; o.setTrashed(true); return false; });   // a second copy on the same day replaces the first
+  old.sort(function (a, c) { return a.getName() < c.getName() ? 1 : -1; });
+  old.slice(MP_CFG.BACKUP_KEEP - 1).forEach(function (o) { o.setTrashed(true); });
+  return { ok: true, sha: sha, kept: Math.min(old.length + 1, MP_CFG.BACKUP_KEEP) };
 }
 
 /* ---------------------------------------------------------------- one build at a time */

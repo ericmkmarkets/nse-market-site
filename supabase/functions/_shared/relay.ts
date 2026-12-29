@@ -3,7 +3,7 @@
 // deno-lint-ignore-file no-explicit-any
 export type RelayResult = { ok: boolean; error?: string; [k: string]: any };
 
-export async function relay(db: any, action: 'ping' | 'mail.send' | 'report.run', payload: Record<string, unknown> = {}, timeoutMs = 140_000): Promise<RelayResult> {
+export async function relay(db: any, action: 'ping' | 'mail.send' | 'report.run' | 'backup.save', payload: Record<string, unknown> = {}, timeoutMs = 140_000): Promise<RelayResult> {
   const { data } = await db.from('mail_relay').select('url,secret').eq('id', 1).maybeSingle();
   if (!data?.url || !data?.secret) return { ok: false, error: 'not_connected' };
   return ask(data.url, data.secret, action, payload, timeoutMs);
