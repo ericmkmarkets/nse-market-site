@@ -35,6 +35,7 @@ const MKT_CFG = {
   HIST_HOUR: 4,                 // rebuild Mkt_History once a day after 04:00 EAT
   CRYPTO_TOP: 15,
   YAHOO_COIN: { HYPE: 'HYPE32196-USD', USDS: 'USDS33039-USD' },   // coins Yahoo lists under another ticker than SYM-USD
+  NSE_INDICES: false,   // nse.co.ke's home page lags and its change can span two sessions; OfficialClose.gs has the levels
   SITE_HISTORY: 'https://ericmkmarkets.github.io/nse-market-site/data/assets/',
   // [group, name, Yahoo symbol, unit, gold-api symbol (fallback)]
   COMMODITIES: [
@@ -175,7 +176,7 @@ function mktRefresh(force) {
 
     // ---- NSE index levels from nse.co.ke (end of day; Refinitiv needs the laptop) ----
     const hEAT = Number(Utilities.formatDate(now, MKT_CFG.TZ, 'H')), dEAT = Utilities.formatDate(now, MKT_CFG.TZ, 'EEE');
-    if (force || (!/Sat|Sun/.test(dEAT) && hEAT >= 9 && hEAT <= 20) || !ss.getSheetByName('NSE_Indices')) {
+    if (MKT_CFG.NSE_INDICES && (force || (!/Sat|Sun/.test(dEAT) && hEAT >= 9 && hEAT <= 20) || !ss.getSheetByName('NSE_Indices'))) {
       try { out.push('NSE indices ' + mktNseIndices_(ss, stamp)); } catch (e) { mktLog_('WARN', 'Mkt: NSE indices: ' + e.message); }
     }
 
