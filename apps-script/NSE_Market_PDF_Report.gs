@@ -7,7 +7,7 @@
  *
  * v6.4: after the close, prices, changes, volumes, index levels, market cap, turnover and deals are the OFFICIAL
  * ones from the NSE Daily Price List (OfficialClose.gs). The daily run waits for the list (10-minute retries until
- * 17:10 EAT); if it never comes, closes are worked out from the trade tape by the NSE rule and marked provisional.
+ * 17:10 EAT, 18:10 from 4 Jan 2027); if it never comes, closes are worked out from the trade tape by the NSE rule and marked provisional.
  * "Equity turnover" now covers ordinary shares only. Report e-mail hooks (MailRelay.gs). 16:00 close from 4 Jan 2027.
  *
  * v6.3: indices whose feed still holds the previous close (NSE 20 / NSE 25 at 16:00) show that last published
@@ -141,7 +141,8 @@ function scheduledMarketPdf_() {
   const d = ss_().getSheetByName(CFG.SHEETS.DASH), st = marketState_(n, manualHolidays_(), d && d.getRange('B7').getValue() === true);
   if (!st.dayOpen) { log_('INFO', 'Scheduled PDF skipped: ' + st.reason); return; }
   if (p.getProperty('ARCHIVED') !== n.key) { try { tick_(true); } catch (e) { log_('WARN', 'PDF: tick before report failed: ' + e.message); } }
-  if (p.getProperty('ARCHIVED') !== n.key) {
+  if (p.getProperty('ARCHIVED') !== n.key && rptOff_(n.key)) log_('WARN', 'Scheduled PDF: ' + n.key + ' was not archived (feed down?). Building from the NSE price list.');
+  else if (p.getProperty('ARCHIVED') !== n.key) {
     log_('WARN', 'Scheduled PDF waiting: ' + n.key + ' not archived yet (retry at the next PDF trigger).');
     if (rptWaits_(n)) offRetryLater_();
     return;
@@ -161,7 +162,7 @@ function scheduledMarketPdf_() {
 /** Official record of a day from the NSE Daily Price List (OfficialClose.gs), or null. Row = [close, prev, high, low, volume, flag]. */
 function rptOff_(key) { return typeof offDay_ === 'function' ? offDay_(key) : null; }
 /** True while the scheduled report should still wait for today's official list. */
-function rptWaits_(n) { return typeof offRetryLater_ === 'function' && n.mins < OFF_CFG.WAIT_UNTIL_MIN && !rptOff_(n.key); }
+function rptWaits_(n) { return typeof offRetryLater_ === 'function' && n.mins < offWaitMin_(n.key) && !rptOff_(n.key); }
 /** NSE price tick, used to round the volume-weighted average price. */
 function rptTick_(p) { return p < 5 ? 0.01 : p < 10 ? 0.02 : p < 50 ? 0.05 : p < 500 ? 0.25 : p < 1000 ? 1 : 5; }
 /** Close by the NSE rule from the recorded trades: VWAP rounded to the tick; under 100 shares the previous close stands. */
@@ -473,8 +474,8 @@ function rptCollect_(bss, dateKey) {
   const D = { key: dateKey, now: nowEAT_(), notes: [] };
   const off = D.off = rptOff_(dateKey), closed = dateKey < D.now.key || D.now.mins >= CFG.CLOSE;
   D.basis = off ? 'official' : closed ? 'provisional' : 'live';
-  const tables = pdfReadTables_(CFG.SHEETS.RAW);
   D.feedStamp = (ss_().getSheetByName(CFG.SHEETS.RAW) || { getRange: function () { return { getDisplayValue: function () { return ''; } }; } }).getRange('A1').getDisplayValue();
+  const feedDay = (/\d{4}-\d{2}-\d{2}/.exec(D.feedStamp) || [''])[0], tables = off && feedDay && feedDay < dateKey ? [] : pdfReadTables_(CFG.SHEETS.RAW);   // the feed stopped on an earlier day: its prices and foreign flows are not today's
   const q = typeof upgQuotes_ === 'function' ? upgQuotes_(tables) : {};
   const sect = typeof upgSectorMap_ === 'function' ? upgSectorMap_() : {};
 
@@ -516,6 +517,9 @@ function rptCollect_(bss, dateKey) {
   if (dd.getLastRow() > 1) dd.getRange(2, 1, dd.getLastRow() - 1, RPT_DAILY_HDR.length).getValues().forEach(function (r) {
     const d = rptDayKey_(r[0]); if (!d || d >= dateKey) return; (hist[d] = hist[d] || {})[String(r[1]).toUpperCase()] = r;
   });
+  // sessions no report was built for (login locked, 28 and 29 Dec 2026): the price list fills them, so "five sessions" are five sessions
+  const first = Object.keys(hist).sort()[0];
+  if (first && typeof offDays_ === 'function') offDays_().forEach(function (d) { if (d > first && d < dateKey && !hist[d]) hist[d] = {}; });
   // past days: the official close and volume replace what the tape gave
   Object.keys(hist).forEach(function (d) {
     const o = rptOff_(d); if (!o) return;
@@ -602,6 +606,12 @@ function rptCollect_(bss, dateKey) {
     }
     const h = hist[d] || {}, k = Object.keys(h).filter(isEq);
     return { day: d, vol: k.reduce(function (s, x) { return s + (num_(h[x][8]) || 0); }, 0), val: k.reduce(function (s, x) { return s + (num_(h[x][9]) || 0); }, 0), deals: k.reduce(function (s, x) { return s + (num_(h[x][10]) || 0); }, 0), fb: k.reduce(function (s, x) { return s + (num_(h[x][11]) || 0); }, 0), fs: k.reduce(function (s, x) { return s + (num_(h[x][12]) || 0); }, 0) };
+  });
+  // sessions whose trades were not (all) recorded live: deals and foreign flows by stock leave them out
+  D.unseen = last5.filter(function (d) {
+    const o = rptOff_(d); if (!o || !(o.deals > 0)) return false;
+    const got = d === dateKey ? rptSum_(D.counters.filter(function (c) { return isEq(c.sym); }), 'deals') : Object.keys(hist[d] || {}).filter(isEq).reduce(function (s, x) { return s + (num_(hist[d][x][10]) || 0); }, 0);
+    return got < o.deals * 0.5;
   });
   D.turn20 = days.slice(-19).map(function (d) { const ot = offTot(d); if (ot) return ot.val; const h = hist[d]; return Object.keys(h).filter(isEq).reduce(function (s, x) { return s + (num_(h[x][9]) || 0); }, 0); }).concat([D.sessions[D.sessions.length - 1].val]);
   D.prevSession = D.sessions.length > 1 ? D.sessions[D.sessions.length - 2] : null;
@@ -1270,7 +1280,7 @@ function rptPage4_(D) {
       : D.basis === 'live' ? 'Prices are the last trades on AIB-AXYS DigiTrader. Official closes replace them after the session.'
       : 'Closes are provisional: the volume-weighted average of the recorded trades, by the NSE rule, because the official list was not out. A minute with over 300 trades can be under-counted.',
     'An estimated NASI is the last published close moved by the market-cap-weighted change of today\'s prices.',
-    'Trades and deals: AIB-AXYS DigiTrader. Company market caps, P/E and yields: LSEG Refinitiv. Rates and FX: Central Bank of Kenya.',
+    (D.unseen.length ? 'Not recorded live: ' + D.unseen.map(rptShortDay_).join(', ') + '; deals by class' + (D.hasForeign ? ' and foreign flows' : '') + ' leave these out. ' : '') + 'Trades and deals: AIB-AXYS DigiTrader. Company market caps, P/E and yields: LSEG Refinitiv. Rates and FX: Central Bank of Kenya.',
     (D.mkt.com.length ? 'Commodities: Yahoo Finance front-month futures, with exchange delays. ' : '') + (crySrc ? 'Crypto data provided by ' + crySrc + '. ' : '') + 'Bonds and derivatives are not included.'
   ].forEach(function (t) { pg.put(R2, 8, t, { span: [3, 5], wrap: true, sz: 7, ff: RPT_T.text, va: 'top', fc: RPT_C.mute, fill: true }); R2 += 3; });
   return pg;

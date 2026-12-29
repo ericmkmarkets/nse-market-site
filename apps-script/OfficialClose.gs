@@ -1,5 +1,5 @@
 /**
- * OfficialClose.gs - v1.2 (29 Dec 2026: adds a trading day the 15:20 archive missed; v1.1 rebuilt Indicators after corrections)
+ * OfficialClose.gs - v1.3 (30 Dec 2026: waits an hour longer from 4 Jan; Idd and other expected holidays; v1.2 adds a trading day the 15:20 archive missed; v1.1 rebuilt Indicators after corrections)
  * Official NSE closing data for the "Live NSE Data v1" workbook.
  *
  * WHY   DigiTrader shows the LAST TRADE. The official NSE close is the day's volume-weighted average price
@@ -18,7 +18,11 @@
 var OFF_CFG = {
   URL: 'https://ericmkmarkets.github.io/nse-market-site/data/official.json',
   FROM: '2026-12-10',                 // earlier history came from Refinitiv, which already holds official closes
-  WAIT_UNTIL_MIN: 17 * 60 + 10,       // the PDF waits for the list until 17:10 EAT, then goes out marked provisional
+  WAIT_UNTIL_MIN: 17 * 60 + 10,       // the PDF waits for the list until 17:10 EAT (an hour later with the 16:00 close), then goes out marked provisional
+  // Dates that wait for a gazette notice (same list as site/assets/js/nse-days.js; add the next year's every December).
+  // The market counts as open on them until DigiTrader shows no trade of the day by QUIET_FROM_MIN.
+  EXPECTED: { '2027-03-09': 'Idd-ul-Fitr', '2027-03-10': 'Idd-ul-Fitr', '2027-05-17': 'Idd-ul-Adha', '2027-08-10': 'General election' },
+  QUIET_FROM_MIN: 10 * 60 + 30,
   LONG_DAY_FROM: '2027-01-04'         // first session with a 16:00 close
 };
 
@@ -125,11 +129,28 @@ function offHours_(key) {
   CFG.CLOSE = h * 60; CFG.CORRECTIONS_END = h * 60 + 15; CFG.ARCHIVE_FROM = h * 60 + 20;
   return h;
 }
+/** Minute of the day until which the report waits for the price list. */
+function offWaitMin_(key) { return OFF_CFG.WAIT_UNTIL_MIN + (key >= OFF_CFG.LONG_DAY_FROM ? 60 : 0); }
+/** True when the rest of this run should be skipped: an expected holiday and no trade dated today. Called by tick_ with the fresh tables.
+ *  With a list of older trades only, the day is marked closed. With no list at all nothing is proven, but nothing is archived either
+ *  (if the market did trade, offSync adds the day from the price list). */
+function offQuiet_(now, tables, archiveDue) {
+  if (!OFF_CFG.EXPECTED[now.key] || now.mins < OFF_CFG.QUIET_FROM_MIN) return false;
+  var t = tables.filter(function (x) { return /live trades/i.test(x.name) && x.rows && x.rows.length; })[0], col = t ? t.headers.indexOf('Transaction Time') : -1;
+  var days = col < 0 ? [] : t.rows.map(function (r) { return r[col] instanceof Date ? Utilities.formatDate(r[col], 'Africa/Nairobi', 'yyyy-MM-dd') : String(r[col]).slice(0, 10); }).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); });
+  if (days.indexOf(now.key) >= 0) return false;
+  if (!days.length) return !!archiveDue;
+  P_().setProperty('QUIET_DAY', now.key);
+  log_('INFO', OFF_CFG.EXPECTED[now.key] + ': no trades today, so the market counts as closed.');
+  return true;
+}
 var OFF_BASE_STATE_ = null;
 try {
   OFF_BASE_STATE_ = marketState_;
   marketState_ = function (now, manual, override) {
-    var h = offHours_(now.key), st = OFF_BASE_STATE_(now, manual, override);
+    var h = offHours_(now.key), idd = OFF_CFG.EXPECTED[now.key], quiet = idd && P_().getProperty('QUIET_DAY') === now.key;
+    var st = OFF_BASE_STATE_(now, manual, override || quiet);
+    if (quiet && !st.dayOpen) st.reason = 'Public holiday: ' + idd;
     if (h !== 15) st.phase = String(st.phase).replace(/15:00/g, h + ':00').replace(/15:20/g, h + ':20');
     return st;
   };

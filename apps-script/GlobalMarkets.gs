@@ -265,6 +265,8 @@ function gmCloseOnOrBefore_(hist, iso) {
   Object.keys(hist || {}).forEach(function (d) { if (d <= iso && d > bd) { bd = d; best = hist[d]; } });
   return best;
 }
+/** Last close of the old year; null (blank) until the new year has a price of its own. */
+function gmYearRef_(hist, priceDay, today) { return String(priceDay).slice(0, 4) === today.slice(0, 4) ? gmCloseOnOrBefore_(hist, (Number(today.slice(0, 4)) - 1) + '-12-31') : null; }
 function gmShift_(iso, days) { var d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return gmIso_(d); }
 
 // ------------------------------------------------------------------ build
@@ -309,7 +311,7 @@ function gmBuild_(ss) {
     var hi52 = nh >= 150 ? hi : ((src && src.hi52) || hi), lo52 = nh >= 150 ? lo : ((src && src.lo52) || lo);  // meta 52w is wrong where Yahoo lacks history
     var ref = src ? locToday : pdate;                                // a stored close counts back from its own day, not from today
     var w1 = gmCloseOnOrBefore_(hist, gmShift_(ref, -7)), m1 = gmCloseOnOrBefore_(hist, gmShift_(ref, -30));
-    var y0 = gmCloseOnOrBefore_(hist, (Number(locToday.slice(0, 4)) - 1) + '-12-31'), y1 = gmCloseOnOrBefore_(hist, cutoff);
+    var y0 = gmYearRef_(hist, pdate, locToday), y1 = gmCloseOnOrBefore_(hist, cutoff);
     var chp = (last !== null && prev) ? gmPct_(last, prev) : '';
     indexRows.push([m[2], ix[0], ix[1], name, ix[3] || gt, m[4], gmR_(last), gmR_(chg), chp,
       gmR_(src ? src.open : null), gmR_(src ? src.high : null), gmR_(src ? src.low : null), gmR_(prev),
