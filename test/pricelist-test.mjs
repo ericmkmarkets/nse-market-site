@@ -90,9 +90,12 @@ assert.deepEqual(daysSince('2026-12-28', at('2026-12-29T15:19'), hol), []);
 assert.deepEqual(daysSince('2026-12-29', at('2026-12-29T19:00'), hol), []);
 assert.deepEqual(daysSince('2026-12-23', at('2027-01-04T10:00'), hol), ['2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']); // Christmas, weekends and New Year left out
 assert.deepEqual(daysSince('', at('2026-12-29T19:00'), hol), []);
+assert.deepEqual(daysSince('2026-12-31', at('2027-01-04T15:40'), hol), [], 'the market is still open until 16:00 from 4 January 2027');
+assert.deepEqual(daysSince('2026-12-31', at('2027-01-04T16:20'), hol), ['2027-01-04']);
 const flat = (p) => Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`X${i}`, [p, p - 1, p, p, 10, 1]]));
 const late = { days: { '2026-12-28': { url: 'a', publishedAt: '2026-12-28T12:30:00.000Z', rows: flat(10) }, '2026-12-29': { url: 'b', publishedAt: '2026-12-29T12:30:28.000Z', rows: flat(11) }, '2026-12-30': { url: 'c', rows: {} } } };
 const stuck = { asOf: '2026-12-28 09:54:44 EAT', rows: [{ s: 'X1', p: 9.5, pc: 9 }] }; assert.equal(applyToEquities(stuck, late), true);
 assert.equal(stuck.feedAsOf, '2026-12-28 09:54:44 EAT'); // the watchdog still sees that the feed stopped
 assert.deepEqual([stuck.asOf, stuck.updatedAt, stuck.official.day, stuck.rows[0].p, stuck.rows[0].pc, stuck.rows[0].last], ['2026-12-29 15:00:00 EAT', '2026-12-29T12:30:28.000Z', '2026-12-29', 11, 10, undefined]);
+const four = { asOf: '2026-12-31 09:54:44 EAT', rows: [{ s: 'X1', p: 9.5, pc: 9 }] }; applyToEquities(four, { days: { '2027-01-04': { url: 'd', rows: flat(12) } } }); assert.equal(four.asOf, '2027-01-04 16:00:00 EAT');
 const live = { asOf: '2026-12-31 10:00:00 EAT', rows: [{ s: 'X1', p: 12, pc: 11 }] }; assert.equal(applyToEquities(live, late), false); assert.equal(live.rows[0].p, 12);

@@ -257,8 +257,9 @@
   const atOrBefore = (rows, t) => { let hit = null; for (const r of rows) { if (r.t <= t) hit = r; else break; } return hit; };
   function returns(M, H) {
     const rows = H.rows; if (rows.length < 2) return []; const z = rows[rows.length - 1]; const end = isoOf(z.t); const out = [];
-    const list = [['1 week', isoOf(z.t - 7 * 864e5)], ['1 month', back(end, 1)], ['3 months', back(end, 3)], ['6 months', back(end, 6)], ['This year', `${+end.slice(0, 4) - 1}-12-31`], ['1 year', back(end, 12)], ['3 years', back(end, 36)], ['5 years', back(end, 60)], ['10 years', back(end, 120)]];
+    const list = [['1 week', isoOf(z.t - 7 * 864e5)], ['1 month', back(end, 1)], ['3 months', back(end, 3)], ['6 months', back(end, 6)], ['This year', window.MPDays.yearStart(end)], ['1 year', back(end, 12)], ['3 years', back(end, 36)], ['5 years', back(end, 60)], ['10 years', back(end, 120)]];
     for (const [k, d] of list) {
+      if (!d) continue; // the new year has no price yet
       const a = atOrBefore(rows, ms(d)); if (!a || a === z || ms(d) - a.t > 45 * 864e5 && !M.rate) continue;
       out.push({ k, x: M.rate ? z.c - a.c : (z.c / a.c - 1) * 100, split: H.splits.some((s) => ms(s) > a.t) });
     }

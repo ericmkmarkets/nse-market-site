@@ -10,7 +10,7 @@
   const mean = (a) => { const v = a.filter(isNum); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
   const median = (a) => { const v = a.filter(isNum).sort((x, y) => x - y); const n = v.length; return n ? (v[(n - 1) >> 1] + v[n >> 1]) / 2 : null; };
   const back = (iso, months) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 - months, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
-  const PERIODS = [['1 week', (e) => new Date(Date.parse(e) - 7 * 864e5).toISOString().slice(0, 10)], ['1 month', (e) => back(e, 1)], ['3 months', (e) => back(e, 3)], ['6 months', (e) => back(e, 6)], ['This year', (e) => `${+e.slice(0, 4) - 1}-12-31`], ['1 year', (e) => back(e, 12)], ['3 years', (e) => back(e, 36)], ['5 years', (e) => back(e, 60)], ['10 years', (e) => back(e, 120)]];
+  const PERIODS = [['1 week', (e) => new Date(Date.parse(e) - 7 * 864e5).toISOString().slice(0, 10)], ['1 month', (e) => back(e, 1)], ['3 months', (e) => back(e, 3)], ['6 months', (e) => back(e, 6)], ['This year', (e) => window.MPDays.yearStart(e)], ['1 year', (e) => back(e, 12)], ['3 years', (e) => back(e, 36)], ['5 years', (e) => back(e, 60)], ['10 years', (e) => back(e, 120)]];
 
   /** levels.json + the prices on screen -> everything the page needs, or null when there is no history */
   function build(L, eq, sec) {
@@ -34,10 +34,10 @@
     /** one stock that moves the NSE average by more than 15 points on its own */
     H.outlier = (a, b) => { const l = shares.map((r) => ({ s: r.s, x: H.stock(r.s, a, b) })).filter((x) => isNum(x.x)).sort((x, y) => y.x - x.x); if (l.length < 10) return null; const all = mean(l.map((x) => x.x)), rest = mean(l.slice(1).map((x) => x.x)); return all - rest > 15 ? { ...l[0], rest } : null; };
     const end = d[d.length - 1];
-    H.periods = PERIODS.map(([k, f]) => { const a = H.at(f(end)); return a < 0 ? null : { k, a, x: H.group(H.rows, a), m: H.group(shares, a), odd: H.outlier(a), n: H.rows.filter((r) => isNum(H.stock(r.s, a))).length, rank: H.rank(a), ...H.extremes(a) }; }).filter((p) => p && isNum(p.x));
+    H.periods = PERIODS.map(([k, f]) => { const from = f(end), a = from ? H.at(from) : -1; return a < 0 ? null : { k, a, x: H.group(H.rows, a), m: H.group(shares, a), odd: H.outlier(a), n: H.rows.filter((r) => isNum(H.stock(r.s, a))).length, rank: H.rank(a), ...H.extremes(a) }; }).filter((p) => p && isNum(p.x));
     H.years = []; const y1 = +end.slice(0, 4);
     for (let y = y1; y >= +d[0].slice(0, 4); y--) {
-      const a = Math.max(0, H.at(`${y - 1}-12-31`)), b = H.at(`${y}-12-31`), part = y === y1;
+      const a = Math.max(0, H.at(`${y - 1}-12-31`)), b = H.at(`${y}-12-31`), part = y === y1 && y >= +window.MPDays.today().slice(0, 4);
       const x = H.group(H.rows, a, b); if (isNum(x) && b > a) H.years.push({ y, part, x, m: H.group(shares, a, b), odd: H.outlier(a, b), ...H.extremes(a, b) });
     }
     return H;

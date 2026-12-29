@@ -12,7 +12,7 @@
   const back = (d, months) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 - months, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return iso(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(dd, last))); };
   const week = (d) => Math.floor((Date.parse(d) / DAY + 3) / 7); // Monday to Sunday
   const last = (days, d) => { let lo = 0, hi = days.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (days[m] <= d) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
-  const PERIODS = { w1: (e) => iso(Date.parse(e) - 7 * DAY), m1: (e) => back(e, 1), m3: (e) => back(e, 3), ytd: (e) => `${+e.slice(0, 4) - 1}-12-31`, y1: (e) => back(e, 12) };
+  const PERIODS = { w1: (e) => iso(Date.parse(e) - 7 * DAY), m1: (e) => back(e, 1), m3: (e) => back(e, 3), ytd: (e) => (globalThis.MPDays ? globalThis.MPDays.yearStart(e) : `${+e.slice(0, 4) - 1}-12-31`), y1: (e) => back(e, 12) };
 
   /** Cash dividends per share as { SYM: [[first day without it, amount per share as counted today]] } */
   function dividends(actions, { firstDayWithout, fx = {}, own = {} }) { // own: the currency of shares not priced in KES
@@ -44,7 +44,7 @@
     const W = []; d.forEach((x, i) => { if ((i === d.length - 1 ? new Date(Date.parse(x)).getUTCDay() >= 5 : week(d[i + 1]) !== week(x)) && x <= index.d[index.d.length - 1]) W.push(i); });
 
     /** price change in % since the start of a period, or null when the share is younger */
-    function change(s, k) { const v = price[s], a = at(PERIODS[k](end)); return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
+    function change(s, k) { const v = price[s], from = PERIODS[k](end), a = from ? at(from) : -1; return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
     /** price change in % since the close of a given day */
     function since(s, day) { const v = price[s], a = at(day); return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
     function range(s) { // highest and lowest close of the last 12 months

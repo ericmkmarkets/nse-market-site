@@ -7,6 +7,7 @@
 //                 TOPIX shows the newest close in the price history. All changes count back from the price's own day.
 //   everything    a missing 7-day, 30-day, year-to-date or 12-month change is worked out from data/assets history.
 
+import '../site/assets/js/nse-days.js'; // MPDays: start of the year
 const DAY = 864e5;
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const back = (day, n) => new Date(Date.parse(day) - n * DAY).toISOString().slice(0, 10);
@@ -24,8 +25,8 @@ export function closeAt(h, day, slack = 6) {
 }
 /** Changes in percent of `price` on `day` against a history {d, c}. */
 export function changes(h, price, day) {
-  const at = (d, slack) => pctOf(price, closeAt(h, d, slack));
-  return { pct7d: at(back(day, 7)), m1: at(back(day, 30)), ytd: at(`${+day.slice(0, 4) - 1}-12-31`), y1: at(back(day, 365)) };
+  const at = (d, slack) => pctOf(price, closeAt(h, d, slack)); const year = globalThis.MPDays.yearStart(day); // none until the new year has a price
+  return { pct7d: at(back(day, 7)), m1: at(back(day, 30)), ytd: year ? at(year) : null, y1: at(back(day, 365)) };
 }
 
 /** The table row behind a card, with setters by column name. */

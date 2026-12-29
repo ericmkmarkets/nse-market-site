@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import '../site/assets/js/nse-days.js'; // MPDays: closing time
 
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 export const listUrl = (day) => `https://www.nse.co.ke/wp-content/uploads/${day.slice(8)}-${MON[+day.slice(5, 7) - 1]}-${day.slice(2, 4)}.pdf`;
@@ -320,10 +321,12 @@ export function confirmWithFeed(out, days, feed, log = () => {}) {
   return changed;
 }
 
+/** Is it 20 minutes past the NSE close (15:00, 16:00 from 4 January 2027), Nairobi time? */
+export const afterClose = (now) => { const t = new Date(now + 3 * 3600e3), [h, m] = globalThis.MPDays.close(t.toISOString().slice(0, 10)); return t.getUTCHours() * 60 + t.getUTCMinutes() >= h * 60 + m + 20; };
 /** Trading days after the last one the sheet knows of (its feed or archive can stop, 28 and 29 Dec 2026), up to `now`.
- *  The newest day counts from 15:20 EAT. `holiday(day)` names a public holiday; other closed days have no list to read. */
+ *  The newest day counts from 20 minutes after the close. `holiday(day)` names a public holiday; other closed days have no list to read. */
 export function daysSince(last, now, holiday = () => null) {
-  const eat = new Date(now + 3 * 3600e3); const end = eat.toISOString().slice(0, 10); const late = eat.getUTCHours() * 60 + eat.getUTCMinutes() >= 15 * 60 + 20;
+  const eat = new Date(now + 3 * 3600e3); const end = eat.toISOString().slice(0, 10); const late = afterClose(now);
   const out = []; if (!last) return out;
   for (let t = Date.parse(last) + 86400e3; ; t += 86400e3) {
     const d = new Date(t).toISOString().slice(0, 10); if (d > end || (d === end && !late)) return out.slice(-7);
@@ -338,7 +341,7 @@ export function applyToEquities(section, store) {
   const feedDay = String(section?.asOf || '').slice(0, 10); if (!feedDay) return false;
   const newest = Object.keys(store?.days || {}).filter((d) => store.days[d].url && Object.keys(store.days[d].rows || {}).length >= 45).sort().pop();
   const day = newest > feedDay ? newest : feedDay; const rec = store?.days?.[day]; if (!rec?.url) return false;
-  if (day > feedDay) { section.feedAsOf = section.asOf; section.asOf = `${day} 15:00:00 EAT`; section.updatedAt = rec.publishedAt || rec.readAt || section.updatedAt; }
+  if (day > feedDay) { section.feedAsOf = section.asOf; section.asOf = `${day} ${globalThis.MPDays.close(day).map((x) => String(x).padStart(2, '0')).join(':')}:00 EAT`; section.updatedAt = rec.publishedAt || rec.readAt || section.updatedAt; }
   for (const r of section.rows) {
     const o = rec.rows[r.s]; if (!o) continue;
     const pc = o[1] > 0 ? o[1] : r.pc; if (day === feedDay) r.last = r.p; r.p = o[0]; if (o[4] !== null) r.vol = o[4];

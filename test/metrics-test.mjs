@@ -21,6 +21,8 @@ assert.deepEqual(d2, { A: [['2025-01-10', 2], ['2026-01-10', 3]], B: [['2026-01-
 // today's price is added on top, and moves the range
 const H2 = M.build({ levels, index, bill, now: { day: '2026-12-16', rows: [{ s: 'FLAT', pct: 10 }] } });
 near(H2.change('FLAT', 'w1'), 10, 1e-9); near(H2.since('FLAT', '2026-12-16'), 0, 1e-9); near(H2.since('FLAT', '2026-12-14'), 10, 1e-9); assert.equal(H2.since('NOPE', '2026-12-14'), null); const g = H2.range('FLAT'); near(g.hi, 55, 1e-9); near(g.at, 1, 1e-9); near(g.off, 0, 1e-9); assert.equal(H2.change('NOPE', 'w1'), null);
+// "this year" is blank until the new year has a price
+{ assert.ok(Number.isFinite(H2.change('FLAT', 'ytd'))); globalThis.MPDays = { yearStart: () => null }; assert.equal(H2.change('FLAT', 'ytd'), null); delete globalThis.MPDays; }
 const L = H.lines(['TWICE', 'NEW'], 3); assert.equal(L.dates[0], fridays[200]); assert.equal(L.series[1].v[0], 0);
 // one volatility everywhere: the weekly one of the risk table, from the plain daily closes and the share-count changes
 { const ds = [], cs = []; let v = 100; for (let t = Date.parse('2025-06-02'), i = 0; t <= Date.parse('2026-12-23'); t += DAY) if (new Date(t).getUTCDay() % 6) { ds.push(new Date(t).toISOString().slice(0, 10)); v *= 1 + 0.01 * Math.sin(i++ * 2.3); cs.push(v); }

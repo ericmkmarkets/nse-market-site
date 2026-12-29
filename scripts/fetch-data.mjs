@@ -21,7 +21,7 @@ import { buildLevels } from './levels.mjs';
 import { buildTurnover } from './turnover.mjs';
 import { buildUs } from './us.mjs';
 import { FIGURES, keepLastGood } from './fundamentals.mjs';
-import { updateOfficial, pdfStamp, daysSince, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
+import { updateOfficial, pdfStamp, daysSince, afterClose, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import '../site/assets/js/nse-days.js';
 import { buildCbk, correctBills, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { checkBills, readBillSeed } from './bills.mjs';
@@ -574,8 +574,8 @@ async function officialCloses(eq, hist, status) {
   if (PAGES_URL) { try { store = await getJSON(`${PAGES_URL}/data/official.json?ts=${Date.now()}`, { timeout: 15000 }); } catch {} }
   const order = numericDateOrder(hist?.dates || []);
   const days = (hist?.dates || []).map((d) => normDate(d, order).slice(0, 10)).filter((d) => d >= '2026-12-10'); // earlier days come from Refinitiv, which already holds the VWAP
-  const feedDay = String(eq?.asOf || '').slice(0, 10); const eat = new Date(Date.now() + 3 * 3600e3);
-  if (feedDay && !days.includes(feedDay) && (feedDay < eatDay() || eat.getUTCHours() * 60 + eat.getUTCMinutes() >= 15 * 60 + 20)) days.push(feedDay);
+  const feedDay = String(eq?.asOf || '').slice(0, 10);
+  if (feedDay && !days.includes(feedDay) && (feedDay < eatDay() || afterClose(Date.now()))) days.push(feedDay);
   const lastKnown = [...days].sort().pop(); // the sheet can fall behind: a login lock stops both its feed and its archive
   days.push(...daysSince(lastKnown > feedDay ? lastKnown : feedDay, Date.now(), globalThis.MPDays.holiday).filter((d) => !days.includes(d)));
   const feed = eq ? { day: feedDay, regular: /Regular Trading/i.test(status?.session || '') && String(status?.lastPull || '').startsWith(feedDay), rows: eq.rows } : null;

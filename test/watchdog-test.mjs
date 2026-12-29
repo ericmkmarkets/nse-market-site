@@ -51,5 +51,12 @@ for (const [time, day] of [['11:00', '2026-12-25'], ['11:00', '2026-12-26'], ['0
 assert.equal(isTradingDay(T(`${D}T11:00:00`), holiday, { sheetTime: `${D} 11:00:00 EAT`, dayStatus: 'MARKET CLOSED', reason: 'Idd-ul-Fitr day' }), false, 'a holiday set in the sheet');
 assert.equal(isTradingDay(T(`${D}T11:00:00`), holiday, { sheetTime: '2026-12-22 11:00:00 EAT', dayStatus: 'MARKET CLOSED', reason: 'Public holiday' }), true, "yesterday's holiday says nothing about today");
 assert.equal(isTradingDay(T(`${D}T02:00:00`), holiday, { sheetTime: `${D} 02:00:00 EAT`, dayStatus: 'MARKET CLOSED NOW (TRADING DAY)', reason: 'Trading day' }), true);
+// a date that is only expected to be a holiday (Idd): no fault while no price of that day has come, the usual rules once one has
+{ const X = { day: '2027-03-10', expected: globalThis.MPDays.expected };
+  const none = (time) => health({ now: T(`${X.day}T${time}:00`), holiday, expected: X.expected, lastRun: iso(`${X.day}T${time}:00`), backup: { at: iso(`${X.day}T01:00:00`) }, snap: { generatedAt: iso(`${X.day}T${time}:00`), sections: { equities: { asOf: '2027-03-09 16:00:00 EAT' } } } });
+  assert.deepEqual(none('11:00').problems, []); assert.equal(none('11:00').part.prices, null); assert.deepEqual(none('20:00').problems, []);
+  assert.deepEqual(ids(look('12:00', { ...X, prices: '10:00' })), ['prices']); }
+// from 4 January the report run is an hour later too
+{ const J = { day: '2027-01-05', prices: '16:00' }; assert.equal(look('18:50', J).part.report, null); assert.deepEqual(ids(look('19:50', J)), ['report']); }
 for (const id of Object.keys(quiet)) assert.ok(BACK[id]);
 console.log('watchdog: all checks passed');

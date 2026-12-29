@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { applyClose, applyCoins, changes, closeAt, fillBlanks, fillFromHistory, INDEX_FEEDS, indexCloses, keepNewer } from '../scripts/gaps.mjs';
 
 const H = (o) => ({ d: Object.keys(o), c: Object.values(o) });
+globalThis.MPDays.today = () => '2026-12-24'; // the made-up closes are from then
 const now = Date.parse('2026-12-24T11:58:00Z');
 
 // the close on or before a day, but not one from long before it
 const h = H({ '2025-12-31': 6065, '2026-11-24': 5000, '2026-12-16': 5195, '2026-12-18': 5658, '2026-12-23': 5743 });
 assert.equal(closeAt(h, '2026-12-17'), 5195); assert.equal(closeAt(h, '2026-12-10'), null); assert.equal(closeAt(h, '2020-01-01'), null);
 assert.deepEqual(changes(h, 5786, '2026-12-24'), { pct7d: 11.3763, m1: 15.72, ytd: -4.6002, y1: null });
+{ const t = globalThis.MPDays.today; globalThis.MPDays.today = () => '2027-01-02'; assert.equal(changes(h, 5786, '2026-12-31').ytd, null, 'no price of the new year yet'); globalThis.MPDays.today = t; }
 
 // cocoa: only the blanks are filled, in the card and in the table
 const com = () => ({ quotes: [{ name: 'Cocoa', symbol: 'CC=F', price: 5786, pct: 0.98, time: '2026-12-24 14:22', spark: [5786] }],
