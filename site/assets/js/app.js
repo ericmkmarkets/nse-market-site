@@ -46,14 +46,14 @@
     { id: 'indices', title: 'Indices and breadth', menu: 'Indices', group: 'Nairobi', img: 'skyline', render: renderIndices },
     { id: 'sectors', title: 'Sectors', menu: 'Sectors', group: 'Nairobi', img: 'towers', render: renderSectors },
     { id: 'history', title: 'Historical prices', menu: 'Historical prices', group: 'Nairobi', img: 'nairobi', render: (el) => window.MPHistory?.render(el, { setMeta, toast, updChip: (x) => updChip(x, TIP.history), updLine: (x) => updLine(x, TIP.history) }) },
-    { id: 'risk', title: 'Risk and return', menu: 'Risk', group: 'Nairobi', img: 'skyline', render: (el, d) => window.MPRisk?.risk(el, d, riskTools) },
-    { id: 'screener', title: 'Share screener', menu: 'Screener', group: 'Nairobi', img: 'towers', render: (el, d) => window.MPRisk?.screener(el, d, riskTools) },
+    { id: 'risk', title: 'Risk and return', menu: 'Risk', both: 'Risk and screener', pair: 'screener', group: 'Nairobi', img: 'skyline', render: (el, d) => window.MPRisk?.risk(el, d, riskTools) },
+    { id: 'screener', title: 'Share screener', menu: 'Screener', under: 'risk', group: 'Nairobi', img: 'towers', render: (el, d) => window.MPRisk?.screener(el, d, riskTools) },
     { id: 'calendar', title: 'Corporate calendar', menu: 'Corporate calendar', group: 'Nairobi', img: 'nairobi-dusk', render: (el) => window.MPCompany?.calendar(el, companyTools) },
     { id: 'documents', title: 'Financial statements', menu: 'Financial statements', group: 'Nairobi', img: 'skyline', render: (el) => window.MPCompany?.documents(el, companyTools) },
     { id: 'news', title: 'News', menu: 'News', group: 'World', img: 'towers', render: renderNews },
     { id: 'global', title: 'Global markets', menu: 'Global', group: 'World', img: 'earth', render: renderGlobal },
-    { id: 'commodities', title: 'Oil and commodities', menu: 'Commodities', group: 'World', img: 'rig', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },
-    { id: 'crypto', title: 'Crypto', menu: 'Crypto', group: 'World', img: 'bitcoin', render: (el, d) => renderQuotes(el, d.sections.crypto, { kind: 'crypto' }) },
+    { id: 'commodities', title: 'Oil and commodities', menu: 'Commodities', both: 'Commodities, crypto', pair: 'crypto', group: 'World', img: 'rig', render: (el, d) => renderQuotes(el, d.sections.commodities, { kind: 'commodities' }) },
+    { id: 'crypto', title: 'Crypto', menu: 'Crypto', under: 'commodities', group: 'World', img: 'bitcoin', render: (el, d) => renderQuotes(el, d.sections.crypto, { kind: 'crypto' }) },
     { id: 'fixed', title: 'Fixed income', menu: 'Fixed income', group: 'Kenya', img: 'skyline', render: renderFixed },
     { id: 'macro', title: 'Economy and shilling', menu: 'Economy and FX', group: 'Kenya', img: 'nairobi', render: renderMacro },
   ];
@@ -161,17 +161,17 @@
   const HOME = 'equities';
   function buildShell() {
     const menu = $('#navMenu'); const wrap = $('#sections');
-    const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span class="mi-title">${esc(s.menu)}</span></a></li>`;
-    const order = [...GROUPS.map((g) => [g, SECTIONS.filter((s) => s.group === g)]), ['More', SECTIONS.filter((s) => !GROUPS.includes(s.group))]].filter(([, l]) => l.length);
-    menu.innerHTML = `<li role="none"><a role="menuitem" href="#portfolio" class="mi-pf">${icon('portfolio')}<span class="mi-title">My portfolio</span></a></li>`
+    const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span class="mi-title">${esc(s.both || s.menu)}</span></a></li>`;
+    const order = [...GROUPS.map((g) => [g, SECTIONS.filter((s) => s.group === g && !s.under)]), ['More', SECTIONS.filter((s) => !GROUPS.includes(s.group))]].filter(([, l]) => l.length);
+    menu.innerHTML = `<li role="none" class="mi-find"><input type="search" class="input" placeholder="Find a share, bond or page" aria-label="Find a share, bond or page" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="findList"><ul id="findList" role="listbox" hidden></ul></li><li role="none"><a role="menuitem" href="#portfolio" class="mi-pf">${icon('portfolio')}<span class="mi-title">My portfolio</span></a></li>`
       + order.map(([g, l]) => `<li class="mi-group" role="presentation">${g}</li>${l.map(item).join('')}`).join('');
     menu.insertAdjacentHTML('beforeend', '<li role="none" class="mi-tabs"><button type="button" role="menuitem" class="pill-btn">Choose the tabs below</button></li>');
-    drawTabs();
+    drawTabs(); finder(menu.querySelector('.mi-find'));
 
     for (const s of SECTIONS) {
       const sec = h('section', { class: 'sec', id: s.id, 'aria-labelledby': `${s.id}-t` });
       const H = s.id === HOME ? 'h2' : 'h1';
-      sec.innerHTML = `<header class="sec-head"><${H} class="sec-title" id="${s.id}-t">${s.title}</${H}><span class="sec-meta" data-meta></span></header><div class="sec-inner" data-body><div class="empty">Loading…</div></div>`;
+      sec.innerHTML = `<header class="sec-head"><${H} class="sec-title" id="${s.id}-t">${s.title}</${H}>${pairSwitch(s)}<span class="sec-meta" data-meta></span></header><div class="sec-inner" data-body><div class="empty">Loading…</div></div>`;
       wrap.append(sec);
     }
 
@@ -204,6 +204,39 @@
     showView(location.hash.slice(1));
     // a section link (#fixed) picks the view; keep the browser from also scrolling down to that element
     if (location.hash) addEventListener('load', () => setTimeout(() => window.scrollTo(0, 0), 0), { once: true });
+  }
+
+  // two short pages that share one line of the menu: a switch beside the title moves between them
+  function pairSwitch(s) {
+    const a = s.pair ? s : SECTIONS.find((x) => x.id === s.under); if (!a) return ''; const b = SECTIONS.find((x) => x.id === a.pair);
+    return `<nav class="seg pair" aria-label="${esc(a.both)}">${[a, b].map((x) => `<a href="#${x.id}" data-target="${x.id}">${esc(x.menu)}</a>`).join('')}</nav>`;
+  }
+  // the search box at the top of the menu: shares and bonds open their overview, pages open themselves
+  function findable() {
+    const S = current?.sections || {}; const seen = new Set(); const bond = (issue, ref, due) => (seen.has(issue) ? null : (seen.add(issue), { t: issue, n: `Treasury bond${due ? `, due ${String(due).slice(0, 4)}` : ''}`, ov: ref }));
+    return [...SECTIONS.map((s) => ({ t: '', n: s.menu === s.title ? s.title : `${s.menu}${s.title.toLowerCase().includes(s.menu.toLowerCase()) ? '' : `: ${s.title}`}`, to: s.id, ic: s.id })), { t: '', n: 'My portfolio', to: 'portfolio', ic: 'portfolio' },
+      ...[...(S.equities?.rows || [])].sort((a, b) => (b.mc || 0) - (a.mc || 0)).map((r) => ({ t: r.s, n: coName(r.s) || r.sec, ov: `stock:${r.s}` })), ...(S.fixedIncome?.trades?.rows || []).map((r) => bond(r.issue, `trade:${r.issue}`, r.maturity)),
+      ...(S.fixedIncome?.auctions || []).flatMap((a) => (a.bonds || []).map((b) => bond(b.issue, `bond:${b.isin || b.issue}|${a.settlementDate}`, b.maturity)))].filter(Boolean);
+  }
+  function finder(box) {
+    const input = box.querySelector('input'), list = box.querySelector('ul'); let hits = [], at = 0;
+    const draw = () => {
+      hits = window.MPMarket.find(findable(), input.value); at = Math.min(at, Math.max(0, hits.length - 1)); const on = !!input.value.trim();
+      list.hidden = !on; input.setAttribute('aria-expanded', String(on)); if (hits.length) input.setAttribute('aria-activedescendant', `find${at}`); else input.removeAttribute('aria-activedescendant');
+      list.innerHTML = hits.map((x, i) => `<li role="option" id="find${i}" data-i="${i}" aria-selected="${i === at}">${x.t && !x.t.includes('/') ? logo(x.t, 20) : icon(x.ic || 'fixed')}<span>${x.t ? `<b>${esc(x.t)}</b> ` : ''}${esc(x.n)}</span></li>`).join('') || (on ? '<li class="none" role="option" aria-disabled="true">Nothing found</li>' : '');
+    };
+    const go = (x) => {
+      if (!x) return; const r = box.getBoundingClientRect(); input.value = ''; at = 0; draw(); input.blur(); $('#navDropdown').classList.remove('open'); $('#navDropdown .dropdown-btn').setAttribute('aria-expanded', 'false');
+      if (x.to === 'portfolio') location.hash = '#portfolio'; else if (x.to) showView(x.to, { push: true }); else window.MPOverview?.open(x.ov, innerWidth < 1000 ? { x: 20, y: 90 } : { x: r.right + 24, y: r.top });
+    };
+    input.addEventListener('input', () => { at = 0; draw(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); if (hits.length) { at = (at + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; draw(); } }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(hits[at]); } else if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; draw(); }
+    });
+    list.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the box in focus until the click lands
+    list.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) { e.stopPropagation(); go(hits[+li.dataset.i]); } });
+    input.addEventListener('blur', () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); }); input.addEventListener('focus', () => { if (input.value) draw(); });
   }
 
   // ---------- phone tab bar: up to four sections of the reader's choice, then the portfolio ----------
@@ -248,7 +281,7 @@
   function showView(id, { push = false } = {}) {
     if (!SECTIONS.some((s) => s.id === id)) id = HOME;
     document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('open', s.id === id));
-    document.querySelectorAll('a[data-target]').forEach((a) => { const on = a.dataset.target === id; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    document.querySelectorAll('a[data-target]').forEach((a) => { const on = a.dataset.target === id || (a.closest('#navMenu') && SECTIONS.some((s) => s.id === id && s.under === a.dataset.target)); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const was = shown; shown = id; document.body.dataset.view = id; drawDue(id);
     setBanner(SECTIONS.find((s) => s.id === id).img);
     if (was && was !== id) window.MPMotion?.view();
@@ -268,14 +301,16 @@
   }
 
   // ---------- hero ----------
-  // The page headline is the market itself, in one sentence.
-  function headline(eq, S) {
-    const v = eq.filter((r) => isNum(r.pct)); if (!v.length) return 'Waiting for NSE prices';
-    const up = v.filter((r) => r.pct > 0).length, down = v.filter((r) => r.pct < 0).length;
-    const top = v.reduce((a, r) => (r.pct > a.pct ? r : a)); const lead = top.pct > 0 ? `${coName(top.s) || top.s}` : '';
-    if (S.state === 'open') return `${up} NSE stocks are up and ${down} are down${lead ? `, with ${lead} leading at ${pct(top.pct, 1)}` : ''}.`;
-    const wd = eatParts(Date.now()).wd; const today = S.state === 'closed' && !S.holiday && wd >= 1 && wd <= 5;
-    return `${up} NSE stocks rose and ${down} fell ${today ? 'today' : 'at the last close'}${lead ? `, led by ${lead} at ${pct(top.pct, 1)}` : ''}.`;
+  // The page headline is the market itself, in one or two sentences (market.js).
+  const nasi = (d) => (d.sections.indices?.rows || []).find((r) => r.name === 'NASI');
+  /** what market.js needs to measure each share's push on the NASI: the shares, the index, the day of the prices and the trading day before it */
+  function marketDay(d) {
+    const E = d.sections.equities || {}; const day = String(E.asOf || '').slice(0, 10);
+    return { rows: E.rows || [], index: nasi(d), day, prevDay: (E.histDates || []).filter((x) => x < day).pop() };
+  }
+  function headline(d, S) {
+    const m = marketDay(d); const today = m.day === eatParts(Date.now()).key;
+    return window.MPMarket.headline({ ...m, name: (s) => coName(s) || s, open: S.state === 'open' && today, today });
   }
   function renderHero(d) {
     const st = d.status || {};
@@ -311,7 +346,7 @@
     const btc = find(d.sections.crypto?.quotes, /bitcoin|BTC/i);
     const usd = (d.sections.macro?.rows || []).find((r) => /USD\/KES/i.test(r.name));
     const spx = find(d.sections.global?.quotes, /S&P 500|\^GSPC|\.SPX/i);
-    $('#heroTitle').textContent = headline(eq, S);
+    $('#heroTitle').textContent = headline(d, S);
     const kpis = [
       idx[0] && { ov: `index:${idx[0].name.toUpperCase().replace(/\s+/g, '')}`, hue: 'orange', img: 'skyline', name: idx[0].name, val: idx[0].level, chg: idx[0].pct, asof: `Close ${prettyDate(idx[0].asOf)}`, spark: idx[0].h, to: 'indices' },
       v.length && { ov: 'breadth:NSE', hue: 'cream', img: 'towers', name: 'Breadth', html: `${adv}<small>up</small> ${dec}<small>down</small>`, sub: `${pct(ew)} average move`, asof: `${v.length} stocks`, to: 'sectors' },
@@ -388,7 +423,7 @@
       const view = el.querySelector('.eq-view');
       const match = (r) => (eqState.sector === 'All' || r.sec === eqState.sector) && (!eqState.q || r.s.includes(eqState.q) || (r.name || coName(r.s)).toUpperCase().includes(eqState.q));
       const list = rows.filter(match);
-      if (eqState.view === 'heat') { const known = new Set(rows.map((r) => r.s)); view.innerHTML = heatmap([...list, ...(S.suspended || []).filter((r) => !known.has(r.s) && match(r))], new Set((S.suspended || []).map((r) => r.s))); view.classList.remove('in'); observe(view); return; }
+      if (eqState.view === 'heat') { const known = new Set(rows.map((r) => r.s)); view.innerHTML = heatmap([...list, ...(S.suspended || []).filter((r) => !known.has(r.s) && match(r))], new Set((S.suspended || []).map((r) => r.s)), view.clientWidth); view.classList.add('in'); return; }
       if (eqState.view === 'perf' && window.MPRisk) {
         const show = () => MPRisk.performance(d, list, riskTools).then((html) => { if (eqState.view === 'perf') { view.innerHTML = html; view.classList.add('in'); } }, () => { if (eqState.view === 'perf') MPRetry(view, 'The price history could not be loaded. Check the connection.', show); }); show();
         return;
@@ -418,19 +453,16 @@
     const sw = (k, t) => `<span><i style="background:var(--h${k})"></i>${t}</span>`;
     return `<div class="heat-key" aria-label="Heat map colours">${sw('d4', '−5% or more')}${sw('d3', '−3 to −5%')}${sw('d2', '−1 to −3%')}${sw('d1', 'under −1%')}${sw('flat', 'Unchanged')}${sw('u1', 'under +1%')}${sw('u2', '+1 to +3%')}${sw('u3', '+3 to +5%')}${sw('u4', '+5% or more')}${sw('susp', 'Suspended')}</div>`;
   }
-  function heatmap(list, suspended) {
-    const by = {}; list.forEach((r) => (by[r.sec] ||= []).push(r));
-    const halted = (r) => suspended.has(r.s);
-    const secs = Object.entries(by).sort((a, b) => (sum(b[1], 'mc') - sum(a[1], 'mc')) || b[1].length - a[1].length);
-    let i = 0;
-    return `${heatKey()}<div class="heat">${secs.map(([s, rs]) => {
-      const avg = mean(rs.filter((r) => !halted(r)).map((r) => r.pct));
-      rs.sort((a, b) => halted(a) - halted(b) || (b.mc || 0) - (a.mc || 0));
-      const maxMc = Math.max(...rs.map((r) => r.mc || 0), 1);
-      return `<div class="heat-sector"><h3${ov(`sector:${s}`)}><span>${esc(s)}</span><span class="${cls(avg)}">${pct(avg)}</span></h3><div class="heat-grid">${rs.map((r) => (halted(r)
-        ? `<div class="tile halted" title="${esc(r.name || coName(r.s) || r.s)}: trading suspended${isNum(r.p) ? `, last price ${fmt(r.p)}` : ''}" style="--i:${i++};--basis:104px"><b>${esc(r.s)}</b><span>Suspended</span></div>`
-        : `<div class="tile"${ov(`stock:${r.s}`)} title="${esc(coName(r.s) || r.s)} ${fmt(r.p)} (${pct(r.pct)})" style="--i:${i++};${heatStyle(r.pct)};--basis:${Math.round(70 + 140 * Math.sqrt((r.mc || 0) / maxMc))}px">${logo(r.s, 18)}<b>${esc(r.s)}</b><span>${pct(r.pct)}</span></div>`)).join('')}</div></div>`;
-    }).join('')}</div>`;
+  // One box for the whole market: a share takes the room its market value takes. The smallest ones, and those with no value, sit in a row below.
+  function heatmap(list, suspended, width) {
+    const W = Math.max(280, width || 900), H = W < 560 ? 620 : 560; const M = window.MPMarket.heat(list.map((r) => (suspended.has(r.s) ? { ...r, halted: true } : r)), W, H, W < 560 ? 1900 : 2600, 22);
+    const at = (b, w, h) => `left:${(b.x / w * 100).toFixed(3)}%;top:${(b.y / h * 100).toFixed(3)}%;width:${(b.w / w * 100).toFixed(3)}%;height:${(b.h / h * 100).toFixed(3)}%`;
+    const tip = (r) => `${coName(r.s) || r.name || r.s} ${fmt(r.p)} (${pct(r.pct)})${r.mc ? `, market value KES ${big(r.mc)}` : ''}`;
+    const inner = (r, w, h) => `${w > 92 && h > 88 ? logo(r.s, 22) : ''}<b style="font-size:${Math.max(11, Math.min(26, w / 5.2, h / 2.4)).toFixed(0)}px">${esc(r.s)}</b>${h > 38 ? `<span${w < 60 ? ' class="s"' : ''}>${pct(r.pct, w < 60 ? 1 : 2)}</span>` : ''}`;
+    const box = M.sectors.length ? `<div class="hm" style="height:${H}px">${M.sectors.map((s) => `<div class="hm-s" style="${at(s, W, H)}">${s.top ? `<h3 style="height:${s.top}px"${ov(`sector:${s.k}`)}>${esc(s.k)}</h3>` : ''}${s.tiles.map((t) => `<div class="hm-t"${ov(`stock:${t.r.s}`)} title="${esc(tip(t.r))}" style="${at(t, s.w, s.h)}"><div style="${heatStyle(t.r.pct)}">${inner(t.r, t.w, t.h)}</div></div>`).join('')}</div>`).join('')}</div>` : '';
+    const small = M.small.map((r) => (r.halted ? `<div class="tile halted" title="${esc(r.name || coName(r.s) || r.s)}: trading suspended${isNum(r.p) ? `, last price ${fmt(r.p)}` : ''}"><b>${esc(r.s)}</b><span>Suspended</span></div>`
+      : `<div class="tile"${ov(`stock:${r.s}`)} title="${esc(tip(r))}" style="${heatStyle(r.pct)}"><b>${esc(r.s)}</b><span>${pct(r.pct)}</span></div>`)).join('');
+    return `${heatKey()}${box}${small ? `${box ? '<p class="group-title">Smaller shares, and those with no market value here</p>' : ''}<div class="heat-grid">${small}</div>` : ''}${box ? '<p class="muted small">Tiles are sized by market value. Dangote\'s depository receipt is in the row above this line, since its market value is that of the whole company.</p>' : ''}`;
   }
   const sum = (a, k) => a.reduce((s, r) => s + (isNum(r[k]) ? r[k] : 0), 0);
   const mean = (a) => { const v = a.filter(isNum); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
@@ -506,13 +538,14 @@
     const quotes = stableOn ? S.quotes : S.quotes.filter((q) => !stable.includes(q));
     const newest = quotes.map((q) => q.day || '').sort().pop(); const today = eatParts(Date.now()).key;
     const groups = {}; quotes.forEach((q) => (groups[q.group || ''] ||= []).push(q));
+    const tone = kind === 'macro-fx' ? () => 'flat' : cls; // a dearer dollar is neither good nor bad
     const card = (q, showGroup) => {
       const t = parseTime(q.time);
       const cur = q.currency && !/usd/i.test(q.currency) ? ` ${q.currency}` : '';
       const unit = q.unit || (kind === 'crypto' ? 'USD' : cur.trim());
       return `<div class="card"${ov(`${kind === 'crypto' ? 'crypto' : 'q'}:${q.symbol || q.name}`)}>${showGroup && q.group ? `<p class="kicker" style="margin:0 0 4px">${esc(q.group)}</p>` : ''}<div class="c-top"><span class="c-name">${q.image ? `<img class="coin" src="${esc(q.image)}" alt="" loading="lazy">` : ''}${esc(q.name)}</span><span class="c-sym">${esc(q.symbol || '')}</span></div>
         <div class="c-val">${fmt(q.price, kind === 'crypto' && q.price >= 1000 ? 0 : undefined)}<span class="c-unit">${esc(unit || '')}</span></div>
-        <div class="c-row"><span class="${cls(q.pct)}">${arrow(q.pct)} ${pct(q.pct)}${kind === 'crypto' ? ' 24h' : ''}</span>${isNum(q.pct7d) ? `<span class="${cls(q.pct7d)}">7D ${pct(q.pct7d)}</span>` : ''}${isNum(q.ytd) ? `<span class="${cls(q.ytd)}">YTD ${pct(q.ytd)}</span>` : ''}</div>
+        <div class="c-row"><span class="${tone(q.pct)}">${arrow(q.pct)} ${pct(q.pct)}${kind === 'crypto' ? ' 24h' : ''}</span>${isNum(q.pct7d) ? `<span class="${tone(q.pct7d)}">7D ${pct(q.pct7d)}</span>` : ''}${isNum(q.ytd) ? `<span class="${tone(q.ytd)}">YTD ${pct(q.ytd)}</span>` : ''}</div>
         ${spark(q.spark, { w: 220, h: 40 })}
         <div class="c-foot">${[isNum(q.kes) ? `KES ${fmt(q.kes, q.kes >= 1000 ? 0 : 2)}` : '', isNum(q.mcap) ? `Mkt cap ${big(q.mcap, '$')}` : '', q.day ? (weekdays(q.day, newest) > 1 ? `<span class="old">No newer price since ${prettyDate(q.day)}</span>` : `Price of ${prettyDate(q.day)}`) : t ? `${eatParts(+t).key === today ? '' : `${fmtEAT(t, { day: 'numeric', month: 'short' })}, `}${timeEAT(t)} EAT` : (q.time ? esc(q.time) : ''), q.status && !/^(ok|live)$/i.test(q.status) ? esc(q.status) : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</div></div>`;
     };
@@ -571,10 +604,10 @@
     }
     const fxr = (M?.rows || []).filter((r) => !/%/.test(r.name));
     const fxRef = (n) => (/^(?:KES\/([A-Z]{3})|([A-Z]{3})(?:\(100\))?\/KES)$/.exec(String(n).trim()) || []).slice(1).find(Boolean);
-    const fxCard = (r) => `<div class="card"${fxRef(r.name) ? ov(`fx:${fxRef(r.name)}`) : ''}><div class="c-top"><span class="c-name">${esc(r.name)}</span></div><div class="c-val">${fmt(r.value, 2)}</div>${isNum(r.pct) ? `<div class="c-row ${cls(r.pct)}">${arrow(r.pct)} ${pct(r.pct)} on the day</div>` : ''}<div class="c-foot">As of ${esc(prettyDate(r.asOf) || '—')}</div></div>`;
+    const fxCard = (r) => `<div class="card"${fxRef(r.name) ? ov(`fx:${fxRef(r.name)}`) : ''}><div class="c-top"><span class="c-name">${esc(r.name)}</span></div><div class="c-val">${fmt(r.value, 2)}</div>${isNum(r.pct) ? `<div class="c-row flat">${arrow(r.pct)} ${pct(r.pct)} on the day</div>` : ''}<div class="c-foot">As of ${esc(prettyDate(r.asOf) || '—')}</div></div>`;
     if (fxr.length) html += `<p class="group-title">Kenya shilling (CBK indicative)</p>${updLine(firstTime(M?.rowsUpdatedAt, M?.updatedAt), TIP.sheetMacro)}<div class="cards">${fxr.map(fxCard).join('')}</div>`;
     const cf = M?.cbkFx;
-    if (cf?.rows?.length) html += `<div class="chart-card"><h2>CBK indicative rates, ${esc(prettyDate(cf.asOf))}</h2>${updLine(firstTime(cf.updatedAt, M?.updatedAt), TIP.cbkFx)}<div class="table-wrap"><table class="data"><thead><tr><th class="l">Currency</th><th class="l hide-sm">Code</th><th>Rate</th><th class="hide-sm">Previous</th><th data-tx-default="desc">Change %</th></tr></thead><tbody>${cf.rows.map((r) => `<tr${ov(`fx:${r.code}`)}><td class="l">${esc(r.name)}</td><td class="l hide-sm">${esc(r.code || '')}</td><td>${fmt(r.rate, 4)}</td><td class="hide-sm">${fmt(r.prev, 4)}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct, 3)}</span></td></tr>`).join('')}</tbody></table></div></div>`;
+    if (cf?.rows?.length) html += `<div class="chart-card"><h2>CBK indicative rates, ${esc(prettyDate(cf.asOf))}</h2>${updLine(firstTime(cf.updatedAt, M?.updatedAt), TIP.cbkFx)}<div class="table-wrap"><table class="data"><thead><tr><th class="l">Currency</th><th class="l hide-sm">Code</th><th>Rate</th><th class="hide-sm">Previous</th><th data-tx-default="desc">Change %</th></tr></thead><tbody>${cf.rows.map((r) => `<tr${ov(`fx:${r.code}`)}><td class="l">${esc(r.name)}</td><td class="l hide-sm">${esc(r.code || '')}</td><td>${fmt(r.rate, 4)}</td><td class="hide-sm">${fmt(r.prev, 4)}</td><td><span class="pct-pill flat">${pct(r.pct, 3)}</span></td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html;
     el.querySelectorAll('.cards').forEach(observe);
     if (fx?.quotes?.length) { const box = h('div'); el.append(box); box.insertAdjacentHTML('beforebegin', '<p class="group-title">Major currency pairs</p>'); renderQuotes(box, fx, { kind: 'macro-fx', meta: false }); }
@@ -817,7 +850,7 @@
     const list = news.items.filter((x) => newsState.cat === 'All' || x.cat === newsState.cat);
     const grid = el.querySelector('.news-grid');
     // headlines that arrive without a picture get one of ours, by topic
-    const used = {}; const stock = (x) => { const p = NEWS_PHOTOS[x.cat] || NEWS_PHOTOS['Kenya business']; const n = used[x.cat] = (used[x.cat] ?? -1) + 1; return `<img class="ni" src="${photo(p[n % p.length], 400)}" alt="" loading="lazy">`; };
+    const used = new Set(); const stock = (x) => { const p = (NEWS_PHOTOS[x.cat] || NEWS_PHOTOS['Kenya business']).find((n) => !used.has(n)); if (!p) return ''; used.add(p); return `<img class="ni" src="${photo(p, 400)}" alt="" loading="lazy">`; }; // each once: the same view beside five stories says nothing
     grid.innerHTML = list.map((x, i) => {
       const pub = x.published ? new Date(x.published) : null;
       return `<a class="news-card" style="--i:${i}" href="${esc(web(x.link) || '#news')}" target="_blank" rel="noopener noreferrer">
