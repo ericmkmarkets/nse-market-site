@@ -230,7 +230,7 @@
   /* What one NSE equity trade costs, as % of the deal value (shares x price), plus stamp duty.
      Statutory levies are the same at every broker; only brokerage differs.
      CDSC levy goes from 0.08% to 0.12% on 1 Jan 2027 (Legal Notice 197 of 2025). */
-  const CDSC_RISE = '2027-01-01';
+  const CDSC_RISE = '2027-01-01', CDSC_MORE = 0.04; // % of value
   function levies(date) {
     const cdsc = (date || isoToday()) >= CDSC_RISE ? 0.12 : 0.08;
     const parts = { 'NSE levy': 0.12, 'CMA levy': 0.12, 'CDSC levy': cdsc, 'Investor compensation fund': 0.01, 'CDSC guarantee fund': 0.01 };
@@ -255,10 +255,10 @@
   /* Estimated cost of one trade. fit (from fitFees) wins over the schedule because it is what this
      client actually paid. Returns { total, brokerage, levies, stamp, pct }. */
   function estimateFee(brokerId, value, date, { custom, fit } = {}) {
-    value = Math.abs(+value || 0);
+    value = Math.abs(+value || 0); date ||= isoToday();
     if (!value) return { total: 0, brokerage: 0, levies: 0, stamp: 0, pct: 0, basis: 'none' };
     const L = levies(date);
-    if (fit && fit.ok) { const t = fit.fixed + fit.pct / 100 * value + (date >= CDSC_RISE && !fit.post ? 0.04 / 100 * value : 0); return { total: r2(t), brokerage: null, levies: r2(L.total / 100 * value), stamp: stampDuty(value), pct: t / value * 100, basis: 'fitted', src: fit.src }; }
+    if (fit && fit.ok) { const t = fit.fixed + fit.pct / 100 * value + (date >= CDSC_RISE ? CDSC_MORE / 100 * value : 0); return { total: r2(t), brokerage: null, levies: r2(L.total / 100 * value), stamp: stampDuty(value), pct: t / value * 100, basis: 'fitted', src: fit.src }; }
     const sch = feeSchedule(brokerId, custom);
     if (isNum(sch.allIn)) { const t = sch.allIn / 100 * value; return { total: r2(t), brokerage: r2(t), levies: 0, stamp: 0, pct: sch.allIn, basis: sch.basis, src: sch.src }; }
     const bp = typeof sch.brokerage === 'function' ? sch.brokerage(value) : sch.brokerage;
@@ -270,7 +270,7 @@
   function fitFees(txns) {
     const out = {};
     const by = new Map();
-    for (const t of txns) { if ((t.kind !== 'buy' && t.kind !== 'sell') || !(+t.fees > 0) || !(+t.qty > 0) || !(+t.price > 0)) continue; const b = t.broker || ''; (by.get(b) || by.set(b, []).get(b)).push({ v: +t.qty * +t.price, f: +t.fees, d: t.date }); }
+    for (const t of txns) { if ((t.kind !== 'buy' && t.kind !== 'sell') || !(+t.fees > 0) || !(+t.qty > 0) || !(+t.price > 0)) continue; const b = t.broker || ''; (by.get(b) || by.set(b, []).get(b)).push({ v: +t.qty * +t.price, f: +t.fees - (t.date >= CDSC_RISE ? CDSC_MORE / 100 * t.qty * t.price : 0), d: t.date }); } // at the levy of 2026; estimateFee adds the rise
     for (const [b, pts] of by) {
       const n = pts.length; if (n < 4) continue;
       const sx = pts.reduce((a, p) => a + p.v, 0), sy = pts.reduce((a, p) => a + p.f, 0), sxx = pts.reduce((a, p) => a + p.v * p.v, 0), sxy = pts.reduce((a, p) => a + p.v * p.f, 0);
@@ -279,9 +279,8 @@
       if (fixed < 0) { fixed = 0; slope = sxy / sxx; }
       const err = Math.max(...pts.map((p) => Math.abs(p.f - (fixed + slope * p.v))));
       const ok = pts.every((p) => Math.abs(p.f - (fixed + slope * p.v)) <= Math.max(0.5, p.f * 0.03));
-      const pct = slope * 100; const lev = levies(pts[pts.length - 1].d).total;
-      const post = pts.some((p) => p.d >= CDSC_RISE);
-      out[b] = { ok, n, pct: +pct.toFixed(4), fixed: +fixed.toFixed(2), maxErr: r2(err), post, brokerage: +(pct - lev).toFixed(2),
+      const pct = slope * 100; const lev = levies('2026-12-31').total;
+      out[b] = { ok, n, pct: +pct.toFixed(4), fixed: +fixed.toFixed(2), maxErr: r2(err), brokerage: +(pct - lev).toFixed(2),
         src: `From your ${n} trades: ${pct.toFixed(2)}% of value + KES ${fixed.toFixed(2)} per trade (within KES ${err.toFixed(2)}).` };
     }
     return out;
@@ -399,7 +398,7 @@
   function periods(ser) {
     if (!ser.length) return [];
     const end = ser.at(-1).date; const idx = new Map(ser.map((p, i) => [p.date, i]));
-    const back = (m) => { const t = new Date(end + 'T00:00:00Z'); t.setUTCMonth(t.getUTCMonth() - m); return t.toISOString().slice(0, 10); };
+    const back = (m) => { const t = new Date(end + 'T00:00:00Z'), day = t.getUTCDate(); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() - m); t.setUTCDate(Math.min(day, new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate())); return t.toISOString().slice(0, 10); }; // 31 March less a month is the end of February
     return PERIODS.map(([label, m]) => {
       const from = m === 'all' ? ser[0].date : m === 'ytd' ? end.slice(0, 4) + '-01-01' : back(m);
       if (m !== 'all' && m !== 'ytd' && from < ser[0].date) return { label, from, available: false };

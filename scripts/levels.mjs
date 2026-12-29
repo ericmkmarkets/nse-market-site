@@ -10,23 +10,26 @@ import { dropBadTicks } from './assets.mjs';
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 
-/** history file -> [[day, growth factor since the first day]], and one-day moves above 35% */
+/* The change column allows for splits, bonus and rights issues, so (1 + column) / (1 + plain move) is the number of shares one old share
+   became. The smallest issue on the NSE is 1 for 10 (1.10); a special dividend, which the column also allows for, stays under 1.07. */
+const MORE = 1.09, FEWER = 0.92;
+/** history file -> [[day, growth factor since the first day]], one-day moves above 35%, and shares = [[day, new shares for each old one]] */
 export function adjusted(f) {
   const raw = {}, chg = {}; f.d.forEach((d, i) => { if (f.c[i] > 0) { raw[d] = f.c[i]; chg[d] = f.p?.[i]; } });
-  const ok = dropBadTicks('stock:', raw, 1.6); const out = []; const jumps = []; let v = 1, prev = null, gone = false;
+  const ok = dropBadTicks('stock:', raw, 1.6); const out = []; const jumps = [], shares = [], bad = []; let v = 1, prev = null, gone = false;
   for (const d of Object.keys(raw).sort()) {
-    if (!(d in ok)) { gone = true; continue; }
+    if (!(d in ok)) { gone = true; bad.push(d); continue; }
     if (prev !== null) {
       let r = ok[d] / prev - 1; const p = chg[d];
-      // the change column allows for splits and bonus issues; where it is far from the plain move, the share count changed.
       // (After a dropped price the column compares with that wrong price, so it says nothing.)
-      if (!gone && isNum(p) && p > -95 && Math.abs(r * 100 - p) > 12) r = p / 100;
+      const k = !gone && isNum(p) && p > -95 ? (1 + p / 100) / (1 + r) : 1;
+      if (k >= MORE || k <= FEWER) { r = p / 100; shares.push([d, +k.toFixed(5)]); }
       if (Math.abs(r) > 0.35) jumps.push([d, +(r * 100).toFixed(1)]);
       v *= 1 + r;
     }
     prev = ok[d]; gone = false; out.push([d, v]);
   }
-  return { rows: out, last: prev, jumps };
+  return { rows: out, last: prev, jumps, shares, bad };
 }
 
 export function shapeLevels(files, { recentDays = 400 } = {}) {
@@ -47,6 +50,9 @@ export function shapeLevels(files, { recentDays = 400 } = {}) {
 export async function buildLevels(dir) {
   const { symbols } = JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')); const files = [];
   for (const x of symbols) { try { files.push(JSON.parse(await readFile(join(dir, `${x.s || x}.json`), 'utf8'))); } catch { /* listed but not written */ } }
+  // each stock's own file gets its share-count changes (k), for the pages that work from the plain prices
+  // and the days whose price is plainly wrong (bad)
+  for (const f of files) { const a = adjusted(f); f.k = a.shares; delete f.bad; if (a.bad.length) f.bad = a.bad; await writeFile(join(dir, `${f.s}.json`), JSON.stringify(f)); }
   const out = shapeLevels(files); if (!out) return null;
   await writeFile(join(dir, 'levels.json'), JSON.stringify(out));
   return { days: out.d.length, stocks: Object.keys(out.s).length };

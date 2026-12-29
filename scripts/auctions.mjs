@@ -225,7 +225,7 @@ const needPdfTool = () => (haveTool ||= run('pdftotext', ['-v'], 5000).catch(asy
   await run('sudo', ['apt-get', 'install', '-y', '-qq', '--no-install-recommends', 'poppler-utils'], 90000);
 }));
 
-async function pdfText(url, fetchImpl) {
+export async function pdfText(url, fetchImpl = fetch) {
   await needPdfTool();
   const r = await fetchImpl(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);

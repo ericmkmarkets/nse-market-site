@@ -81,6 +81,17 @@
     return { end, change, since, range, risk, lines, has: (s) => !!price[s] };
   }
 
+  /** Shares that one share held at the close of `from` had become by `to`; k = [[day, new shares for each old one]] */
+  const sharesFactor = (k, from, to) => (k || []).reduce((x, [day, n]) => (day > from && day <= to ? x * n : x), 1);
+  /** Volatility over the last 12 months in % a year, from weekly closes: the same measure as risk().vol. d = days, c = plain closes. */
+  function volatility(d, c, k) {
+    const end = d[d.length - 1]; if (!end) return null;
+    const W = []; d.forEach((x, i) => { if (i === d.length - 1 ? new Date(Date.parse(x)).getUTCDay() >= 5 : week(d[i + 1]) !== week(x)) W.push(i); }); if (!W.length) return null;
+    const from = back(d[W[W.length - 1]], 12); if (d[W[0]] > from) return null; const w = W.filter((i) => d[i] >= from); if (w.length < 40) return null;
+    const r = []; w.slice(1).forEach((i, n) => { r.push(c[i] * sharesFactor(k, d[w[n]], d[i]) / c[w[n]] - 1); for (let x = week(d[i]) - week(d[w[n]]); x > 1; x--) r.push(0); }); const m = mean(r); // a week without a trade is a week without a move
+    return Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1) * 52) * 100;
+  }
+
   /** "Market value and P/E as at 22 Dec 2026." for the figures in `keys`; dates = equities.fundamentalsDates */
   const FIGURE = { mc: 'market value', pe: 'P/E', pb: 'price to book', dy: 'dividend yield' };
   function figuresAsOf(dates, keys, pretty) {
@@ -89,5 +100,5 @@
     return [...by].map(([d, n]) => { const t = n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0]; return `${t[0].toUpperCase()}${t.slice(1)} as at ${pretty(d)}.`; }).join(' ');
   }
 
-  (typeof window === 'undefined' ? globalThis : window).MPMetrics = { build, dividends, back, figuresAsOf };
+  (typeof window === 'undefined' ? globalThis : window).MPMetrics = { build, dividends, back, figuresAsOf, sharesFactor, volatility };
 })();

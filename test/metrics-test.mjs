@@ -22,4 +22,12 @@ assert.deepEqual(d2, { A: [['2025-01-10', 2], ['2026-01-10', 3]], B: [['2026-01-
 const H2 = M.build({ levels, index, bill, now: { day: '2026-12-16', rows: [{ s: 'FLAT', pct: 10 }] } });
 near(H2.change('FLAT', 'w1'), 10, 1e-9); near(H2.since('FLAT', '2026-12-16'), 0, 1e-9); near(H2.since('FLAT', '2026-12-14'), 10, 1e-9); assert.equal(H2.since('NOPE', '2026-12-14'), null); const g = H2.range('FLAT'); near(g.hi, 55, 1e-9); near(g.at, 1, 1e-9); near(g.off, 0, 1e-9); assert.equal(H2.change('NOPE', 'w1'), null);
 const L = H.lines(['TWICE', 'NEW'], 3); assert.equal(L.dates[0], fridays[200]); assert.equal(L.series[1].v[0], 0);
+// one volatility everywhere: the weekly one of the risk table, from the plain daily closes and the share-count changes
+{ const ds = [], cs = []; let v = 100; for (let t = Date.parse('2025-06-02'), i = 0; t <= Date.parse('2026-12-23'); t += DAY) if (new Date(t).getUTCDay() % 6) { ds.push(new Date(t).toISOString().slice(0, 10)); v *= 1 + 0.01 * Math.sin(i++ * 2.3); cs.push(v); }
+  const lv = { d: ds, s: { X: { i: 0, v: cs } } }; const want = M.build({ levels: lv, index: { d: ds, c: cs }, bill: { d: ds, c: ds.map(() => 8) } }).risk('X', 1).vol;
+  near(M.volatility(ds, cs), want, 1e-9, 'plain'); const cut = ds.indexOf('2026-07-15'); near(M.volatility(ds, cs.map((x, i) => (i >= cut ? x / 2 : x)), [['2026-07-15', 2]]), want, 1e-9, 'with a bonus');
+  { const gap = (d) => d >= '2026-08-10' && d <= '2026-08-21'; const lv2 = { d: ds, s: { X: { i: 0, v: cs.map((x, i) => (gap(ds[i]) ? cs[ds.indexOf('2026-08-07')] : x)) } } }; // no trade for two weeks: the price stands still
+    near(M.volatility(ds.filter((d) => !gap(d)), cs.filter((x, i) => !gap(ds[i]))), M.build({ levels: lv2, index: { d: ds, c: cs }, bill: { d: ds, c: ds.map(() => 8) } }).risk('X', 1).vol, 1e-9, 'two weeks without a trade'); }
+  assert.equal(M.volatility(ds.slice(0, 60), cs.slice(0, 60)), null);
+  near(M.sharesFactor([['2026-01-05', 2], ['2026-07-15', 1.1]], '2026-01-05', '2026-12-01'), 1.1, 1e-9); near(M.sharesFactor([['2026-01-05', 2], ['2026-07-15', 1.1]], '2026-01-04', '2026-12-01'), 2.2, 1e-9); assert.equal(M.sharesFactor(undefined, '2026-01-04', '2026-12-01'), 1); }
 console.log('metrics: ok');

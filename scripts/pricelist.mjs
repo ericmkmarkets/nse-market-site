@@ -110,6 +110,25 @@ export function parseIndexText(headText, lineText = headText) {
   return out;
 }
 
+/** Does a printed (and maybe misread) name look like this company's? */
+export const nameFits = (s, name) => { const a = normName(LISTED[s]?.[1] || ''), b = normName(name); return b.length >= 4 && Math.max(sim(a, b), sim(a.slice(0, b.length), b), sim(a, b.slice(0, a.length))) >= 0.6; };
+/** CORPORATE ACTIONS box -> [{ s, n: printed name, text }], one per line that can be read with certainty. The text keeps the NSE's wording from
+ *  "announced" to the last date; the boxes printed to the right of it are cut off. */
+export function listActions(text) {
+  const t = String(text); const at = t.search(/CORPORATE\s+ACTIONS/i); if (at < 0) return []; const out = [];
+  for (const l of t.slice(at).split('\n')) {
+    const m = /^(.*?)\b((?:KE|UG|ZA)[\dA-Z€]{10})\b[\s;:,]*(announced.*)$/i.exec(l.replace(/€/g, 'E')); if (!m) continue;
+    const isin = normIsin(m[2]); const s = Object.keys(LISTED).find((k) => LISTED[k][0] === isin); if (!s) continue;
+    const DAY = '\\d{1,2}-[A-Za-z]{3,9}-\\d{4}'; const end = new RegExp(`^(announced.*?\\bon\\s+${DAY}.*?books?\\s*closure\\W*(?:${DAY}|subject to approval).*?(?:payment|crediting)\\s*(?:date)?\\W*(?:${DAY}|subject to approval))`, 'i').exec(m[3]); if (!end) continue;
+    const said = end[1]; const [what] = said.split(/\bon\s+\d/i);
+    // every amount must be plain digits followed by a space: "0,15", "0.3é6" and "0.5" cut short are misreads
+    const amounts = [...what.matchAll(/(?:kes|ksh|usd|ushs?|frw|rwf)[\s.]*([^\s;]*)/gi)].map((x) => x[1]);
+    if (/dividend|distribution/i.test(what) ? !amounts.length || amounts.some((x) => !/^\d+(\.\d{1,4})?$/.test(x)) : !/\d+\s*:\s*\d+/.test(what)) continue;
+    out.push({ s, n: m[1].replace(/[\s;:,]+$/, '').trim(), text: said });
+  }
+  return out;
+}
+
 /** Keep only rows that can be true. ctx.prev = official closes of the previous session, ctx.last = last trades that day (live feed). */
 export function validateRows(raw, ctx = {}) {
   const rows = {}; const rejected = [];
@@ -181,15 +200,17 @@ export async function readPriceList(pdf, { log = () => {} } = {}) {
       return parseRows(words, im.w); }));
     for (const p of parsed) for (const [s, r] of Object.entries(p)) raw[s] ||= r;
     const dateText = (await ocr(pages[0], [0.7, 0.022, 0.86, 0.043], 2, 7)).text.trim();
-    let idx = {}, right = '';
+    let idx = {}, right = '', acts = [];
     if (boxes) {
       const { im, y } = boxes; const L = [0.1405, y - 0.008, 0.362, y + 0.115];
       // headings are white on grey, the figures black on white: read them separately, then pair them in order
       const [h, l, r] = await Promise.all([ocr(im, L, 2, 6), ocr(im, L, 2, 6, false, 110), ocr(im, [0.718, y - 0.008, 0.901, y + 0.17], 2, 6)]);
       idx = parseIndexText(h.text, l.text); right = r.text;
+      // the corporate actions box starts under the indices; its lines run to the edge of the boxes on the right
+      acts = listActions((await ocr(im, [0.038, y + 0.115, 0.745, Math.min(0.995, y + 0.41)], 1, 6)).text);
       
     }
-    return { raw, idx, dateText, totals: parseTotals(right) };
+    return { raw, idx, dateText, totals: parseTotals(right), acts };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 /** Right-hand boxes: market cap (KES bn), shares, equity turnover, deals. Each heading is followed by "today previous". */
@@ -265,7 +286,7 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
       const n = Object.keys(v.rows).length; if (n < 45) throw new Error(`only ${n} usable rows`);
       if (v.rejected.length) log(`price list ${day}: left out ${v.rejected.join('; ')}`);
       const old = out.days[day]?.rows || {}; for (const [s, x] of Object.entries(old)) { if (!v.rows[s]) v.rows[s] = x; }
-      out.days[day] = { url: listUrl(day), publishedAt: f.publishedAt, readAt: new Date().toISOString(), idx: r.idx, ...r.totals, rows: v.rows, susp: Object.entries(r.raw).filter(([s, x]) => x.status === 's' && !x.vol && LISTED[s]).map(([s]) => s) };
+      out.days[day] = { url: listUrl(day), publishedAt: f.publishedAt, readAt: new Date().toISOString(), idx: r.idx, ...r.totals, ...(r.acts?.length ? { acts: r.acts } : {}), rows: v.rows, susp: Object.entries(r.raw).filter(([s, x]) => x.status === 's' && !x.vol && LISTED[s]).map(([s]) => s) };
       changed = true; log(`price list ${day}: ${n} closes, ${Object.keys(r.idx).length} indices`);
     } catch (e) { tried++; warn(`price list ${day}: ${e.message}`); }
   }

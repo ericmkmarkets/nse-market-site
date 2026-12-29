@@ -29,7 +29,7 @@ window.MPHistory = (() => {
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const pretty = (d) => (d ? `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : '');
   const addDays = (iso, n) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
-  const addMonths = (iso, n) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCMonth(t.getUTCMonth() + n); return t.toISOString().slice(0, 10); };
+  const addMonths = (iso, n) => { const t = new Date(`${iso}T00:00:00Z`), day = t.getUTCDate(); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() + n); t.setUTCDate(Math.min(day, new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate())); return t.toISOString().slice(0, 10); };
   const STOCKS = 'NSE stocks';
   const itemOf = (s) => S.idx?.symbols.find((x) => x.s === s);
   const unitOf = (s) => itemOf(s)?.u ?? 'KES';
@@ -70,23 +70,27 @@ window.MPHistory = (() => {
   };
   /** rows for one symbol in [from,to] at frequency f: last close of each period, summed volume,
    *  change vs the previous period's close (first row: vs the close before the range). */
+  const factor = (k, a, b) => (window.MPMetrics ? MPMetrics.sharesFactor(k, a, b) : 1);
+  const move = (k, a, b) => (isNum(a?.close) && a.close ? (b.close * factor(k, a.date, b.date) / a.close - 1) * 100 : null); // allows for bonus issues and splits
   function shape(j, from, to, f) {
-    const out = []; let prevClose = null;
+    const out = []; let prev = null;
     for (let i = 0; i < j.d.length; i++) {
       const d = j.d[i]; const c = j.c[i];
-      if (d < from) { if (isNum(c)) prevClose = c; continue; }
+      if (d < from) { if (isNum(c)) prev = { date: d, close: c }; continue; }
       if (d > to) break;
       if (!isNum(c)) continue;
       const k = periodKey(d, f); const last = out[out.length - 1];
       if (f !== 'D' && last && last.k === k) { last.date = d; last.close = c; last.vol = (last.vol || 0) + (isNum(j.v[i]) ? j.v[i] : 0); last.hasVol ||= isNum(j.v[i]); continue; }
-      if (last) prevClose = last.close;
-      out.push({ k, date: d, close: c, vol: isNum(j.v[i]) ? j.v[i] : 0, hasVol: isNum(j.v[i]), base: prevClose, chgSheet: f === 'D' ? j.p[i] : null });
+      if (last) prev = last;
+      out.push({ k, date: d, close: c, vol: isNum(j.v[i]) ? j.v[i] : 0, hasVol: isNum(j.v[i]), base: prev && { date: prev.date, close: prev.close }, chgSheet: f === 'D' ? j.p[i] : null });
     }
-    return out.map((r) => ({
+    const round4 = (x) => (x === null ? null : +x.toFixed(4));
+    const rows = out.map((r) => ({
       date: r.date, symbol: j.s, sector: j.sec || sectorOf(j.s), close: r.close,
-      chg: f === 'D' && isNum(r.chgSheet) ? r.chgSheet : isNum(r.base) && r.base ? +((r.close / r.base - 1) * 100).toFixed(4) : null,
+      chg: f === 'D' && isNum(r.chgSheet) ? r.chgSheet : r.base ? round4(move(j.k, r.base, r)) : null,
       vol: r.hasVol ? r.vol : null,
     }));
+    rows.k = j.k; return rows;
   }
 
   async function compute() {
@@ -182,7 +186,7 @@ window.MPHistory = (() => {
     const allDates = [...new Set(shown.flatMap((x) => x.rows.map((r) => r.date)))].sort();
     const xi = new Map(allDates.map((d, i) => [d, i]));
     // value plotted: the real close in KES (default) or, in % mode, the change since each stock's first close in the range
-    const val = (x, r) => (pct ? (r.close / x.rows[0].close - 1) * 100 : r.close);
+    const val = (x, r) => (pct ? move(x.rows.k, x.rows[0], r) : r.close);
     const vals = shown.flatMap((x) => x.rows.map((r) => val(x, r))).filter(isNum);
     const vMin = Math.min(...vals), vMax = Math.max(...vals);
     // y-axis fitted to the actual lowest and highest values, with a 4% margin so the line never touches the frame
@@ -204,7 +208,7 @@ window.MPHistory = (() => {
       return `<path class="hl" d="${d}" stroke="${COLORS[k]}"/>`;
     }).join('');
     const base = pct && lo < 0 && hi > 0 ? `<line class="zero" x1="${L}" x2="${W - R}" y1="${ys(0)}" y2="${ys(0)}"/>` : '';
-    const legend = shown.map((x, k) => { const a = x.rows[0].close, b = x.rows[x.rows.length - 1].close; const ch = (b / a - 1) * 100; return `<span class="hleg"><i style="background:${COLORS[k]}"></i><b>${esc(x.s)}</b> ${nf(b)} <span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${pctS(ch)}</span></span>`; }).join('');
+    const legend = shown.map((x, k) => { const b = x.rows[x.rows.length - 1].close; const ch = move(x.rows.k, x.rows[0], x.rows[x.rows.length - 1]); return `<span class="hleg"><i style="background:${COLORS[k]}"></i><b>${esc(x.s)}</b> ${nf(b)} <span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${pctS(ch)}</span></span>`; }).join('');
     const title = one ? `${esc(shown[0].s)}${unitOf(shown[0].s) ? ` (${esc(unitOf(shown[0].s))})` : ''}` : pct ? `% change since ${esc(pretty(allDates[0]))}` : closeHead().replace('Close', 'Closing prices');
     const modeSeg = one ? '' : `<div class="seg hist-mode" role="group" aria-label="Chart values"><button data-mode="price" class="${pct ? '' : 'on'}" aria-pressed="${!pct}">Price</button><button data-mode="pct" class="${pct ? 'on' : ''}" aria-pressed="${pct}">% change</button></div>`;
     el.innerHTML = `<div class="hist-chart-head"><div><h2>${title}</h2><p class="muted small">${esc(pretty(allDates[0]))} to ${esc(pretty(allDates[allDates.length - 1]))} · ${{ D: 'daily', W: 'weekly', M: 'monthly' }[S.freq]} closes · low ${pct ? pctS(vMin) : one ? inU(vMin, shown[0].s) : nf(vMin)}, high ${pct ? pctS(vMax) : one ? inU(vMax, shown[0].s) : nf(vMax)}${ser.length > shown.length ? ` · chart shows the first ${shown.length} of ${ser.length}; downloads include all` : ''}</p></div>${modeSeg}</div>
@@ -341,11 +345,11 @@ window.MPHistory = (() => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
-  function summaryRows() {
-    return S.series.filter((x) => x.rows.length).map((x) => {
+  function summaryRows(series = S.series) {
+    return series.filter((x) => x.rows.length).map((x) => {
       const r = x.rows; const a = r[0], z = r[r.length - 1]; const cl = r.map((y) => y.close);
       const vols = r.map((y) => y.vol).filter(isNum);
-      return { symbol: x.s, sector: a.sector, first: a.date, firstClose: a.close, last: z.date, lastClose: z.close, chg: a.close ? +((z.close / a.close - 1) * 100).toFixed(2) : null, high: Math.max(...cl), low: Math.min(...cl), avgVol: vols.length ? Math.round(vols.reduce((p, q) => p + q, 0) / vols.length) : null, n: r.length };
+      return { symbol: x.s, sector: a.sector, first: a.date, firstClose: a.close, last: z.date, lastClose: z.close, chg: a.close ? +move(r.k, a, z).toFixed(2) : null, high: Math.max(...cl), low: Math.min(...cl), avgVol: vols.length ? Math.round(vols.reduce((p, q) => p + q, 0) / vols.length) : null, n: r.length };
     });
   }
   // Excel serial day number (timezone-free), shown with a yyyy-mm-dd format
@@ -378,7 +382,7 @@ window.MPHistory = (() => {
         for (let i = 1; i <= sm.length; i++) for (const [c, z] of Object.entries(fmt2)) { const x = ws2[X.utils.encode_cell({ r: i, c: +c })]; if (x) x.z = z; }
         ws2['!cols'] = [{ wch: 9 }, { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 11 }, { wch: 11 }, { wch: 15 }, { wch: 7 }];
         const ws3 = X.utils.aoa_to_sheet([['Historical prices'], [], ['Series', [...S.sel].sort().join(', ')], ['From', S.from], ['To', S.to], ['Frequency', FREQ_NAME[S.freq]], ['Rows', S.rows.length], ['Sorted by', 'Symbol (A-Z), then date (oldest first)'],
-          ['Close', 'NSE stocks: official close in KES as traded that day (not adjusted for splits or bonus issues). World stocks: adjusted for splits'], ['Units', [...S.sel].sort().map((x) => `${x}: ${unitOf(x) || '-'}`).join('; ')], ['Change %', S.freq === 'D' ? 'vs previous close, from adjusted closes' : 'vs the previous period close'], ['Source', [...S.sel].some((x) => itemOf(x)?.f) ? 'Market Pulse price history: central bank, exchange and market data feeds' : 'LSEG Refinitiv (from 2010) and the sheet daily archive'], ['Downloaded', new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC']]);
+          ['Close', 'NSE stocks: official close in KES as traded that day (not adjusted for splits or bonus issues). World stocks: adjusted for splits'], ['Units', [...S.sel].sort().map((x) => `${x}: ${unitOf(x) || '-'}`).join('; ')], ['Change %', S.freq === 'D' ? 'vs previous close, from adjusted closes' : 'vs the previous period close, allowing for bonus issues and splits'], ['Source', [...S.sel].some((x) => itemOf(x)?.f) ? 'Market Pulse price history: central bank, exchange and market data feeds' : 'LSEG Refinitiv (from 2010) and the sheet daily archive'], ['Downloaded', new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC']]);
         ws3['!cols'] = [{ wch: 12 }, { wch: 90 }];
         const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Prices'); X.utils.book_append_sheet(wb, ws2, 'Summary'); X.utils.book_append_sheet(wb, ws3, 'About');
         X.writeFile(wb, `${base}.xlsx`, { compression: true });
@@ -453,5 +457,5 @@ window.MPHistory = (() => {
     refresh();
   }
 
-  return { render, _shape: shape };
+  return { render, _shape: shape, _summary: summaryRows };
 })();

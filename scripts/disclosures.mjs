@@ -11,8 +11,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { LISTED } from './pricelist.mjs';
+import { LISTED, nameFits } from './pricelist.mjs';
 
+const FIXES = JSON.parse(await readFile(new URL('./data/action-fixes.json', import.meta.url), 'utf8'));
 const SEED = new URL('./data/disclosures.json', import.meta.url);
 const NSE = 'https://www.nse.co.ke'; const CMA = 'https://annualreport.cma.or.ke';
 const UA = 'Mozilla/5.0 (compatible; MarketPulse)';
@@ -80,6 +81,8 @@ export function parseAction(name, text) {
   if (/bonus/i.test(t) && ratio) return [{ ...base, k: 'bonus', ratio: `${ratio[1]}:${ratio[2]}` }];
   if (/rights/i.test(t) && ratio) return [{ ...base, k: 'rights', ratio: `${ratio[1]}:${ratio[2]}` }];
   if (/split/i.test(t) && ratio) return [{ ...base, k: 'split', ratio: `${ratio[1]}:${ratio[2]}` }];
+  const both = /final\s*(?:&|and)\s*special\s+dividend\s+of\s+(?:kes|ksh)[\s.]*([\d.]+)\s+and\s+(?:kes|ksh)[\s.]*([\d.]+)\s+respectively/i.exec(t);
+  if (both) return [['Final', +both[1]], ['Special', +both[2]]].map(([type, amt]) => ({ ...base, k: 'dividend', type, amt, cur: 'KES' }));
   const out = []; const re = new RegExp(`((?:first|final|interim|lnterim|special|full year|combined|&|and|\\s)*)\\s*(?:dividend|distribution)[^\\d]{0,12}?((?:kes|ksh|usd|ushs?|frw|rwf)[\\s.]*(?:ushs[\\s.]*)?)${NUM}`, 'gi');
   for (const m of t.matchAll(re)) {
     const w = m[1].toLowerCase(); const type = /first/.test(w) && /special/.test(w) ? 'First, final and special' : /first/.test(w) ? 'First and final' : /interim|lnterim/.test(w) ? (/special/.test(w) ? 'Interim and special' : 'Interim') : /special/.test(w) ? 'Special' : /full year/.test(w) ? 'Full year' : 'Final';
@@ -87,6 +90,40 @@ export function parseAction(name, text) {
     out.push({ ...base, k: 'dividend', type, amt, cur: (CUR.find(([r]) => r.test(m[2])) || [0, 'KES'])[1] });
   }
   return out;
+}
+const SAME_DAYS = 100; const whenOf = (a) => a.announced || a.books || a.pay;
+const newestFirst = (rows) => { const w = (a) => a.books || a.announced || a.pay || ''; return [...rows].sort((a, b) => (w(a) < w(b) ? 1 : w(a) > w(b) ? -1 : a.s < b.s ? -1 : a.s > b.s ? 1 : 0)); };
+const setDates = (row, a) => { const r = { ...row }; for (const k of ['announced', 'books', 'pay']) if (a[k] && (k !== 'announced' || !r[k])) { r[k] = a[k]; delete r[`${k}Tba`]; } return r; };
+/** The NSE's daily price list repeats every open corporate action, with dates as they are approved or moved. days = official.json days
+ *  ({ day: { acts: [{ s, text }] } }). OCR can misread a digit, so an entry counts once two lists say exactly the same.
+ *  Where the list and the company's notice give different dates, the list needs MOVED days of saying so: some of its dates are misprints. */
+const MOVED = 8;
+export function mergeListActions(rows, days) {
+  const seen = new Map();
+  for (const day of Object.keys(days || {}).sort()) for (const x of days[day].acts || []) { const who = companyOf(x.n || ''); if (x.n && (who ? who !== x.s : !nameFits(x.s, x.n))) continue; for (const a of parseAction(LISTED[x.s]?.[1] || x.s, x.text)) {
+    if (a.s !== x.s) continue;
+    if (a.books && a.announced && daysApart(a.announced, a.books) > 300) a.announced = iso(+a.announced.slice(0, 4) + 1, +a.announced.slice(5, 7), a.announced.slice(8)); // the list has a few wrong years
+    const k = [a.s, a.k, a.type || '', a.amt ?? a.ratio, a.announced, a.books, a.pay].join('|');
+    const e = seen.get(k) || { a, days: new Set() }; e.days.add(day); e.last = day; seen.set(k, e);
+  } }
+  const out = [...rows]; const size = (a) => a.amt ?? a.ratio; const final = (a) => /final|full/i.test(a.type || '');
+  for (const e of [...seen.values()].filter((e) => e.days.size > 1).sort((x, y) => (x.last < y.last ? -1 : 1))) {
+    const { a } = e; const near = (b) => b.s === a.s && b.k === a.k && ['books', 'announced'].some((k) => a[k] && b[k] && Math.abs(daysApart(b[k], a[k])) < SAME_DAYS);
+    const i = out.findIndex((b) => near(b) && size(b) === size(a)); if (i >= 0) { if (e.days.size >= MOVED || !['books', 'pay'].some((k) => a[k] && out[i][k] && a[k] !== out[i][k])) out[i] = setDates(out[i], a); continue; }
+    if (out.some((b) => near(b) && final(b) === final(a) && (b.type === 'Special') === (a.type === 'Special') && b.books === a.books)) continue; // another amount for a dividend we have: the company's notice stays
+    out.push(a);
+  }
+  return newestFirst(out);
+}
+/** Entries checked by hand against the price lists (scripts/data/action-fixes.json): { s, k, amt | ratio, announced,
+ *  books, pay, ... }. Fills or corrects the entry it fits, or adds it. */
+export function applyFixes(rows, fixes = FIXES) {
+  const out = [...rows];
+  for (const f of fixes) {
+    const i = out.findIndex((b) => b.s === f.s && b.k === f.k && (b.amt ?? b.ratio) === (f.amt ?? f.ratio) && Math.abs(daysApart(whenOf(b), f.announced)) < SAME_DAYS);
+    if (i >= 0) out[i] = setDates(out[i], { books: f.books, pay: f.pay }); else out.push({ ...f });
+  }
+  return newestFirst(out);
 }
 const actKey = (a) => [a.s, a.k, a.type || '', a.amt ?? a.ratio, (a.books || a.announced || a.pay || '').slice(0, 7)].join('|');
 /** Page HTML -> [[company, text]] */
@@ -212,7 +249,7 @@ export function expectedResults(docs, today) {
 
 export const readSeed = async () => JSON.parse(await readFile(SEED, 'utf8'));
 /** For the build: the stored set plus whatever is new. old = { actions, documents } as on the live site; offline = stored set only. */
-export async function buildDisclosures({ old = {}, offline = false, log = () => {}, now = Date.now() } = {}) {
+export async function buildDisclosures({ old = {}, offline = false, lists = {}, log = () => {}, now = Date.now() } = {}) {
   const seed = await readSeed(); const A = old.actions?.schema === 1 ? old.actions : null; const D = old.documents?.schema === 1 ? old.documents : null;
   const fresh = (x) => x?.checkedAt && now - Date.parse(x.checkedAt) < HOURS * 3600e3 && x.seed === seed.builtAt;
   const at = new Date(now).toISOString(); const today = new Date(now + 3 * 3600e3).toISOString().slice(0, 10);
@@ -225,6 +262,7 @@ export async function buildDisclosures({ old = {}, offline = false, log = () => 
     part(A, seed.actions, fetchActions, mergeActions, 'corporate actions'),
     part(D, seed.docs, () => fetchDocs(seed.docsAfter), mergeDocs, 'company documents'),
   ]);
+  a.rows = applyFixes(mergeListActions(a.rows, lists));
   const since = `${+today.slice(0, 4) - 1}-01-01`;
   return {
     actions: { schema: 1, seed: seed.builtAt, ...a, expected: expectedResults(d.rows, today), results: d.rows.filter((x) => RESULTS.includes(x.k) && x.end && x.d >= since).map(({ s, k, end, d: day, u }) => ({ s, k, end, d: day, u })) },
