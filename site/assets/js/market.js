@@ -71,5 +71,78 @@ globalThis.MPMarket = (() => {
     };
     return list.map((x, i) => [score(x), i, x]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, max).map((x) => x[2]);
   }
-  return { effects, headline, treemap, heat, find };
+  /** Trading days it takes to sell `amount` when a fifth of a normal day's trade is yours to take. Infinity: it hardly trades; null: not known. */
+  function sellDays(amount, normal) { return !isNum(normal) ? null : normal > 0 ? Math.max(1, Math.ceil(amount / (normal / 5) - 1e-9)) : Infinity; }
+  const sellText = (n) => (n === null || n === undefined ? '' : n === Infinity ? 'Hardly trades' : n > 250 ? 'Over a year' : n > 20 ? `About ${Math.round(n / 5)} weeks` : n > 1 ? `About ${n} days` : 'Within a day');
+
+  const ORD = ['', '', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']; const NUM = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  /** The day in up to four sentences. Each comes from a fixed rule and carries the data it rests on (ref for the overview). Figures of another day stay out. */
+  function story({ rows = [], day, index, market, name = (s) => s, open = false }) {
+    const v = rows.filter((r) => isNum(r.pct)); const out = []; if (!v.length) return out; const mv = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const h = index?.h || [];
+    if (!open && index?.asOf === day && isNum(index.pct) && h.length > 2 && Math.abs(h[h.length - 1] - index.level) < 0.02 && Math.abs(index.pct) >= 0.005) {
+      const way = Math.sign(index.pct); let run = 1; while (run < h.length - 1 && Math.sign(h[h.length - 1 - run] - h[h.length - 2 - run]) === way) run++;
+      let far = 1; while (far < h.length && (h[h.length - 1 - far] - index.level) * way < 0) far++;
+      const best = far >= 5 && far > run ? `, at its ${way > 0 ? 'highest' : 'lowest'} in ${far >= h.length ? 'at least ' : ''}${NUM[far] || far} trading days` : '';
+      out.push({ ref: `index:${index.name}`, text: `The NASI closed ${way > 0 ? 'higher' : 'lower'}${run > 1 ? ` for the ${ORD[run] || `${run}th`} day in a row` : ''}${best}.` });
+    }
+    const up = v.filter((r) => r.pct > 0).length, down = v.filter((r) => r.pct < 0).length, flat = v.length - up - down;
+    out.push({ ref: 'breadth:NSE', text: open ? `So far ${mv(up, 'share is', 'shares are')} up, ${mv(down, 'is', 'are')} down and ${mv(flat, 'has', 'have')} not moved.` : `${mv(up, 'share', 'shares')} rose, ${down} fell and ${flat} did not move.` });
+    if (!open && market?.asOf === day && market.turnover > 0) {
+      const m = market.turnover, x = market.usual > 0 ? (m / market.usual - 1) * 100 : null; const top = v.filter((r) => r.vol > 0 && r.p > 0).map((r) => ({ s: r.s, x: r.vol * r.p })).sort((a, b) => b.x - a.x)[0];
+      const than = x === null ? '' : Math.abs(x) < 5 ? ', about as much as on a normal day' : `, ${Math.round(Math.abs(x))}% ${x > 0 ? 'more' : 'less'} than on a normal day`; const part = top ? Math.round(top.x / m * 100) : 0;
+      out.push({ ref: top ? `stock:${top.s}` : 'breadth:NSE', text: `KES ${m >= 1e9 ? `${(m / 1e9).toFixed(1)} bn` : `${Math.round(m / 1e6)} m`} changed hands${than}.${part >= 10 && part <= 100 ? ` ${name(top.s)} alone was ${part}% of it.` : ''}` });
+    }
+    const by = {}; v.forEach((r) => (by[r.sec] ||= []).push(r.pct)); const secs = Object.entries(by).filter(([, l]) => l.length >= 3).map(([k, l]) => [k, l.reduce((a, b) => a + b, 0) / l.length]).sort((a, b) => b[1] - a[1]);
+    const good = secs[0], bad = secs[secs.length - 1];
+    if (secs.length > 1 && good[1] > 0.05) out.push({ ref: `sector:${good[0]}`, text: `${good[0]} shares ${open ? 'are doing' : 'did'} best, with an average gain of ${good[1].toFixed(2)}%.${bad[1] < -0.05 ? ` ${bad[0]} shares ${open ? 'are doing' : 'did'} worst, down ${Math.abs(bad[1]).toFixed(2)}%.` : ''}` });
+    else if (secs.length > 1 && bad[1] < -0.05) out.push({ ref: `sector:${bad[0]}`, text: `No group of shares gained on average. ${bad[0]} shares ${open ? 'are doing' : 'did'} worst, down ${Math.abs(bad[1]).toFixed(2)}%.` });
+    return out;
+  }
+
+  /** Dated events from `today` for `days` days: company dates, results, bond and T-bill sales, days the exchange is shut. `bills` comes from bond-core.js. */
+  function ahead({ today, days = 7, actions = [], results = [], fixed = {}, bills, holiday = () => null, name = (s) => s }) {
+    const plus = (n) => new Date(Date.parse(today) + n * 864e5).toISOString().slice(0, 10); const end = plus(days); const inside = (d) => d && d >= today && d < end; const out = []; const lower = (s) => String(s || '').toLowerCase();
+    for (const a of actions) {
+      const div = a.k === 'dividend'; const kind = div ? `${lower(a.type) ? `${lower(a.type)} ` : ''}dividend${isNum(a.amt) ? ` of ${a.cur || 'KES'} ${a.amt.toFixed(2)} a share` : ''}` : a.k === 'bonus' ? 'bonus issue' : a.k === 'rights' ? 'rights issue' : a.k === 'split' ? 'share split' : 'corporate action';
+      if (inside(a.books)) out.push({ d: a.books, ref: `stock:${a.s}`, text: `${name(a.s)} closes its books for a ${kind}` }); if (div && inside(a.pay)) out.push({ d: a.pay, ref: `stock:${a.s}`, text: `${name(a.s)} pays its ${kind}` });
+    }
+    for (const r of results) if (inside(r.d)) out.push({ d: r.d, ref: `stock:${r.s}`, text: `${name(r.s)} results expected, going by last year` });
+    const T = fixed.tbills?.latest || []; const last = T.map((t) => t.date).sort().pop(); const issues = Object.fromEntries(T.filter((t) => t.date === last).map((t) => [t.tenor, parseInt(String(t.issue).replace(/\D/g, ''), 10)]).filter(([, n]) => n));
+    if (bills && Object.keys(issues).length) for (const b of bills({ latest: { date: last, issues }, today, holiday })) if (inside(b.sale)) out.push({ d: b.sale, to: 'fixed', text: 'T-bill auction' });
+    for (const a of fixed.auctions || []) { const d = a.saleEnd || a.auctionDate; if (a.status !== 'result' && inside(d)) out.push({ d, to: 'fixed', text: `Bond ${a.type === 'buyback' ? 'buyback' : a.type === 'switch' ? 'switch' : 'sale'} closes: ${(a.issues || []).join(', ')}` }); }
+    for (let i = 0; i < days; i++) { const d = plus(i), n = holiday(d); if (n && new Date(d).getUTCDay() % 6) out.push({ d, to: 'calendar', text: `NSE closed for ${n}` }); }
+    return out.map((x, i) => [x, i]).sort((a, b) => (a[0].d < b[0].d ? -1 : a[0].d > b[0].d ? 1 : a[1] - b[1])).map((x) => x[0]);
+  }
+  /** Every source of the site: what it gives, the newest thing it gave, and whether that is later than its own rhythm allows.
+      `at` is a time, `day` a date; one of them says how fresh the data is. */
+  function health(d, { now = Date.now(), holiday = () => null, news = null } = {}) {
+    const S = d.sections || {}; const HOUR = 3600e3, DAY = 24 * HOUR, EAT = 3 * HOUR; const key = (t) => new Date(t).toISOString().slice(0, 10); const work = (k) => new Date(k).getUTCDay() % 6 !== 0 && !holiday(k);
+    const time = (s) => { const m = /^(\d{4}-\d\d-\d\d)[ T](\d\d?:\d\d(?::\d\d)?)(?:\s*EAT)?$/.exec(String(s || '')); const t = m ? Date.parse(`${m[1]}T${m[2].padStart(5, '0')}Z`) - EAT : Date.parse(s || ''); return Number.isFinite(t) ? t : null; };
+    /** the newest working day whose data should be out: `hour` is the time (EAT) it comes out, `back` the working days it may take on top */
+    const dueDay = (hour, back = 0) => { let t = Date.parse(key(now + EAT)); let k = key(t); const past = (now + EAT) % DAY >= hour * HOUR; if (!(work(k) && past)) do { t -= DAY; k = key(t); } while (!work(k)); for (let i = 0; i < back; i++) do { t -= DAY; k = key(t); } while (!work(k)); return k; };
+    const byDay = (id, name, what, source, day, due, to) => ({ id, name, what, source, day: day || null, late: !day || day < due, to });
+    const byTime = (id, name, what, source, at, hours, to) => { const t = time(at); return { id, name, what, source, at: t, late: !t || now - t > hours * HOUR, to }; };
+    const E = S.equities || {}, F = S.fixedIncome || {}, eat = (t) => (t ? key(t + EAT) : null); const newest = (a) => a.filter(Boolean).sort().pop();
+    return [
+      byDay('feed', 'Live NSE prices', 'Every minute in trading hours', 'AIB DigiTrader', eat(time(E.feedAsOf || E.asOf)), dueDay(10), 'equities'),
+      byDay('closes', 'Official closing prices', 'Closes, volumes and turnover, each evening', 'Nairobi Securities Exchange', S.market?.asOf, dueDay(19), 'equities'),
+      byDay('indices', 'Index levels', 'NASI, NSE 10, 20, 25 and Banking, each evening', 'Nairobi Securities Exchange', newest((S.indices?.rows || []).map((r) => r.asOf)), dueDay(19), 'indices'),
+      byDay('history', 'Price history', 'Daily closes from 2010', 'LSEG Refinitiv, then our own archive', d.historyIndex?.last, dueDay(20), 'history'),
+      byDay('ratios', 'Market value, P/E and dividend yield', 'Each trading day', 'LSEG Refinitiv', newest(Object.values(E.fundamentalsDates || {})), dueDay(20, 2), 'equities'),
+      byDay('shilling', 'Shilling rates', 'Each working day', 'Central Bank of Kenya', S.macro?.cbkFx?.asOf, dueDay(12, 1), 'macro'),
+      byDay('bills', 'T-bill results', 'Each week', 'Central Bank of Kenya', newest((F.tbills?.latest || []).map((x) => x.date)), key(now - 9 * DAY), 'fixed'),
+      byTime('auctions', 'Bond auctions', 'Checked every hour', 'Central Bank of Kenya', F.auctionsUpdatedAt, 6, 'fixed'),
+      byDay('trades', 'Bond trading', 'Published some days after the trades', 'Central Bank of Kenya', F.trades?.to, key(now - 21 * DAY), 'fixed'),
+      byTime('cbk', 'Inflation, rates and trade figures', 'Checked every three hours; most come out monthly', 'Central Bank of Kenya', S.macro?.indicatorsUpdatedAt, 12, 'macro'),
+      byTime('company', 'Company notices and results', 'Checked through the day', 'Nairobi Securities Exchange', d.disclosures?.checkedAt, 30, 'calendar'),
+      byTime('world', 'World map', 'Shares and indices of other markets', 'Yahoo Finance', S.world?.updatedAt, 4, 'global'),
+      byTime('global', 'Global indices', 'Every 15 minutes', 'Yahoo Finance', S.global?.updatedAt, 4, 'global'),
+      byTime('commodities', 'Oil, metals and crops', 'Every few minutes', 'Yahoo Finance', S.commodities?.updatedAt, 4, 'commodities'),
+      byTime('fx', 'Major currency pairs', 'With every update of the site', 'Yahoo Finance', S.fx?.updatedAt, 4, 'macro'),
+      byTime('crypto', 'Crypto', 'Every few minutes', 'CoinGecko', S.crypto?.updatedAt, 4, 'crypto'),
+      byTime('news', 'News', 'With every update of the site', 'News feeds', news?.fetchedAt, 8, 'news'),
+    ];
+  }
+  return { health, effects, headline, treemap, heat, find, sellDays, sellText, story, ahead };
 })();

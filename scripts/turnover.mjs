@@ -20,6 +20,15 @@ export function shapeTurnover(files, official = {}, { recentDays = 400 } = {}) {
   return { d, t: d.map((x) => +(by.get(x) / 1e6).toFixed(1)), m: [...m].map(([k, [sum, n]]) => [k, +(sum / n / 1e6).toFixed(1), n]) };
 }
 
+const middle = (a) => { const v = [...a].sort((x, y) => x - y), n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
+/** What a share trades on a normal day, in shillings: the middle one of its last 20 days with a known volume. null: too few days to say. */
+export function typicalTrade(f, n = 20) {
+  if (IN_DOLLARS.has(f.s)) return null; const x = []; for (let i = f.d.length - 1; i >= 0 && x.length < n; i--) if (typeof f.v?.[i] === 'number' && f.c[i] > 0) x.push(f.v[i] * f.c[i]);
+  return x.length < 10 ? null : Math.round(middle(x));
+}
+/** The market's normal day before `day`, in shillings: the middle one of the 20 days before it. */
+export function usualTurnover({ d, t }, day) { const x = t.filter((_, i) => d[i] < day).slice(-20); return x.length < 5 ? null : Math.round(middle(x) * 1e6); }
+
 /** Months without a figure though the report that has them should be out (a quarter ends, plus two months). */
 export function flowsLate(rows, today) {
   const [y, m] = today.split('-').map(Number); const k = y * 12 + (m - 1) - 3; const e = k - ((k + 1) % 3); // last month of that quarter
@@ -34,5 +43,5 @@ export async function buildTurnover(dir, official, { warn = () => {}, today = ne
   const { rows } = JSON.parse(await readFile(new URL('./data/foreign-flows.json', import.meta.url), 'utf8'));
   const late = flowsLate(rows, today); if (late) warn(`foreign flows end in ${rows[rows.length - 1][0]}; the CMA's Soundness Report up to ${late} should be out: add it to scripts/data/foreign-flows.json`);
   await writeFile(join(dir, 'turnover.json'), JSON.stringify({ ...out, foreign: rows }));
-  return { days: out.d.length, months: out.m.length };
+  return { days: out.d.length, months: out.m.length, usual: (day) => usualTurnover(out, day), typical: Object.fromEntries(files.map((f) => [f.s, typicalTrade(f)])) };
 }

@@ -56,6 +56,7 @@
     { id: 'crypto', title: 'Crypto', menu: 'Crypto', under: 'commodities', group: 'World', img: 'bitcoin', render: (el, d) => renderQuotes(el, d.sections.crypto, { kind: 'crypto' }) },
     { id: 'fixed', title: 'Fixed income', menu: 'Fixed income', group: 'Kenya', img: 'skyline', render: renderFixed },
     { id: 'macro', title: 'Economy and shilling', menu: 'Economy and FX', group: 'Kenya', img: 'nairobi', render: renderMacro },
+    { id: 'health', title: 'Data health', menu: 'Data health', group: 'Kenya', img: 'towers', quiet: true, render: renderHealth }, // reached from the foot of the page and the search box
   ];
 
   // ---------- utils ----------
@@ -162,7 +163,7 @@
   function buildShell() {
     const menu = $('#navMenu'); const wrap = $('#sections');
     const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span class="mi-title">${esc(s.both || s.menu)}</span></a></li>`;
-    const order = [...GROUPS.map((g) => [g, SECTIONS.filter((s) => s.group === g && !s.under)]), ['More', SECTIONS.filter((s) => !GROUPS.includes(s.group))]].filter(([, l]) => l.length);
+    const order = [...GROUPS.map((g) => [g, SECTIONS.filter((s) => s.group === g && !s.under && !s.quiet)]), ['More', SECTIONS.filter((s) => !GROUPS.includes(s.group))]].filter(([, l]) => l.length);
     menu.innerHTML = `<li role="none" class="mi-find"><input type="search" class="input" placeholder="Find a share, bond or page" aria-label="Find a share, bond or page" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="findList"><ul id="findList" role="listbox" hidden></ul></li><li role="none"><a role="menuitem" href="#portfolio" class="mi-pf">${icon('portfolio')}<span class="mi-title">My portfolio</span></a></li>`
       + order.map(([g, l]) => `<li class="mi-group" role="presentation">${g}</li>${l.map(item).join('')}`).join('');
     menu.insertAdjacentHTML('beforeend', '<li role="none" class="mi-tabs"><button type="button" role="menuitem" class="pill-btn">Choose the tabs below</button></li>');
@@ -253,7 +254,7 @@
     box.innerHTML = list.map((s) => `<a href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span>${esc(tabName(s))}</span></a>`).join('') + `<a href="#portfolio" class="mi-pf">${icon('portfolio')}<span>Portfolio</span></a>`;
   }
   function chooseTabs() {
-    const on = tabIds(); const dlg = h('dialog', { class: 'tabs-dlg', 'aria-labelledby': 'tabsT' }, `<form method="dialog"><h2 id="tabsT">Tabs at the bottom</h2><p class="muted small">Pick up to four. My portfolio always stays.</p>${SECTIONS.map((s) => `<label><input type="checkbox" value="${s.id}"${on.includes(s.id) ? ' checked' : ''}>${icon(s.id)}<span>${esc(s.menu)}</span></label>`).join('')}<div class="row"><button class="pill-btn" value="no">Cancel</button><button class="pill-btn on" value="yes">Save</button></div></form>`);
+    const on = tabIds(); const dlg = h('dialog', { class: 'tabs-dlg', 'aria-labelledby': 'tabsT' }, `<form method="dialog"><h2 id="tabsT">Tabs at the bottom</h2><p class="muted small">Pick up to four. My portfolio always stays.</p>${SECTIONS.filter((s) => !s.quiet).map((s) => `<label><input type="checkbox" value="${s.id}"${on.includes(s.id) ? ' checked' : ''}>${icon(s.id)}<span>${esc(s.menu)}</span></label>`).join('')}<div class="row"><button class="pill-btn" value="no">Cancel</button><button class="pill-btn on" value="yes">Save</button></div></form>`);
     const boxes = [...dlg.querySelectorAll('input')]; const picked = () => boxes.filter((b) => b.checked).map((b) => b.value);
     const limit = () => { const n = picked().length; boxes.forEach((b) => { b.disabled = !b.checked && n >= 4; }); dlg.querySelector('[value=yes]').disabled = !n; };
     dlg.addEventListener('change', limit); limit();
@@ -395,6 +396,7 @@
       el.innerHTML = `
         <div data-upd></div>
         <div class="movers"></div>
+        <div class="brief" data-brief></div>
         <div class="controls">
           <input class="input" type="search" placeholder="Search ticker or company…" aria-label="Search ticker or company">
           <select class="select" aria-label="Filter by sector"></select>
@@ -417,7 +419,7 @@
     const mv = (r) => `<div class="mover"${ov(`stock:${r.s}`)}><span class="bar" style="--w:${(Math.abs(r.pct) / maxAbs).toFixed(3)};width:100%;background:${r.pct >= 0 ? 'var(--up-bg)' : 'var(--down-bg)'}"></span><span class="symcell">${logo(r.s, 22)}<b>${esc(r.s)}</b></span><span class="nm" title="${esc(coName(r.s))}">${esc(coName(r.s) || r.sec)}</span><span class="px">${fmt(r.p)}</span><span class="pc ${cls(r.pct)}">${pct(r.pct)}</span></div>`;
     const movers = el.querySelector('.movers');
     movers.innerHTML = `<div class="mover-col"><h3>Top gainers</h3>${g.map(mv).join('') || '<div class="muted small">No gainers</div>'}</div><div class="mover-col"><h3>Top losers</h3>${l.map(mv).join('') || '<div class="muted small">No losers</div>'}</div>`;
-    observe(movers);
+    observe(movers); brief(el.querySelector('[data-brief]'), d);
 
     function drawEq() {
       const view = el.querySelector('.eq-view');
@@ -441,6 +443,21 @@
     }
     drawEq();
     prevPrices = new Map(rows.map((r) => [r.s, r.p]));
+  }
+
+  // under the movers: the day in a few sentences, the days ahead, and each share's push on the NASI (market.js works them out)
+  function brief(box, d) {
+    const M = window.MPMarket; const S = nseSession(Date.now(), d.status || {}); const m = marketDay(d); const key = eatParts(Date.now()).key; const open = S.state === 'open' && m.day === key; const name = (s) => coName(s) || s;
+    const said = M.story({ ...m, market: d.sections.market, name, open }); const E = M.effects(m.rows, m.index, m.day, m.prevDay);
+    const soon = M.ahead({ today: key, days: 14, ...(d.soon || {}), fixed: d.sections.fixedIncome, bills: window.MPBond?.billAuctions, holiday: window.MPDays.holiday, name }).slice(0, 8);
+    const when = (x) => (x === key ? 'Today' : fmtEAT(new Date(`${x}T09:00:00Z`), { weekday: 'short', day: 'numeric', month: 'short' }));
+    const line = (x) => (x.to ? `<a href="#${x.to}" data-target="${x.to}">${esc(x.text)}</a>` : `<span${ov(x.ref)}>${esc(x.text)}</span>`);
+    let push = '';
+    if (E) {
+      const top = E.list.filter((x) => Math.abs(x.pts) >= 0.005).slice(0, 8).sort((a, b) => b.pts - a.pts); const max = Math.max(...top.map((x) => Math.abs(x.pts)), 0.01); const sg = (x) => `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(2)}`;
+      if (top.length) push = `<div class="br-push"><h3>${E.live ? 'What is moving the NASI' : 'What moved the NASI'}</h3><p class="muted small">${E.live ? `Points added or taken since the last official close of ${fmt(E.base)}. All shares together: ${sg(E.sum)}.` : `Index points on ${esc(prettyDate(m.day))}. The NASI moved ${sg(E.actual)}.`}</p>${top.map((x) => `<div class="br-bar"${ov(`stock:${x.s}`)}><b>${esc(x.s)}</b><span class="br-track"><i class="${x.pts < 0 ? 'dn' : 'up'}" style="width:${(Math.abs(x.pts) / max * 50).toFixed(1)}%"></i></span><span class="${cls(x.pts)}">${sg(x.pts)}</span></div>`).join('')}</div>`;
+    }
+    box.innerHTML = `<div class="br-text">${said.length ? `<h3>${open ? 'So far today' : 'The day in short'}</h3><ul class="br-say">${said.map((x) => `<li>${line(x)}</li>`).join('')}</ul>` : ''}${soon.length ? `<h3>The next two weeks</h3><ul class="br-soon">${soon.map((x) => `<li><time datetime="${x.d}">${when(x.d)}</time>${line(x)}</li>`).join('')}</ul>` : ''}</div>${push}`;
   }
 
   // four steps each way, so neighbouring tiles are easy to tell apart; colours are --hu1..4 / --hd1..4 in style.css
@@ -566,6 +583,22 @@
     const i = t.headers.findIndex((x) => /^(symbol|ric)$/i.test(x)); if (i < 0) return '';
     const n = t.headers.findIndex((x) => /^(index|name)$/i.test(x)); const id = r[i] || r[n];
     return id ? ov(`${kind === 'crypto' ? 'crypto' : 'q'}:${id}`) : '';
+  }
+
+  // ---------- data health: every source, its newest data, and what is known to be missing ----------
+  const GAPS = [
+    ['28 and 29 December 2026', 'The live feed was down. The closes, volumes and index levels come from the exchange\'s own price lists; the record of single trades is missing for good.'],
+    ['TOPIX', 'No free daily source, so the last stored close is shown with its date.'],
+    ['Foreign investors', 'Monthly figures, printed about a month after each quarter ends.'],
+    ['Traded bond yields', 'The Central Bank publishes the trades some days after they happen.'],
+    ['Shares that hardly trade', 'Volatility, beta and the Sharpe ratio are left out when the price moved in fewer than a quarter of the weeks.'],
+  ];
+  function renderHealth(el, d) {
+    const xs = window.MPMarket.health(d, { holiday: (k) => window.MPDays.holiday(k) || window.MPDays.expected(k), news }); const late = xs.filter((x) => x.late); const none = (d.sections.equities?.rows || []).filter((r) => !r.mc).map((r) => r.s);
+    const when = (x) => (x.at ? `${ago(new Date(x.at))}` : x.day ? prettyDate(x.day) : 'Nothing yet'); const gaps = [...GAPS, ...(none.length ? [['No market value', `${none.join(', ')}: the source has none, so these shares are left out of the heat map's sizes and the index sums.`]] : [])];
+    el.innerHTML = `<p class="hl-say">${late.length ? `${xs.length - late.length} of ${xs.length} sources are up to date. Late: ${esc(late.map((x) => x.name.replace(/^(?!NSE|T-bill|P\/E)./, (c) => c.toLowerCase())).join(', '))}.` : `All ${xs.length} sources are up to date.`}</p>
+      <div class="table-wrap"><table class="data no-tx"><thead><tr><th class="l">Data</th><th class="l hide-sm">Source</th><th class="l">Newest</th><th class="l">State</th></tr></thead><tbody>${xs.map((x) => `<tr><td class="l hl-name"><a href="#${x.to}" data-target="${x.to}">${esc(x.name)}</a><small class="muted">${esc(x.what)}</small></td><td class="l hide-sm">${esc(x.source)}</td><td class="l">${esc(when(x))}</td><td class="l"><span class="hl ${x.late ? 'bad' : 'ok'}">${x.late ? 'Late' : 'Up to date'}</span></td></tr>`).join('')}</tbody></table></div>
+      <div class="chart-card"><h2>Known gaps</h2><dl class="hl-gaps">${gaps.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div>`;
   }
 
   // ---------- macro ----------

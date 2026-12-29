@@ -624,18 +624,19 @@ async function main() {
       .then((x) => (x ? { first: x.first, last: x.last, symbols: x.symbols.length } : null));
     await step('index history', async () => { for (const [s, f] of Object.entries(indexHistory(official))) await writeFile(join(dirname(OUT), 'history', `${s}.json`), JSON.stringify(f)); });
     if (out.historyIndex) await step('stock levels', () => buildLevels(join(dirname(OUT), 'history')));
-    if (out.historyIndex) await step('market turnover', () => buildTurnover(join(dirname(OUT), 'history'), official, { warn }));
+    const trade = !out.historyIndex ? null : await step('market turnover', () => buildTurnover(join(dirname(OUT), 'history'), official, { warn }));
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';
         const f = fund.rows[r.s]; for (const k of FIGURES) r[k] = f?.[k] ?? null;
+        if (trade?.typical?.[r.s] !== undefined) r.tv = trade.typical[r.s]; // KES traded on a normal day
         const h = hist?.series?.[r.s]; if (h && h.some((x) => x !== null)) r.h = h;
       }
       out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, updatedAt: toIso(eq.asOf) || toIso(out.status?.lastPull) || nowIso(), source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund.asOf, fundamentalsDates: fund.dates, histDates: hist?.dates || [], rows: eq.rows };
       applyToEquities(out.sections.equities, official);
     }
     const offDay = Object.keys(official?.days || {}).filter((d) => official.days[d].mcapBn).sort().pop();
-    if (offDay) { const { mcapBn, mcapBnPrev, turnover, turnoverPrev, shares, sharesPrev, deals, dealsPrev, readAt } = official.days[offDay]; out.sections.market = { asOf: offDay, updatedAt: readAt, source: 'NSE daily price list', mcapBn, mcapBnPrev, turnover, turnoverPrev, shares, sharesPrev, deals, dealsPrev }; }
+    if (offDay) { const { mcapBn, mcapBnPrev, turnover, turnoverPrev, shares, sharesPrev, deals, dealsPrev, readAt } = official.days[offDay]; out.sections.market = { asOf: offDay, updatedAt: readAt, source: 'NSE daily price list', mcapBn, mcapBnPrev, turnover, turnoverPrev, shares, sharesPrev, deals, dealsPrev, usual: trade?.usual?.(offDay) ?? null }; }
     // Index levels: newest of Refinitiv (Ref_Indices), the sheet's NSE_Indices tab and nse.co.ke itself
     const ref = (await step('indices (Refinitiv tab)', sheetIndices)) || [];
     const nseTab = (await tabExists('NSE_Indices')) ? ((await step('indices (NSE_Indices tab)', sheetNseIndices)) || []) : [];
@@ -679,6 +680,9 @@ async function main() {
     });
     if (disc) {
       await writeFile(join(dirname(OUT), 'company-actions.json'), JSON.stringify(disc.actions)); await writeFile(join(dirname(OUT), 'documents.json'), JSON.stringify(disc.documents));
+      // the next weeks alone go into the main file, for the home page
+      const from = nowIso().slice(0, 10), to = new Date(Date.now() + 21 * 864e5).toISOString().slice(0, 10); const near = (d) => d >= from && d <= to;
+      out.soon = { actions: disc.actions.rows.filter((x) => near(x.books) || near(x.pay)).map(({ s, k, type, amt, cur, books, pay }) => ({ s, k, type, amt, cur, books, pay })), results: (disc.actions.expected?.rows || []).filter((x) => near(x.d)).map(({ s, k, d }) => ({ s, k, d })) };
       out.disclosures = { actions: disc.actions.rows.length, documents: disc.documents.rows.length, checkedAt: disc.actions.checkedAt };
     }
     // CBK: the public statistics API answers runners (the HTML pages do not, see cbk.mjs);

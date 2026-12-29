@@ -96,6 +96,7 @@ window.MPRisk = (() => {
     y1: ['Price change in 12 months', [['', 'Any 1-year change'], ['up', 'Up in 12 months', (r) => r.y1 > 0], ['25', 'Up over 25%', (r) => r.y1 > 25], ['nasi', 'Beat the NASI', (r, b) => r.y1 > b.y1], ['down', 'Down in 12 months', (r) => r.y1 < 0]]],
     vol: ['Volatility', [['', 'Any volatility'], ['25', 'Volatility under 25%', (r) => r.vol < 25], ['35', 'Volatility under 35%', (r) => r.vol < 35], ['50', 'Volatility over 50%', (r) => r.vol > 50]]],
     beta: ['Beta', [['', 'Any beta'], ['lo', 'Beta under 0.8', (r) => r.beta < 0.8], ['mid', 'Beta 0.8 to 1.2', (r) => r.beta >= 0.8 && r.beta <= 1.2], ['hi', 'Beta over 1.2', (r) => r.beta > 1.2]]],
+    tv: ['How fast KES 100,000 sells', [['', 'Any trading'], ['1', 'Sells within a day', (r) => r.tv >= 5e5], ['5', 'Sells within a week', (r) => r.tv >= 1e5], ['slow', 'Takes over a week', (r) => r.tv < 1e5]]],
     off: ['Distance from the 12-month high', [['', 'Any gap to high'], ['5', 'Within 5% of the high', (r) => r.off >= -5], ['10', 'Within 10% of the high', (r) => r.off >= -10], ['20', 'Over 20% below the high', (r) => r.off < -20]]],
   };
   const S = { sec: '', f: {}, pick: null, years: 1 };
