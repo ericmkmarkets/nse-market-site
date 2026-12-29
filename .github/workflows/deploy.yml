@@ -80,8 +80,8 @@ jobs:
           echo "window.MP_CONFIG.dataBase = '${PAGES_URL%/}/';" >> /tmp/cf/config.js
           # Any request for /data/* (links, old pages, other scripts) goes to the GitHub copy
           echo "/data/*  ${PAGES_URL%/}/data/:splat  302" > /tmp/cf/_redirects
-          npx -y wrangler@4 pages project create "$CF_PROJECT" --production-branch=main >/dev/null 2>&1 || true
-          npx -y wrangler@4 pages deploy /tmp/cf --project-name="$CF_PROJECT" --branch=main --commit-dirty=true | tee /tmp/cf.log
+          npx -y wrangler@4.177.0 pages project create "$CF_PROJECT" --production-branch=main >/dev/null 2>&1 || true
+          npx -y wrangler@4.177.0 pages deploy /tmp/cf --project-name="$CF_PROJECT" --branch=main --commit-dirty=true | tee /tmp/cf.log
           url=$(grep -o 'https://[a-z0-9.-]*pages.dev' /tmp/cf.log | tail -1)
           echo "::notice title=Cloudflare Pages::deployed $url (project $CF_PROJECT)"
       # The refresh timer (Cloudflare Worker + cron). Deployed when the code changes or on a manual run.
@@ -102,11 +102,11 @@ jobs:
             echo "::warning title=Refresh timer::not deployed: add repo secret GH_DISPATCH_TOKEN (fine-grained GitHub token, this repo only, Actions: Read and write)"; exit 0
           fi
           cd workers/refresh-timer
-          if ! npx -y wrangler@4 deploy > /tmp/worker.log 2>&1; then
+          if ! npx -y wrangler@4.177.0 deploy > /tmp/worker.log 2>&1; then
             tail -5 /tmp/worker.log
             echo "::warning title=Refresh timer::Worker deploy failed. The Cloudflare API token probably lacks 'Workers Scripts: Edit'; see README (Refresh timer)."; exit 0
           fi
-          printf '%s' "$GH_DISPATCH_TOKEN" | npx -y wrangler@4 secret put GH_TOKEN > /dev/null 2>&1 || { echo "::warning title=Refresh timer::deployed, but saving GH_TOKEN failed"; exit 0; }
+          printf '%s' "$GH_DISPATCH_TOKEN" | npx -y wrangler@4.177.0 secret put GH_TOKEN > /dev/null 2>&1 || { echo "::warning title=Refresh timer::deployed, but saving GH_TOKEN failed"; exit 0; }
           echo "::notice title=Refresh timer::Worker nse-market-refresh deployed with crons $(grep -o 'crons = .*' wrangler.toml | cut -c9-)"
       - uses: actions/upload-pages-artifact@v3
         with:
