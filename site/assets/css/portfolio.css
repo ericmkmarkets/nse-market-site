@@ -271,3 +271,4 @@ body.pf-on { overflow: hidden; }
 /* The bottom menu of phones stays visible, so a dialog ends above it and its last button can be reached */
 .pf-modal-wrap { bottom: var(--tabs-h, 0px); }
 .pf-modal { max-height: calc(100dvh - 32px - var(--tabs-h, 0px)); }
+.pf-auth-form [data-resend] { width: 100%; margin-top: 10px; }

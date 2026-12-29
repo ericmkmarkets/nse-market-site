@@ -579,6 +579,14 @@
   // Template CSV people can fill for brokers whose statements we don't read yet (e.g. Ziidi).
   const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up,,\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA,,\n2026-03-02,buy,US:AAPL,0.5,260,1.30,,,Bought on Hisa,USD,129.5\n`;
 
-  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, withRefs, exportCsv, kesRate, quoteMap, weekday, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  /** What an e-mail link that did not work left in the address (#error=…&error_code=otp_expired&…), or null. */
+  function linkProblem(hash, search = '') {
+    const q = new URLSearchParams(String(hash || '').replace(/^#/, '')); const s = new URLSearchParams(search); const get = (k) => q.get(k) || s.get(k) || '';
+    if (!get('error') && !get('error_code') && !get('error_description')) return null;
+    return /expired|invalid/i.test(`${get('error_code')} ${get('error_description')}`)
+      ? { code: 'expired', text: 'That link has expired or was already used. If you have opened one before, just sign in. If not, type your email and send yourself a new link.' }
+      : { code: 'other', text: 'That link did not work. Try to sign in, or type your email and send yourself a new link.' };
+  }
+  const API = { linkProblem, BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, withRefs, exportCsv, kesRate, quoteMap, weekday, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
   root.PFCore = API; if (typeof module === 'object' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

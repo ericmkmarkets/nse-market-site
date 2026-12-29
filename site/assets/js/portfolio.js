@@ -124,6 +124,7 @@
       async session() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; return data.user; },
       async signUp(email, password, name) { const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name }, emailRedirectTo: redirect } }); if (error) throw error; return data; },
+      async resend(email) { const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirect } }); if (error) throw error; },
       async reset(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect }); if (error) throw error; },
       async setPassword(password) { const { error } = await sb.auth.updateUser({ password }); if (error) throw error; },
       async signOut() { try { await sb.auth.signOut({ scope: 'local' }); } catch {} tabStore.removeItem('mp-pf-auth'); },
@@ -250,7 +251,7 @@
     let user = store ? await store.session() : null;
     if (!user && tabStore.getItem(LOCAL_KEY + '-on')) { S.store = localStore(); user = await S.store.session(); }
     if (user) { S.user = user; await afterLogin(); return; }
-    draw(); authModal();
+    draw(); authModal('in', { problem: badLink }); badLink = null;
   }
   async function afterLogin() {
     closeModal();
@@ -341,10 +342,11 @@
   const PRIVACY = `<h3>How your data is kept</h3>
     <ul class="pf-privacy small">
       <li><b>What is stored:</b> your name, email address, the brokers you pick, your transactions, your watchlist with its notes, and your alert and report-email choices.</li>
-      <li><b>Where:</b> in this site's Supabase database. Database rules stop other users from reading your rows. The site's owner can see the data while running the database, as any database owner can, and does not share or sell it.</li>
+      <li><b>Where:</b> in this site's Supabase database, in Ireland. Database rules stop other users from reading your rows. The site's owner can see the data while running the database, as any database owner can, and does not share or sell it.</li>
       <li><b>Statements you upload</b> are read in your browser. Only the transactions you confirm are saved; the file itself is never uploaded.</li>
       <li><b>Emails and phone alerts</b> are sent only if you switch them on, and you can switch them off at any time.</li>
       <li><b>“This device only”</b> mode keeps everything in this browser and sends nothing to the database.</li>
+      <li><b>Your rights:</b> under Kenya's Data Protection Act, 2019 you may see your data, correct it, take a copy, object to its use or have it deleted. You can do all of this from the account menu.</li>
       <li><b>Leaving:</b> <i>Delete my account</i> in the account menu removes your account and everything saved with it, straight away. Export your transactions first if you want a copy.</li>
       <li><b>Backups:</b> once a week a copy of accounts, portfolios and settings is saved to the site owner's private Google Drive, in case the database is lost. It never contains passwords. Old copies are deleted, so a deleted account is gone from every backup within three months.</li>
     </ul>
@@ -391,7 +393,8 @@
   }
 
   // Landing pop-up: sign in / create account
-  function authModal(tab = 'in') {
+  let resendAt = 0; // when the next confirmation e-mail may be asked for
+  function authModal(tab = 'in', { problem = null } = {}) {
     const cloud = !!(SB.url && SB.key);
     const m = modal(`
       <div class="pf-auth">
@@ -405,6 +408,7 @@
             <label class="pf-f up-only"><span>Confirm password</span><input class="input" name="password2" type="password" autocomplete="new-password" minlength="8"></label>
             <p class="pf-err" role="alert"></p>
             <button class="pf-btn" type="submit">${tab === 'in' ? 'Sign in' : 'Create account'}</button>
+            <button class="pill-btn" type="button" data-resend hidden>Send the link again</button>
             <button class="pf-link in-only" type="button" data-forgot>Forgot password?</button>
           </form>` : `<p class="kicker">Accounts</p><p class="muted small">Online accounts are not switched on for this site yet. You can still use the tracker: your data stays in this browser on this device.</p>`}
           <div class="pf-or"><span>or</span></div>
@@ -418,7 +422,18 @@
     m.querySelector('[data-privacy]')?.addEventListener('click', () => privacyModal(() => authModal(tab)));
     m.querySelector('.pf-local').addEventListener('click', async () => { S.store = localStore(); S.user = await S.store.signIn(); await afterLogin(); });
     const f = m.querySelector('form'); if (!f) return;
-    const err = m.querySelector('.pf-err');
+    const err = m.querySelector('.pf-err'), again = m.querySelector('[data-resend]'); const say = (text, ok) => { err.className = `pf-err${ok ? ' ok' : ''}`; err.textContent = text; };
+    // the confirmation link: sent again at most once a minute
+    let tick = null; const wait = () => { clearInterval(tick); const show = () => { const s = Math.ceil((resendAt - Date.now()) / 1000); again.disabled = s > 0; again.textContent = s > 0 ? `Send the link again in ${s} s` : 'Send the link again'; if (s <= 0 || !again.isConnected) clearInterval(tick); }; show(); tick = setInterval(show, 1000); };
+    const offer = () => { again.hidden = false; wait(); };
+    again.addEventListener('click', async () => {
+      const email = f.email.value.trim(); if (!/^\S+@\S+\.\S+$/.test(email)) { say('Type your email above first, then send the link.'); f.email.focus(); return; }
+      again.disabled = true; again.textContent = 'Sending…';
+      try { const st = await ensureStore(); if (!st) throw new Error('Sign-in service unavailable.'); await st.resend(email); resendAt = Date.now() + 60e3; say(`If ${email} is still waiting to be confirmed, a new link is on its way. Only the newest link works. Look in the spam folder too.`, true); }
+      catch (e2) { if (/rate limit|security purposes|after \d+ seconds/i.test(e2?.message || '')) resendAt = Date.now() + 60e3; say(friendly(e2)); }
+      wait();
+    });
+    if (problem) { say(problem.text); offer(); }
     m.querySelector('[data-forgot]').addEventListener('click', async () => {
       const email = f.email.value.trim(); if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Type your email above first, then tap “Forgot password?”.'; return; }
       try { const st = await ensureStore(); await st.reset(email); err.className = 'pf-err ok'; err.textContent = 'Check your email for a link to set a new password.'; } catch (e2) { err.className = 'pf-err'; err.textContent = friendly(e2); }
@@ -437,9 +452,10 @@
         else {
           const r = await st.signUp(email, pw, f.name.value.trim());
           if (r.session) { S.user = r.user; S.profile.display_name = f.name.value.trim(); await afterLogin(); try { await st.saveProfile(S.profile); } catch {} }
-          else { err.className = 'pf-err ok'; err.textContent = `Almost there. We sent a confirmation link to ${email}. Open it on this device to finish.`; }
+          else if (r.user && r.user.identities && !r.user.identities.length) say('That email already has an account. Sign in instead, or use “Forgot password?” there.');
+          else { say(`Almost there. We sent a confirmation link to ${email}. Open it on this device to finish. If nothing arrives in a few minutes, look in the spam folder.`, true); resendAt = Date.now() + 60e3; offer(); }
         }
-      } catch (e2) { err.textContent = friendly(e2); }
+      } catch (e2) { err.textContent = friendly(e2); if (/email not confirmed/i.test(e2?.message || '')) offer(); }
       finally { btn.disabled = false; btn.textContent = tab === 'in' ? 'Sign in' : 'Create account'; }
     });
   }
@@ -450,9 +466,9 @@
   function friendly(e) {
     const m = String(e?.message || e || 'Something went wrong');
     if (/invalid login/i.test(m)) return 'Wrong email or password.';
-    if (/email not confirmed/i.test(m)) return 'Please confirm your email first (check your inbox).';
+    if (/email not confirmed/i.test(m)) return 'Please confirm your email first: open the link we sent you, or send it again.';
     if (/already registered|already been registered/i.test(m)) return 'That email already has an account. Sign in instead.';
-    if (/rate limit/i.test(m)) return 'Too many attempts. Wait a minute and try again.';
+    if (/rate limit|security purposes|after \d+ seconds/i.test(m)) return 'Too many attempts. Wait a minute and try again.';
     if (/failed to fetch|network/i.test(m)) return 'No connection to the server. Check your internet.';
     if (/relation .* does not exist|schema cache/i.test(m)) return 'The portfolio database tables are not set up yet (run supabase/schema.sql).';
     return m;
@@ -769,7 +785,7 @@
     const c = C.compute(txAll, Q, { feeFor: (b, v) => feeEst(b, v).total });
     const ser = C.series(txAll, Q, hist()); const nasi = X.nasi && ser.length ? C.inIndex(ser, 0, X.nasi) : null; ser.forEach((p, i) => { p.nasi = nasi ? nasi.vals[i] : null; });
     const asOf = S.data?.sections?.equities?.asOf;
-    const alloc = allocation(c);
+    const alloc = allocation(c); const before = $$('.pf-big, .pf-mid', body).map(MPRoll.shown);
 
     body.innerHTML = `
       <div class="pf-grid top">
@@ -812,6 +828,7 @@
       ${c.warnings.length ? `<div class="pf-card warnbox">${c.warnings.map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}</div>` : ''}
 
       <div class="pf-card"><div class="pf-card-h"><h4>Transactions</h4><div class="pf-row"><select class="select" id="pfKind" aria-label="Filter by type"><option value="all">All types</option>${C.KINDS.map((k) => `<option value="${k}" ${S.txKind === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select><button class="pill-btn" data-act="export">Export CSV</button></div></div>${txTable(tx)}</div>`;
+    $$('.pf-big, .pf-mid', body).forEach((x, i) => { const t = x.textContent; x.textContent = before[i] || ''; MPRoll(x, t, { from: before[i] || '' }); });
     wireLogos(body);
     $('#pfKind', body)?.addEventListener('change', (e) => { S.txKind = e.target.value; draw(); });
     wireChart(body.querySelector('.pf-chart'), ser);
@@ -1001,6 +1018,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.open && !modalEl && !document.querySelector('.pf-dd.open')) closePortfolio(); });
   // Used by alerts.js, which shows its settings inside this signed-in view
   window.MPPortfolio = { state: S, modal, closeModal, toast, ensureStore, open: openPortfolio };
+  let badLink = C.linkProblem(location.hash, location.search); if (badLink) history.replaceState(null, '', `${location.pathname}#portfolio`); // the reason is shown on the sign-in screen
   const fromEmail = /[?&]pf=1/.test(location.search) || /access_token=|type=recovery|error_description=/.test(location.hash);
   if (location.hash === '#portfolio' || fromEmail) openPortfolio();
 })();
