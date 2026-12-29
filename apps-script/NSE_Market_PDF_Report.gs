@@ -1,5 +1,10 @@
 /*******************************************************************************
- * NSE_Market_PDF_Report.gs  -  v7.1 "NSE Market Pulse" (2026-12-22)
+ * NSE_Market_PDF_Report.gs  -  v8.0 "NSE Market Pulse" (2026-12-30)
+ *
+ * v8.0: five pages instead of seven. The headline leads with the NASI and never cuts a name; turnover is compared with its
+ * 20-session average; the days ahead (dividends, book closures, auctions, results) replace the list of exchanges; activity shares a page with
+ * the second half of the sectors; world indices, commodities and crypto share one page. Market values and ratios missing from the
+ * sheet are the site's last good ones (data/latest.json), with their date.
  *
  * v7.1: PDF and e-mail take the website's look (DESIGN.md there): paper, charcoal frame, one orange, a photograph per page,
  * Playfair Display, Libre Baskerville, Lora and Roboto, the day in one sentence. Sources are named once, under "About the data". Data code is the same as
@@ -20,17 +25,12 @@
  * short company names, NASI/NSE 20/NSE 25 from nse.co.ke (tab NSE_Indices) so indices stay current without the laptop.
  *
  * An A4 PDF built automatically after every trading day and e-mailed:
- *   1. Market Pulse    - headline, index blocks with sparklines, totals, breadth bar,
- *                        auto-written highlights, top gainers / losers / most active,
- *                        index contributors, foreign activity, rates & FX.
- *   2. Heatmap         - every listed counter as a tile coloured by its 1-week move
- *                        (suspended counters flagged).
- *   3. Sector stats    - price, d/d, w/w, weekly VWAP, 60-day range bar, YTD, P/E,
- *                        dividend yield, weekly volume and turnover, grouped by sector.
- *   4. Activity & macro- last five sessions, asset-class stats, most active of the
- *                        week, foreign flows, rates & FX, about the data (sources).
- *   5. Global markets  - only when the Global_* tabs exist.
- *   6. Commodities & crypto - energy, metals, agriculture, top coins (Mkt_* tabs).
+ *   1. Market Pulse    - headline, index blocks with sparklines, totals, breadth bar, auto-written highlights, top gainers /
+ *                        losers / most traded, index contributors, rates & FX, the days ahead, largest companies.
+ *   2. Heatmap         - every listed counter as a tile coloured by its 1-week move (suspended counters flagged).
+ *   3. Sectors         - price, d/d, w/w, weekly VWAP, 60-day range bar, YTD, P/E, dividend yield, weekly volume and turnover.
+ *   4. Sectors, activity - the other sectors, last five sessions, asset classes, most traded of the week, foreign flows, sources.
+ *   5. World           - indices, commodities and top coins; only when the Global_* or Mkt_* tabs exist.
  *
  * How it works (no manual step):
  *   - Trigger scheduledMarketPdf_ runs at ~16:00 and ~17:30 EAT (installed by itself).
@@ -60,7 +60,8 @@ const RPT_T = {
   // Sheets shows Playfair's own figures, which hang below the line, so figures that stand alone use Libre Baskerville
   title: 'Playfair Display', head: 'Libre Baskerville', text: 'Lora', font: 'Roboto',
   lh: { 'Playfair Display': 1.34, 'Libre Baskerville': 1.24, Lora: 1.28, Roboto: 1.18 },        // height of one line, in ems
-  photos: 'https://ericmkmarkets.github.io/nse-market-site/assets/report/'                      // site/assets/report in the repository
+  photos: 'https://ericmkmarkets.github.io/nse-market-site/assets/report/',                     // site/assets/report in the repository
+  data: 'https://ericmkmarkets.github.io/nse-market-site/data/latest.json'                      // the site's own file: last good ratios, dates ahead
 };
 const PDF_REPORT_CFG = {
   SHEET: 'PDF_Market_Report',                 // legacy name, no longer created in the main workbook
@@ -243,7 +244,7 @@ function rptMailHtml_(s, date, url) {
   const tiles = [];
   if (nasi) tiles.push(block(C.orange, 'NASI' + (nasi.e ? ' (estimate)' : ''), num(nasi.l, 2), ok(nasi.c) ? arrow(nasi.c) + rptPctS_(nasi.c) : ok(nasi.lc) ? arrow(nasi.lc) + rptPctS_(nasi.lc) + (nasi.d ? ' on ' + E(nasi.d) : '') : '&nbsp;', ok(nasi.w) ? rptPctS_(nasi.w, 1) + ' over five sessions' : '&nbsp;'));
   if (b) tiles.push(block(C.cream, 'Breadth', b.g + ' <span style="font:16px ' + SANS + ';">up</span>&nbsp; ' + b.l + ' <span style="font:16px ' + SANS + ';">down</span>', b.f + ' unchanged', b.s ? b.s + ' suspended' : '&nbsp;'));
-  if (t.to) tiles.push(block(C.cream, 'Equity turnover', E(rptMn_(t.to.v)), ok(t.to.ch) ? arrow(t.to.ch) + rptPctS_(t.to.ch, 1) + ' on the previous session' : '&nbsp;', num(t.to.d, 0) + ' deals'));
+  if (t.to) tiles.push(block(C.cream, 'Equity turnover', E(rptMn_(t.to.v)), t.to.av ? E(t.to.av.charAt(0).toUpperCase() + t.to.av.slice(1)) + ' its 20-day average' : ok(t.to.ch) ? arrow(t.to.ch) + rptPctS_(t.to.ch, 1) + ' on the previous session' : '&nbsp;', num(t.to.d, 0) + ' deals'));
   if (t.usd) tiles.push(block(C.brass, 'USD/KES', num(t.usd.v, 2), 'Shillings per US dollar', t.usd.d ? E(t.usd.d) : '&nbsp;'));
   if (tiles.length) out.push(row(tiles.join(''), '0 19px 12px 24px'));
   // indices
@@ -288,7 +289,7 @@ function rptMailData_(D, con, secs) {
   t.br = { g: D.gain.length, l: D.lose.length, f: D.flat.length, s: D.counters.filter(function (c) { return c.susp; }).length };
   if (D.totVal > 0) {
     const pv = D.prevSession ? D.prevSession.val : NaN;
-    t.to = { v: r(D.eq.val, 0), pv: r(pv, 0), ch: r(pv > 0 ? D.eq.val / pv - 1 : NaN), d: D.eq.deals };
+    t.to = { v: r(D.eq.val, 0), pv: r(pv, 0), ch: r(pv > 0 ? D.eq.val / pv - 1 : NaN), av: rptAgainst_(D.eq.val / D.usual), d: D.eq.deals };
     t.act = D.active.slice(0, 5).map(function (c) { return { s: c.sym, v: r(c.val, 0), sh: r(c.val / D.eq.val), c: r(c.chg) }; });
   }
   const mv = function (c) { return { s: c.sym, p: r(c.price, 2), c: r(c.chg) }; };
@@ -338,9 +339,8 @@ function exportMarketPdf_(dateKey, suffix, opt) {
   if (!done) { log_('INFO', 'PDF: history rebuild from the trade tape continues next run.'); return null; }
   const D = rptCollect_(bss, dateKey);
   if (!opt.noStore) rptStoreToday_(bss, D);
-  const pages = [rptPage1_(D), rptPage2_(D)].concat(rptPage3_(D), [rptPage4_(D)]);
-  if (D.global.any) pages.push(rptPage5_(D));
-  if (D.mkt.any) pages.push(rptPage6_(D));
+  const pages = [rptPage1_(D), rptPage2_(D)].concat(rptPage3_(D));
+  if (D.global.any || D.mkt.any) pages.push(rptWorld_(D));
   const total = pages.length;
   pages.forEach(function (pg, i) { pg.footer(i + 1, total, D); pg.flush(bss, i); });
   const keep = {}; pages.forEach(function (pg) { keep[pg.name] = 1; });
@@ -500,6 +500,10 @@ function rptCollect_(bss, dateKey) {
     rf.rows.forEach(function (r) { const k = String(r[s] || '').trim().toUpperCase(); if (k) fund[k] = { pe: pe >= 0 ? num_(r[pe]) : NaN, pb: pb >= 0 ? num_(r[pb]) : NaN, dy: dy >= 0 ? num_(r[dy]) : NaN, mcap: mc >= 0 ? num_(r[mc]) : NaN, eps: eps >= 0 ? num_(r[eps]) : NaN }; });
   }
 
+  // ---- figures the sheet lacks: the site's last good ones ----
+  const site = rptSite_();
+  D.lastGood = rptLastGood_(fund, site); D.ahead = rptAhead_(site, dateKey);
+
   // ---- one code per counter ----
   [q, refPx, fund, sect].forEach(function (o) { Object.keys(PDF_REPORT_CFG.TICKER_ALIAS).forEach(function (a) { const k = PDF_REPORT_CFG.TICKER_ALIAS[a]; if (o[a] !== undefined) { if (o[k] === undefined) o[k] = o[a]; delete o[a]; } }); });
   Object.keys(sect).forEach(function (k) { if (/unclassified|^other$/i.test(String(sect[k]))) delete sect[k]; });
@@ -579,7 +583,8 @@ function rptCollect_(bss, dateKey) {
       if (!r) return; wv += num_(r[8]) || 0; wt += num_(r[9]) || 0; wd += num_(r[10]) || 0; wfb += num_(r[11]) || 0; wfs += num_(r[12]) || 0;
     });
     let mcap = f.mcap > 0 ? f.mcap : NaN;
-    if (mcap > 0 && rpx.last > 0 && price > 0) mcap = mcap * price / rpx.last;          // re-price to today's close
+    const capRef = f.capDay ? (f.capDay < dateKey ? asOf(a, Utilities.parseDate(f.capDay, PDF_REPORT_CFG.TIME_ZONE, 'yyyy-MM-dd').getTime() + 43200000) : NaN) : rpx.last;
+    if (mcap > 0 && capRef > 0 && price > 0) mcap = mcap * price / capRef;              // re-price to today's close
     const name = (tt && tt.name) || rptNameFromHist_(hist, s) || s;
     return {
       sym: s, name: name, sector: sect[s] || PDF_REPORT_CFG.SECTOR_FALLBACK[s] || 'Other / unclassified',
@@ -614,6 +619,7 @@ function rptCollect_(bss, dateKey) {
     return got < o.deals * 0.5;
   });
   D.turn20 = days.slice(-19).map(function (d) { const ot = offTot(d); if (ot) return ot.val; const h = hist[d]; return Object.keys(h).filter(isEq).reduce(function (s, x) { return s + (num_(h[x][9]) || 0); }, 0); }).concat([D.sessions[D.sessions.length - 1].val]);
+  D.usual = rptUsual_(D.turn20);
   D.prevSession = D.sessions.length > 1 ? D.sessions[D.sessions.length - 2] : null;
   D.eq = D.sessions[D.sessions.length - 1];             // today's equity totals (turnover, shares, deals)
   if (off && off.turnoverPrev > 0) D.prevSession = Object.assign({}, D.prevSession || {}, { val: off.turnoverPrev, vol: off.sharesPrev, deals: off.dealsPrev });
@@ -645,6 +651,37 @@ function rptCollect_(bss, dateKey) {
   D.summary = rptSummary_(D);
   return D;
 }
+/** The website's data file, or null: the report is complete without it. */
+function rptSite_() {
+  try {
+    const r = UrlFetchApp.fetch(RPT_T.data + '?t=' + Date.now(), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('HTTP ' + r.getResponseCode());
+    return JSON.parse(r.getContentText());
+  } catch (e) { log_('WARN', 'PDF: site data not available: ' + e.message); return null; }
+}
+/** Fills market values, P/E and yields the sheet lacks (laptop off: whole columns are blank). A column is replaced only when it holds
+ *  fewer than half of the site's figures, so one company without a P/E stays without. Returns {mcap, pe, dy: day} for what was filled. */
+function rptLastGood_(fund, site) {
+  const out = {}, E = site && site.sections && site.sections.equities; if (!E || !E.rows) return out;
+  [['mcap', 'mc'], ['pe', 'pe'], ['dy', 'dy']].forEach(function (k) {
+    const day = (E.fundamentalsDates || {})[k[1]], has = E.rows.filter(function (r) { return typeof r[k[1]] === 'number'; }); if (!day || !has.length) return;
+    if (Object.keys(fund).filter(function (s) { return isFinite(fund[s][k[0]]); }).length >= has.length / 2) return;
+    has.forEach(function (r) { const f = fund[r.s] = fund[r.s] || { pe: NaN, pb: NaN, dy: NaN, mcap: NaN, eps: NaN }; f[k[0]] = r[k[1]]; if (k[0] === 'mcap') f.capDay = day; });
+    out[k[0]] = day;
+  });
+  return out;
+}
+/** The site's list of coming dates, today and the 13 days after it. */
+function rptAhead_(site, key) {
+  const L = site && Array.isArray(site.ahead) ? site.ahead : [], end = new Date(Date.parse(key) + 14 * 86400000).toISOString().slice(0, 10);
+  return L.filter(function (x) { return x && typeof x.d === 'string' && x.t && x.d >= key && x.d < end; });
+}
+/** Average turnover of the sessions before today (the last figure is today's). NaN with fewer than five. */
+function rptUsual_(turn) {
+  const v = turn.slice(0, -1).filter(function (x) { return x > 0; });
+  return v.length < 5 ? NaN : v.reduce(function (a, b) { return a + b; }, 0) / v.length;
+}
+function rptAgainst_(ratio) { if (!isFinite(ratio)) return ''; const p = Math.round((ratio - 1) * 100); return p ? Math.abs(p) + '% ' + (p > 0 ? 'above' : 'below') : 'in line with'; }
 function rptNameFromHist_(hist, s) { const ds = Object.keys(hist).sort(); for (let i = ds.length - 1; i >= 0; i--) { const r = hist[ds[i]][s]; if (r && r[2]) return String(r[2]); } return ''; }
 function rptSum_(L, k) { return L.reduce(function (s, c) { const v = c[k]; return s + (isFinite(v) ? v : 0); }, 0); }
 
@@ -798,8 +835,8 @@ function rptSummary_(D) {
     if (up.length || dn.length) L.push((up.length ? 'Support came from ' + up.map(f).join(', ') : 'No large cap gave meaningful support') + (dn.length ? '; the biggest drags were ' + dn.map(f).join(', ') : '') + '.');
   }
   if (D.totVal > 0) {
-    const pv = D.prevSession ? D.prevSession.val : NaN, ch = pv > 0 ? D.eq.val / pv - 1 : NaN;
-    L.push('Equity turnover ' + (isFinite(ch) ? (ch >= 0 ? 'rose ' : 'fell ') + rptPctS_(Math.abs(ch), 1).replace('+', '') + ' to ' : 'was ') + rptMn_(D.eq.val) + (isFinite(pv) ? ' (previous session ' + rptMn_(pv) + ')' : '') + ' across ' + D.eq.deals.toLocaleString('en-US') + ' deals.');
+    const pv = D.prevSession ? D.prevSession.val : NaN, ag = rptAgainst_(D.eq.val / D.usual);
+    L.push('Equity turnover was ' + rptMn_(D.eq.val) + (ag ? ', ' + ag + ' its 20-session average' : '') + (isFinite(pv) ? ' (previous session ' + rptMn_(pv) + ')' : '') + ', across ' + D.eq.deals.toLocaleString('en-US') + ' deals.');
     const t2 = D.active.slice(0, 2); if (t2.length === 2) L.push(t2[0].sym + ' and ' + t2[1].sym + ' were the most traded, together ' + ((t2[0].val + t2[1].val) / D.eq.val * 100).toFixed(1) + '% of equity turnover.');
   }
   if (D.gain.length && D.lose.length) {
@@ -937,12 +974,16 @@ function rptLongDate_(key) { return Utilities.formatDate(Utilities.parseDate(key
 function rptShortDay_(key) { try { return Utilities.formatDate(Utilities.parseDate(key, PDF_REPORT_CFG.TIME_ZONE, 'yyyy-MM-dd'), PDF_REPORT_CFG.TIME_ZONE, 'd MMM'); } catch (e) { return String(key || ''); } }
 /** Same wording as the website: 'Updated at 22/12/2026; 15:52:10 EAT'. */
 function rptUpdated_(d) { return 'Updated at ' + Utilities.formatDate(d || new Date(), PDF_REPORT_CFG.TIME_ZONE, 'dd/MM/yyyy; HH:mm:ss') + ' EAT'; }
-/** The day in one sentence, as on the website's home page. */
+/** The day in one or two short sentences: the NASI first, as on the website's home page; without its change, the breadth and the first mover. */
 function rptHeadline_(D) {
-  const g = D.gain.length, l = D.lose.length, live = D.basis === 'live', top = D.gain[0] || D.lose[0];
+  const g = D.gain.length, l = D.lose.length, live = D.basis === 'live', top = D.gain[0] || D.lose[0], x = D.indices && D.indices[0];
+  const be = function (n, up, past) { return n + (live ? (n === 1 ? ' is ' : ' are ') + up : ' ' + past); };
+  if (x && isFinite(x.lvl) && isFinite(x.chg)) {
+    const flat = Math.abs(x.chg) < 0.00005, up = x.chg > 0, by = (x.src === 'Estimate' ? ' about ' : ' ') + Math.abs(x.chg * 100).toFixed(2) + '%', lvl = x.lvl.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return 'The NASI ' + (flat ? (live ? 'is flat at ' : 'ended flat at ') : (live ? (up ? 'is up' : 'is down') : (up ? 'rose' : 'fell')) + by + (live ? ' at ' : ' to ')) + lvl + '. ' + be(g + (g === 1 ? ' stock' : ' stocks'), 'up', 'rose') + ' and ' + be(l, 'down', 'fell') + '.';
+  }
   if (!top) return 'No NSE stock ' + (live ? 'has moved so far today.' : 'changed price today.');
-  const n = function (x) { return x + ' NSE stock' + (x === 1 ? '' : 's'); };
-  return n(g) + (live ? (g === 1 ? ' is' : ' are') + ' up and ' + l + (l === 1 ? ' is' : ' are') + ' down' : ' rose and ' + l + ' fell') + ', with ' + rptShortName_(top.name, 26) + (D.gain.length ? ' leading at ' : ' falling most at ') + rptPctS_(top.chg, 1) + '.';
+  return be(g + ' NSE stock' + (g === 1 ? '' : 's'), 'up', 'rose') + ' and ' + be(l, 'down', 'fell') + ', with ' + rptShortName_(String(top.name).replace(/\s*\([A-Z]{2,5}\)/, ''), 60) + (g ? ' leading at ' : ' falling most at ') + rptPctS_(top.chg, 1) + '.';
 }
 /** Sheets can break a line inside '+20.8%'. When the last word lands near the edge (about 36 letters a line on page 1), it starts a new line. */
 function rptKeepLast_(s) {
@@ -1027,7 +1068,7 @@ function rptTable_(pg, r, c, cols, rows, opt) {
   rows.forEach(function (row) {
     let x = c;
     cols.forEach(function (col) {
-      const st = { span: [1, col.span || 1], nf: col.nf, ha: col.ha, fill: true, b: !!col.b, sz: col.sz || 8 };
+      const st = { span: [1, col.span || 1], nf: col.nf, ha: col.ha, fill: true, b: !!col.b, sz: col.sz || opt.sz || 8 };
       if (col.fc) st.fc = col.fc(row);
       pg.put(r, x, col.k(row), st); x += col.span || 1;
     });
@@ -1077,13 +1118,14 @@ function rptChgFc_(x) { return !isFinite(x) || x === 0 ? RPT_C.mute : (x > 0 ? R
 const RPT_GRID = [62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62];
 function rptPage1_(D) {
   const pg = new RptPage_('p1', RPT_GRID);
-  let r = rptHeader_(pg, rptKeepLast_(rptHeadline_(D)), D, 'p1', '', { sz: 17, ff: RPT_T.head, titleH: 90 });
+  const hl = rptHeadline_(D);
+  let r = rptHeader_(pg, rptKeepLast_(hl), D, 'p1', '', { sz: 17, ff: RPT_T.head, titleH: hl.length > 68 ? 90 : 64 });
   D.indices.slice(0, 4).forEach(function (ix, i) { rptIndexTile_(pg, r, 1 + i * 3, ix); });
   r += 6; pg.h(r - 1, 6);
   // --- market totals
   const ps = D.prevSession, chgOf = function (a, b) { return a > 0 && b > 0 ? a / b - 1 : NaN; }, pos = function (x) { return x > 0 ? x : NaN; };
   [['Market cap (KES bn)', D.capKes / 1e9, D.capDay, '#,##0.00'],
-    ['Equity turnover (KES Mn)', D.eq.val / 1e6, ps ? chgOf(D.eq.val, ps.val) : NaN, '#,##0.00'],
+    [D.usual > 0 ? 'Turnover (KES Mn), against 20-day average' : 'Equity turnover (KES Mn)', D.eq.val / 1e6, D.usual > 0 ? chgOf(D.eq.val, D.usual) : ps ? chgOf(D.eq.val, ps.val) : NaN, '#,##0.00'],
     ['Shares traded (Mn)', D.eq.vol / 1e6, ps ? chgOf(D.eq.vol, ps.vol) : NaN, '#,##0.00'],
     ['Deals', D.eq.deals, ps ? chgOf(D.eq.deals, ps.deals) : NaN, '#,##0']].forEach(function (k, i) { rptFigure_(pg, r, 1 + i * 3, k[0], pos(k[1]), k[3], k[2]); });
   r += 3; pg.h(r - 1, 8);
@@ -1095,7 +1137,8 @@ function rptPage1_(D) {
   // --- left: highlights and index movers; right: rankings
   const top = r;
   let L = rptSection_(pg, r, 1, 6, 'Highlights'); const h0 = L;
-  D.summary.lines.slice(0, 7).forEach(function (t) { pg.put(L, 1, t, { span: [2, 6], wrap: true, sz: 8, ff: RPT_T.text, fill: true }); if (t.length > 118) pg.h(L, 22).h(L + 1, 22); L += 2; pg.box(L - 1, 1, 1, 6, RPT_T.line); });
+  // the breadth bar above and the rankings beside say these two already; the e-mail keeps them
+  D.summary.lines.filter(function (t) { return !/^Breadth was/.test(t) && !(/^Top gainer/.test(t) && !/daily limit/.test(t)); }).slice(0, 7).forEach(function (t) { pg.put(L, 1, t, { span: [2, 6], wrap: true, sz: 8, ff: RPT_T.text, fill: true }); if (t.length > 118) pg.h(L, 22).h(L + 1, 22); L += 2; pg.box(L - 1, 1, 1, 6, RPT_T.line); });
   L++;
   L = rptSection_(pg, L, 1, 6, 'What moved the NASI', { text: 'basis points', span: 2 });
   const con = D.counters.filter(function (c) { return isFinite(c.contrib); }).sort(function (a, b) { return b.contrib - a.contrib; });
@@ -1117,15 +1160,27 @@ function rptPage1_(D) {
   } else { r = Math.max(L, R2) + 1; pg.h(r - 1, 8); }
   // --- rates & FX
   r = rptSection_(pg, r, 1, 12, 'Rates and FX');
-  const want = [/central bank rate/i, /91-day/i, /kesonia/i, /inflation/i, /usd\/kes/i, /eur\/kes/i, /gbp\/kes/i, /kes\/ugx/i];
-  const mac = want.map(function (re) { return D.macro.filter(function (m) { return re.test(m[0]); })[0]; }).filter(Boolean).slice(0, 8);
+  const want = [/central bank rate/i, /91-day/i, /kesonia/i, /inflation/i, /usd\/kes/i, /eur\/kes/i, /gbp\/kes/i, /kes\/ugx/i, /commercial lending/i, /savings rate/i, /deposit rate/i, /jpy/i];
+  const mac = want.map(function (re) { return D.macro.filter(function (m) { return re.test(m[0]); })[0]; }).filter(Boolean).slice(0, 12), macR = Math.ceil(mac.length / 4) * 2;
   mac.forEach(function (m, i) { const p = /%/.test(m[0]); rptFigure_(pg, r + Math.floor(i / 4) * 2, 1 + (i % 4) * 3, m[0].replace(/\s*\(%\)/, ''), p ? m[1] / 100 : m[1], p ? '0.00%' : '#,##0.00', m[2]); });
   if (!mac.length) pg.put(r, 1, 'No rates today.', { span: [1, 12], fc: RPT_C.mute, fill: true });
+  r += (macR || 1) + 1; pg.h(r - 1, 8);
+  // --- the days ahead, in two columns
+  const next = (D.ahead || []).slice(0, 8), half = Math.ceil(next.length / 2);
+  if (next.length) {
+    r = rptSection_(pg, r, 1, 12, 'The next two weeks');
+    next.forEach(function (x, i) {
+      const rr = r + i % half, c = i < half ? 1 : 7;
+      pg.put(rr, c, (c > 1 ? '  ' : '') + rptShortDay_(x.d), { b: true, sz: 7 });
+      pg.put(rr, c + 1, x.t.length > 74 ? x.t.slice(0, 73) + '…' : x.t, { span: [1, 5], sz: 7, ff: RPT_T.text, fill: true });
+    });
+    pg.box(r, 1, half, 12, RPT_T.line, 'ROWS');
+    r += half + 1; pg.h(r - 1, 8);
+  }
   // --- largest companies
-  const big = D.counters.filter(function (c) { return c.mcap > 0 && !c.susp && c.cls === 'Equities'; }).sort(function (a, b) { return b.mcap - a.mcap; }).slice(0, 10);
+  const big = D.counters.filter(function (c) { return c.mcap > 0 && !c.susp && c.cls === 'Equities'; }).sort(function (a, b) { return b.mcap - a.mcap; }).slice(0, 8);
   if (big.length) {
-    r += (mac.length ? Math.ceil(mac.length / 4) * 2 : 1) + 1; pg.h(r - 1, 8);
-    r = rptSection_(pg, r, 1, 12, 'Largest companies');
+    r = rptSection_(pg, r, 1, 12, 'Largest companies', D.lastGood.mcap ? { text: 'Shares in issue as of ' + rptShortDay_(D.lastGood.mcap) + ', at today\'s prices', span: 6 } : null);
     r = rptTable_(pg, r, 1, [
       { h: 'Stock', k: function (x) { return x.sym; }, b: true },
       { h: 'Company', k: function (x) { return rptShortName_(x.name, 32); }, span: 3 },
@@ -1174,21 +1229,24 @@ function rptPage2_(D) {
 
 /* ================================ PAGE 3 ===================================== */
 /** Sector statistics, split over two pages at a sector boundary so the type stays readable. Returns an array of pages. */
+/** The first page takes as many sectors as fit in one A4 sheet; the rest share the second with the activity tables. */
 function rptPage3_(D) {
-  const secs = rptSectors_(D), total = secs.reduce(function (t, s) { return t + s.n + 1; }, 0);
-  let acc = 0, cut = secs.length, best = Infinity;                     // the cut that leaves the two pages closest in length
-  for (let i = 0; i < secs.length; i++) { acc += secs[i].n + 1; const d = Math.abs(acc - total / 2); if (d < best) { best = d; cut = i + 1; } }
-  const parts = total > 45 && cut < secs.length ? [secs.slice(0, cut), secs.slice(cut)] : [secs];
-  return parts.map(function (list, i) { return rptPage3Part_(D, list, i, parts.length); });
+  const secs = rptSectors_(D), ROOM = 58; let n = 0, cut = 0;            // rows a sheet holds, sector names included
+  while (cut < secs.length && n + secs[cut].n + 1 <= ROOM) n += secs[cut++].n + 1;
+  if (cut === 0) cut = 1;
+  const rest = secs.slice(cut), pg = rptPage3Part_(D, rest, 1, 2);
+  return [rptPage3Part_(D, secs.slice(0, cut), 0, 2), pg];
 }
 function rptPage3Part_(D, secList, part, nParts) {
   const fx = D.hasForeign;
   const W = [46, 116, 48, 52, 54, 48, 46, 56, 48, 58, 36, 38, 60, 72].concat(fx ? [44] : []);
   const pg = new RptPage_('p3' + (nParts > 1 ? String.fromCharCode(97 + part) : ''), W), NC = W.length;
-  let r = rptHeader_(pg, 'Sectors' + (part ? ', continued' : ''), D, 'p3', '', { photoW: 312 });
+  let r = rptHeader_(pg, part ? (secList.length ? 'Sectors and activity' : 'Activity') : 'Sectors', D, part ? 'p4' : 'p3', '', { photoW: 312 });
+  if (secList.length) {
   ['Stock', 'Company', 'Price', 'Day', 'Week', 'VWAP (5d)', '60d low', '60-day range', '60d high', 'YTD', 'P/E', 'Yield', 'Volume (5d)', 'Turnover (5d)'].concat(fx ? ['Foreign'] : [])
     .forEach(function (h, i) { pg.put(r, i + 1, h, { sz: 7, fc: RPT_C.mute, ha: i < 2 ? 'left' : i === 7 ? 'center' : 'right', wrap: true, va: 'bottom' }); });
   pg.h(r, 24); r++;
+  }
   secList.forEach(function (s) {
     const g = { bg: RPT_T.tint, fill: true };
     pg.put(r, 1, s.name, Object.assign({ span: [1, 4], sz: 9, b: true }, g));
@@ -1210,179 +1268,126 @@ function rptPage3Part_(D, secList, part, nParts) {
     pg.box(first, 1, r - first, NC, RPT_T.line, 'ROWS');
   });
   if (part < nParts - 1) return pg;
-  pg.h(r, 6); r++;
-  pg.put(r, 1, 'Week = against the close five sessions ago. VWAP (5d) = turnover divided by volume over the last five sessions. The 60-day bar shows where today\'s price sits between the 60-session low (left) and high (right). A sector\'s weekly change is weighted by market cap.', { span: [2, NC], sz: 7, fc: RPT_C.mute, wrap: true, va: 'top', fill: true });
+  pg.h(r, 5); r++;
+  pg.put(r, 1, 'Week = against the close five sessions ago. VWAP (5d) = turnover divided by volume over five sessions. The 60-day bar runs from the 60-session low to the high. A sector\'s week is weighted by market cap.' +
+    (D.lastGood.pe || D.lastGood.dy ? ' P/E and yield are of ' + rptShortDay_(D.lastGood.pe || D.lastGood.dy) + '.' : ''), { span: [2, NC], sz: 7, fc: RPT_C.mute, wrap: true, va: 'top', fill: true });
   pg.h(r, 13).h(r + 1, 13);
+  r += 3; pg.h(r - 1, 6);
+  r = rptActivity_(pg, r, D);
+  rptAbout_(pg, r, D);
   return pg;
 }
 
-/* ================================ PAGE 4 ===================================== */
-function rptPage4_(D) {
-  const pg = new RptPage_('p4', RPT_GRID);
-  let r = rptHeader_(pg, 'Activity and rates', D, 'p4');
-  // --- last five sessions
-  r = rptSection_(pg, r, 1, 12, 'Last five sessions, equities');
-  const sesRows = D.sessions.map(function (s, i) { return { s: s, prev: i ? D.sessions[i - 1] : null }; });
+/** Last five sessions, asset classes and the week's most traded, on the 14 columns of the sector table. */
+function rptActivity_(pg, r, D) {
+  r = rptSection_(pg, r, 1, 14, 'Last five sessions, equities');
+  const ses = D.sessions.map(function (s, i) { return { s: s, prev: i ? D.sessions[i - 1] : null }; });
   r = rptTable_(pg, r, 1, [
     { h: 'Session', k: function (x) { return rptShortDay_(x.s.day); }, span: 2, b: true },
     { h: 'Turnover (KES Mn)', k: function (x) { return x.s.val / 1e6; }, nf: RPT_NF.mn, span: 2, ha: 'right' },
     { h: 'Day', k: function (x) { return x.prev && x.prev.val > 0 ? x.s.val / x.prev.val - 1 : ''; }, nf: RPT_NF.pct, ha: 'right' },
+    { h: 'Against average', k: function (x) { return D.usual > 0 ? x.s.val / D.usual - 1 : ''; }, nf: RPT_NF.pct, span: 2, ha: 'right' },
     { h: 'Shares (Mn)', k: function (x) { return x.s.vol / 1e6; }, nf: RPT_NF.mn, span: 2, ha: 'right' },
-    { h: 'Deals', k: function (x) { return x.s.deals; }, nf: RPT_NF.int, span: D.hasForeign ? 1 : 2, ha: 'right' },
-    { h: D.hasForeign ? 'Per deal (KES)' : 'Average deal (KES)', k: function (x) { return x.s.deals ? x.s.val / x.s.deals : ''; }, nf: RPT_NF.int, span: D.hasForeign ? 2 : 3, ha: 'right' }]
-    .concat(D.hasForeign ? [{ h: 'Net foreign (Mn)', k: function (x) { return (x.s.fb - x.s.fs) / 1e6; }, nf: '#,##0.00;(#,##0.00)', span: 2, ha: 'right' }] : []), sesRows);
-  pg.put(r, 1, 'Turnover, last ' + D.turn20.length + ' sessions', { span: [1, 3], sz: 7, fc: RPT_C.mute, fill: true });
-  pg.put(r, 4, rptSpark_(D.turn20.map(function (v) { return v / 1e6; }), RPT_T.accent, 'column') || '', { span: [1, 9], fill: true });
-  pg.h(r, 34); r += 2; pg.h(r - 1, 10);
-  // --- asset classes (5 sessions)
-  r = rptSection_(pg, r, 1, 12, 'By asset class, last five sessions');
-  const cls = {}; D.counters.forEach(function (c) { const k = c.cls, a = cls[k] = cls[k] || { vol: 0, val: 0, deals: 0, n: 0 }; a.vol += c.wVol || 0; a.val += c.wVal || 0; a.deals += c.wDeals || 0; a.n++; });
-  r = rptTable_(pg, r, 1, [
-    { h: 'Asset class', k: function (x) { return x[0]; }, span: 3, b: true },
-    { h: 'Listed', k: function (x) { return x[1].n; }, nf: RPT_NF.int, ha: 'right' },
-    { h: 'Volume', k: function (x) { return x[1].vol; }, nf: RPT_NF.int, span: 2, ha: 'right' },
-    { h: 'Deals', k: function (x) { return x[1].deals; }, nf: RPT_NF.int, span: 2, ha: 'right' },
-    { h: 'Turnover (KES)', k: function (x) { return x[1].val; }, nf: RPT_NF.int, span: 2, ha: 'right' },
-    { h: 'Share of all', k: function (x) { return D.totWVal ? x[1].val / D.totWVal : ''; }, nf: '0.00%', span: 2, ha: 'right' }], ['Equities', 'REITs', 'ETFs', 'GDRs'].filter(function (k) { return cls[k]; }).map(function (k) { return [k, cls[k]]; }));
-  r++; pg.h(r - 1, 10);
-  // --- most active of the week + foreign by stock
-  r = rptSection_(pg, r, 1, 12, 'Most traded, last five sessions');
-  r = rptTable_(pg, r, 1, [
-    { h: 'Stock', k: function (x) { return x.sym; }, b: true },
-    { h: 'Company', k: function (x) { return rptShortName_(x.name, 32); }, span: 3 },
+    { h: 'Deals', k: function (x) { return x.s.deals; }, nf: RPT_NF.int, ha: 'right' },
+    { h: 'Average deal (KES)', k: function (x) { return x.s.deals ? x.s.val / x.s.deals : ''; }, nf: RPT_NF.int, span: 3, ha: 'right' },
+    D.hasForeign ? { h: 'Net foreign (Mn)', k: function (x) { return (x.s.fb - x.s.fs) / 1e6; }, nf: '#,##0.00;(#,##0.00)', ha: 'right' } : { h: '', k: function () { return ''; } }], ses, { sz: 7 });
+  r++; pg.h(r - 1, 8);
+  const top = r, cls = {};
+  let L = rptSection_(pg, top, 1, 7, 'By asset class, five sessions');
+  D.counters.forEach(function (c) { const a = cls[c.cls] = cls[c.cls] || { val: 0, deals: 0, n: 0 }; a.val += c.wVal || 0; a.deals += c.wDeals || 0; a.n++; });
+  L = rptTable_(pg, L, 1, [
+    { h: 'Class', k: function (x) { return x[0]; }, b: true }, { h: 'Listed', k: function (x) { return x[1].n; }, nf: RPT_NF.int, ha: 'right' },
+    { h: 'Turnover (KES Mn)', k: function (x) { return x[1].val / 1e6; }, nf: RPT_NF.mn, span: 2, ha: 'right' },
+    { h: 'Deals', k: function (x) { return x[1].deals; }, nf: RPT_NF.int, ha: 'right' },
+    { h: 'Share of all', k: function (x) { return D.totWVal ? x[1].val / D.totWVal : ''; }, nf: '0.00%', span: 2, ha: 'right' }], ['Equities', 'REITs', 'ETFs', 'GDRs'].filter(function (k) { return cls[k]; }).map(function (k) { return [k, cls[k]]; }), { sz: 7 });
+  L++; pg.put(L, 1, 'Equity turnover, last ' + D.turn20.length + ' sessions', { span: [1, 7], sz: 7, fc: RPT_C.mute, fill: true });
+  pg.put(L + 1, 1, rptSpark_(D.turn20.map(function (v) { return v / 1e6; }), RPT_T.accent, 'column') || '', { span: [2, 7], fill: true }); L += 3;
+  let R2 = rptSection_(pg, top, 8, 7, '  Most traded, five sessions');
+  R2 = rptTable_(pg, R2, 8, [
+    { h: '   Stock', k: function (x) { return '   ' + x.sym; }, b: true },
     { h: 'Turnover (KES Mn)', k: function (x) { return x.wVal / 1e6; }, nf: RPT_NF.mn, span: 2, ha: 'right' },
-    { h: 'Share of all', k: function (x) { return D.totWVal ? x.wVal / D.totWVal : ''; }, nf: '0.0%', ha: 'right' },
-    { h: 'Volume', k: function (x) { return x.wVol; }, nf: RPT_NF.int, span: 2, ha: 'right' },
-    { h: 'VWAP', k: function (x) { return x.wVwap; }, nf: RPT_NF.px, ha: 'right' },
-    { h: 'Week', k: function (x) { return x.w; }, nf: RPT_NF.pct, span: 2, ha: 'right' }], D.activeW.slice(0, 10));
-  r++; pg.h(r - 1, 10);
+    { h: 'Share', k: function (x) { return D.totWVal ? x.wVal / D.totWVal : ''; }, nf: '0.0%', ha: 'right' },
+    { h: 'VWAP', k: function (x) { return x.wVwap; }, nf: RPT_NF.px, span: 2, ha: 'right' },
+    { h: 'Week', k: function (x) { return x.w; }, nf: RPT_NF.pct, ha: 'right' }], D.activeW.slice(0, 7), { sz: 7 });
+  r = Math.max(L, R2) + 1; pg.h(r - 1, 8);
   if (D.hasForeign) {
-    r = rptSection_(pg, r, 1, 12, 'Foreign flows by stock, last five sessions', { text: 'KES', span: 2 });
-    const fl = D.counters.filter(function (c) { return c.wFb || c.wFs; }).sort(function (a, b) { return Math.abs(b.wFb - b.wFs) - Math.abs(a.wFb - a.wFs); }).slice(0, 8);
+    r = rptSection_(pg, r, 1, 14, 'Foreign flows by stock, five sessions', { text: 'KES', span: 2 });
+    const fl = D.counters.filter(function (c) { return c.wFb || c.wFs; }).sort(function (a, b) { return Math.abs(b.wFb - b.wFs) - Math.abs(a.wFb - a.wFs); }).slice(0, 5);
     r = rptTable_(pg, r, 1, [
       { h: 'Stock', k: function (x) { return x.sym; }, b: true, span: 2 },
-      { h: 'Bought', k: function (x) { return x.wFb; }, nf: RPT_NF.int, span: 2, ha: 'right' },
-      { h: 'Sold', k: function (x) { return x.wFs; }, nf: RPT_NF.int, span: 2, ha: 'right' },
-      { h: 'Net', k: function (x) { return x.wFb - x.wFs; }, nf: '#,##0;(#,##0)', span: 2, ha: 'right' },
-      { h: 'Foreign share of turnover', k: function (x) { return x.wVal ? (x.wFb + x.wFs) / (2 * x.wVal) : ''; }, nf: '0.0%', span: 4, ha: 'right' }], fl);
-    r++; pg.h(r - 1, 10);
+      { h: 'Bought', k: function (x) { return x.wFb; }, nf: RPT_NF.int, span: 3, ha: 'right' }, { h: 'Sold', k: function (x) { return x.wFs; }, nf: RPT_NF.int, span: 3, ha: 'right' },
+      { h: 'Net', k: function (x) { return x.wFb - x.wFs; }, nf: '#,##0;(#,##0)', span: 3, ha: 'right' },
+      { h: 'Foreign share of turnover', k: function (x) { return x.wVal ? (x.wFb + x.wFs) / (2 * x.wVal) : ''; }, nf: '0.0%', span: 3, ha: 'right' }], fl, { sz: 7 }) + 1;
+    pg.h(r - 1, 8);
   }
-  // --- rates & FX (left) + about the data (right): the one place that names sources, like the website's footer
-  const top = r;
-  let L = rptSection_(pg, r, 1, 6, 'Rates and FX');
-  L = rptTable_(pg, L, 1, [{ h: 'Indicator', k: function (x) { return x[0].replace(/\s*\(%\)/, ''); }, span: 3 },
-    { h: 'Latest', k: function (x) { return /%/.test(x[0]) ? x[1].toFixed(2) + '%' : x[1].toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }, ha: 'right', b: true },
-    { h: 'As of', k: function (x) { return x[2]; }, sz: 7, ha: 'right', span: 2 }], D.macro.slice(0, 16));
-  let R2 = rptSection_(pg, top, 8, 5, 'About the data');
-  const crySrc = D.mkt.cry.length ? (D.mkt.cry[0].src || 'CoinGecko').replace(/ \(.*$/, '') : '';
-  [
-    D.basis === 'official' ? 'Closes, volumes, index levels and market totals come from the NSE Daily Price List. The official close is the day\'s average price weighted by volume; under 100 shares, the previous close stands.'
-      : D.basis === 'live' ? 'Prices are the last trades on AIB-AXYS DigiTrader. Official closes replace them after the session.'
-      : 'Closes are provisional: the volume-weighted average of the recorded trades, by the NSE rule, because the official list was not out. A minute with over 300 trades can be under-counted.',
-    'An estimated NASI is the last published close moved by the market-cap-weighted change of today\'s prices.',
-    (D.unseen.length ? 'Not recorded live: ' + D.unseen.map(rptShortDay_).join(', ') + '; deals by class' + (D.hasForeign ? ' and foreign flows' : '') + ' leave these out. ' : '') + 'Trades and deals: AIB-AXYS DigiTrader. Company market caps, P/E and yields: LSEG Refinitiv. Rates and FX: Central Bank of Kenya.',
-    (D.mkt.com.length ? 'Commodities: Yahoo Finance front-month futures, with exchange delays. ' : '') + (crySrc ? 'Crypto data provided by ' + crySrc + '. ' : '') + 'Bonds and derivatives are not included.'
-  ].forEach(function (t) { pg.put(R2, 8, t, { span: [3, 5], wrap: true, sz: 7, ff: RPT_T.text, va: 'top', fc: RPT_C.mute, fill: true }); R2 += 3; });
-  return pg;
+  return r;
 }
 
-/* ================================ PAGE 5 ===================================== */
-function rptPage5_(D) {
-  const pg = new RptPage_('p5', RPT_GRID), G = D.global;
-  let r = rptHeader_(pg, 'Global markets', D, 'p5', 'Latest prices in local currency' + (function () {
-    const g = G.indices || G.countries, i = g.col(['updated eat']), t = i >= 0 ? g.rows.map(function (x) { return x[i] instanceof Date ? Utilities.formatDate(x[i], PDF_REPORT_CFG.TIME_ZONE, 'yyyy-MM-dd HH:mm:ss') : String(x[i] || ''); }).sort().pop() : '';
-    const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d(?::\d\d)?)/.exec(t || '');
-    return m ? '. Updated at ' + m[3] + '/' + m[2] + '/' + m[1] + '; ' + (m[4].length < 8 ? m[4] + ':00' : m[4]) + ' EAT' : '';
-  })());
-  const pc = function (v) { const n = num_(v); return isFinite(n) ? n / 100 : ''; };
-  if (G.countries) {
-    const c = G.countries.col, ix = { rank: c(['rank']), mkt: c(['market']), cap: c(['market cap usd tn', 'market cap']), bm: c(['benchmark']), lvl: c(['benchmark level']), chg: c(['benchmark change %']), ytd: c(['benchmark ytd %']) };
-    const g = function (row, k) { return ix[k] >= 0 ? row[ix[k]] : ''; };
-    r = rptSection_(pg, r, 1, 12, 'Largest stock markets');
-    r = rptTable_(pg, r, 1, [
-      { h: 'Rank', k: function (x) { return g(x, 'rank'); }, ha: 'left', nf: '0' },
-      { h: 'Market', k: function (x) { return String(g(x, 'mkt')); }, b: true, span: 3 },
-      { h: 'Value (USD tn)', k: function (x) { return num_(g(x, 'cap')); }, nf: '#,##0.00', ha: 'right', span: 2 },
-      { h: '  Benchmark', k: function (x) { return '  ' + String(g(x, 'bm')); }, span: 3 },
-      { h: 'Level', k: function (x) { return num_(g(x, 'lvl')); }, nf: '#,##0.00', ha: 'right' },
-      { h: 'Day', k: function (x) { return pc(g(x, 'chg')); }, nf: RPT_NF.pct, ha: 'right' },
-      { h: 'YTD', k: function (x) { return pc(g(x, 'ytd')); }, nf: RPT_NF.pct, ha: 'right' }], G.countries.rows.slice(0, 8));
-    r++; pg.h(r - 1, 10);
+/** The one place that names sources, like the website's footer. */
+function rptAbout_(pg, r, D) {
+  const W = pg.w.length, crySrc = D.mkt.cry.length ? (D.mkt.cry[0].src || 'CoinGecko').replace(/ \(.*$/, '') : '';
+  r = rptSection_(pg, r, 1, W, 'About the data');
+  [(D.basis === 'official' ? 'Closes, volumes, index levels and market totals come from the NSE Daily Price List. The official close is the day\'s average price weighted by volume; under 100 shares, the previous close stands.'
+    : D.basis === 'live' ? 'Prices are the last trades on AIB-AXYS DigiTrader. Official closes replace them after the session.'
+    : 'Closes are provisional: the volume-weighted average of the recorded trades, by the NSE rule, because the official list was not out. A minute with over 300 trades can be under-counted.') +
+    ' An estimated NASI is the last published close moved by the market-cap-weighted change of today\'s prices.',
+  (D.unseen.length ? 'Not recorded live: ' + D.unseen.map(rptShortDay_).join(', ') + '; deals by class' + (D.hasForeign ? ' and foreign flows' : '') + ' leave these out. ' : '') + 'Trades and deals: AIB-AXYS DigiTrader. Company market caps, P/E and yields: LSEG Refinitiv' +
+    (Object.keys(D.lastGood).length ? ' (the last good ones, ' + Object.keys(D.lastGood).map(function (k) { return D.lastGood[k]; }).sort().filter(function (d, i, a) { return a.indexOf(d) === i; }).map(rptShortDay_).join(' and ') + ')' : '') + '. Rates and FX: Central Bank of Kenya. ' +
+    (D.mkt.com.length ? 'World indices and commodities: Yahoo Finance, with exchange delays. ' : '') + (crySrc ? 'Crypto data provided by ' + crySrc + '. ' : '') + 'Bonds and derivatives are not included.'
+  ].forEach(function (t) { pg.put(r, 1, t, { span: [2, W], wrap: true, sz: 7, ff: RPT_T.text, va: 'top', fc: RPT_C.mute, fill: true }); pg.h(r, 14).h(r + 1, 14); r += 2; });
+  return r;
+}
+
+/* ================================ WORLD ===================================== */
+/** World indices, commodities and crypto (Global_* and Mkt_* tabs) on one page. */
+function rptWorld_(D) {
+  const pg = new RptPage_('p4', RPT_GRID), G = D.global, M = D.mkt, Z = PDF_REPORT_CFG.TIME_ZONE;
+  const upd = function () { try { return Utilities.parseDate(M.upd.slice(0, 16), Z, 'yyyy-MM-dd HH:mm'); } catch (e) { return null; } }();
+  let r = rptHeader_(pg, M.any && G.any ? 'World, commodities, crypto' : G.any ? 'World markets' : 'Commodities and crypto', D, M.any ? 'p6' : 'p5', M.any ? (upd ? rptUpdated_(upd) : 'Time of the last update is not known') : 'Latest prices in local currency');
+  const find = function (sym, arr) { return arr.filter(function (x) { return x.sym === sym; })[0]; };
+  if (M.any) {
+    [[find('BZ=F', M.com), 'Brent', 'tile-rig', 'USD per barrel'], [find('GC=F', M.com), 'Gold', 'tile-gold', 'USD per ounce'], [find('KC=F', M.com), 'Coffee', 'tile-coffee', 'US cents per pound'], [find('BTC', M.cry), 'Bitcoin', 'tile-bitcoin', 'USD, 24 hours']].forEach(function (t, i) {
+      const x = t[0] || {};
+      rptTile_(pg, r, 1 + i * 3, RPT_T.umber, { photo: t[2], label: t[1], tab: 1, value: x.price, chg: x.chg, spark: x.spark, note: t[3] + (isFinite(x.kes) ? ', KES ' + Math.round(x.kes).toLocaleString('en-US') : '') });
+    });
+    r += 6; pg.h(r - 1, 10);
   }
   if (G.indices) {
-    const c = G.indices.col, ix = { mkt: c(['market']), ex: c(['exchange']), idx: c(['index']), last: c(['last']), chg: c(['change %']), w: c(['1w %']), m: c(['1m %']), ytd: c(['ytd %']), y: c(['1y %']) };
-    const g = function (row, k) { return ix[k] >= 0 ? row[ix[k]] : ''; };
-    r = rptSection_(pg, r, 1, 12, 'Benchmark heatmap');
-    const H = ['Index', 'Exchange', 'Last', 'Day', 'Week', 'Month', 'YTD', 'Year', '60 days'], SP = [3, 2, 1, 1, 1, 1, 1, 1, 1], top = r;
-    let cc = 1; H.forEach(function (h, i) { pg.put(r, cc, h, { span: [1, SP[i]], sz: 7, fc: RPT_C.mute, fill: true, ha: i >= 2 && i <= 7 ? 'right' : 'left' }); cc += SP[i]; });
+    const c = G.indices.col, ix = { mkt: c(['market']), idx: c(['index']), last: c(['last']), chg: c(['change %']), w: c(['1w %']), m: c(['1m %']), ytd: c(['ytd %']), y: c(['1y %']) }, seen = {};
+    const g = function (row, k) { return ix[k] >= 0 ? row[ix[k]] : ''; }, pc = function (v) { const n = num_(v); return isFinite(n) ? n / 100 : ''; };
+    const list = G.indices.rows.filter(function (row) { const m = String(g(row, 'mkt')); return (seen[m] = (seen[m] || 0) + 1) <= (/united states|^us$/i.test(m) ? 4 : 2); }).slice(0, 14);   // the leading ones of each market
+    r = rptSection_(pg, r, 1, 12, 'World indices', { text: 'Darkest shade: 3% day, 5% week, 10% month, 20% YTD and year', span: 6 });
+    const SP = [3, 2, 1, 1, 1, 1, 1, 1, 1], top = r; let cc = 1;
+    ['Index', 'Market', 'Last', 'Day', 'Week', 'Month', 'YTD', 'Year', '   60 days'].forEach(function (h, i) { pg.put(r, cc, h, { span: [1, SP[i]], sz: 7, fc: RPT_C.mute, fill: true, ha: i >= 2 && i <= 7 ? 'right' : 'left' }); cc += SP[i]; });
     r++;
-    let lastReg = null;
-    G.indices.rows.slice(0, 26).forEach(function (row) {
-      const reg = String(g(row, 'mkt'));
-      if (reg && reg !== lastReg) { pg.put(r, 1, reg, { span: [1, 12], b: true, sz: 7, bg: RPT_T.tint, fill: true }); pg.h(r, 14); r++; lastReg = reg; }
-      const caps = [3, 5, 10, 20, 20];
-      let x = 1;
-      [[String(g(row, 'idx')), 3, { sz: 7 }], [String(g(row, 'ex')), 2, { sz: 7, fc: RPT_C.mute }], [num_(g(row, 'last')), 1, { nf: '#,##0.00', ha: 'right', sz: 7 }]].forEach(function (v) {
-        pg.put(r, x, v[0], Object.assign({ span: [1, v[1]], fill: true }, v[2])); x += v[1];
-      });
-      ['chg', 'w', 'm', 'ytd', 'y'].forEach(function (k, i) {
-        const v = pc(g(row, k)), bg = v === '' ? RPT_C.white : rptHeatColor_(v, caps[i]);
-        pg.put(r, x, v, { nf: RPT_NF.pct, ha: 'right', sz: 7, bg: bg, fc: rptOnColor_(bg) }); x++;
-      });
-      pg.put(r, x, rptSpark_(G.hist[String(g(row, 'idx'))] || []), {}); pg.h(r, 14);
-      r++;
+    list.forEach(function (row) {
+      let x = 6;
+      pg.put(r, 1, String(g(row, 'idx')), { span: [1, 3], sz: 7, b: true, fill: true }).put(r, 4, String(g(row, 'mkt')), { span: [1, 2], sz: 7, fc: RPT_C.mute, fill: true }).put(r, x++, num_(g(row, 'last')), { nf: '#,##0.00', ha: 'right', sz: 7 });
+      ['chg', 'w', 'm', 'ytd', 'y'].forEach(function (k, i) { const v = pc(g(row, k)), bg = v === '' ? RPT_C.white : rptHeatColor_(v, [3, 5, 10, 20, 20][i]); pg.put(r, x++, v, { nf: RPT_NF.pct, ha: 'right', sz: 7, bg: bg, fc: rptOnColor_(bg) }); });
+      pg.put(r, x, rptSpark_(G.hist[String(g(row, 'idx'))] || []), {}); pg.h(r, 15); r++;
     });
     pg.box(top, 1, r - top, 12, RPT_T.line, 'ROWS');
-    pg.put(r, 1, 'Darkest shade: 3% for the day, 5% for the week, 10% for the month, 20% for YTD and the year.', { span: [1, 12], sz: 7, fc: RPT_C.mute, fill: true });
-    r += 2; pg.h(r - 1, 10);
+    r++; pg.h(r - 1, 8);
   }
-  if (G.exchanges) {
-    const c = G.exchanges.col, ix = { mkt: c(['market']), ex: c(['exchange']), op: c(['operator', 'group']), hrs: c(['hours eat']), cap: c(['exchange mkt cap', 'mkt cap']) };
-    const g = function (row, k) { return ix[k] >= 0 ? row[ix[k]] : ''; };
-    r = rptSection_(pg, r, 1, 12, 'Exchanges'); const first = r;
-    r = rptTable_(pg, r, 1, [
-      { h: 'Market', k: function (x) { return String(g(x, 'mkt')); }, b: true, sz: 7, span: 2 },
-      { h: 'Exchange', k: function (x) { return String(g(x, 'ex')); }, sz: 7, span: 4 },
-      { h: 'Operator', k: function (x) { return String(g(x, 'op')); }, span: 3, sz: 7 },
-      { h: 'Hours (EAT)', k: function (x) { return String(g(x, 'hrs')); }, span: 2, sz: 7 },
-      { h: 'USD tn', k: function (x) { return num_(g(x, 'cap')); }, nf: '#,##0.00', ha: 'right', sz: 7 }], G.exchanges.rows.slice(0, 24));
-    for (let k = first + 1; k < r; k++) pg.h(k, 13);
-  }
-  return pg;
-}
-
-/* ================================ PAGE 6 ===================================== */
-/** Commodities & crypto (Mkt_* tabs from MktFeeds.gs). */
-function rptPage6_(D) {
-  const pg = new RptPage_('p6', RPT_GRID), M = D.mkt;
-  const upd = function () { try { return Utilities.parseDate(M.upd.slice(0, 16), PDF_REPORT_CFG.TIME_ZONE, 'yyyy-MM-dd HH:mm'); } catch (e) { return null; } }();
-  let r = rptHeader_(pg, 'Commodities and crypto', D, 'p6', upd ? rptUpdated_(upd) : 'Time of the last update is not known');
-  const find = function (sym, arr) { return arr.filter(function (x) { return x.sym === sym; })[0]; };
-  [[find('BZ=F', M.com), 'Brent', 'tile-rig', 'USD per barrel'], [find('GC=F', M.com), 'Gold', 'tile-gold', 'USD per ounce'], [find('KC=F', M.com), 'Coffee', 'tile-coffee', 'US cents per pound'], [find('BTC', M.cry), 'Bitcoin', 'tile-bitcoin', 'USD, 24 hours']].forEach(function (t, i) {
-    const x = t[0] || {};
-    rptTile_(pg, r, 1 + i * 3, RPT_T.umber, { photo: t[2], label: t[1], tab: 1, value: x.price, chg: x.chg, spark: x.spark, note: t[3] + (isFinite(x.kes) ? ', KES ' + Math.round(x.kes).toLocaleString('en-US') : '') });
-  });
-  r += 6; pg.h(r - 1, 12);
+  if (!M.any) return pg;
   const pct = function (h, k) { return { h: h, k: function (x) { return isFinite(x[k]) ? x[k] : ''; }, nf: RPT_NF.pct, ha: 'right' }; }, dag = function (x) { return x.status === 'Stale' ? ' †' : ''; };
-  const comCols = [
-    { h: 'Commodity', k: function (x) { return x.name + dag(x); }, span: 3, b: true },
-    { h: 'Unit', k: function (x) { return x.unit; }, sz: 7, fc: function () { return RPT_C.mute; } },
-    { h: 'Last', k: function (x) { return x.price; }, nf: '#,##0.00', ha: 'right' },
-    pct('Day', 'chg'), pct('Week', 'w1'), pct('Month', 'm1'), pct('YTD', 'ytd'),
-    { h: 'KES', k: function (x) { return isFinite(x.kes) ? x.kes : ''; }, nf: '#,##0', ha: 'right' },
-    { h: '   30 days', k: function (x) { return rptSpark_(x.spark); }, span: 2 }];
-  const cryCols = [
-    { h: 'Coin', k: function (x) { return x.sym + '  ' + rptShortName_(x.name, 20) + dag(x); }, span: 3, b: true },
-    { h: 'Price (USD)', k: function (x) { return x.price; }, nf: '#,##0.00##', ha: 'right' },
-    pct('24 hours', 'chg'), pct('7 days', 'w1'), pct('YTD', 'ytd'),
-    { h: 'Cap ($bn)', k: function (x) { return isFinite(x.mcap) ? x.mcap / 1e9 : ''; }, nf: '#,##0.0', ha: 'right' },
-    { h: 'KES', k: function (x) { return isFinite(x.kes) ? x.kes : ''; }, nf: '#,##0.00', ha: 'right', span: 2 },
-    { h: '   7 days', k: function (x) { return rptSpark_(x.spark); }, span: 2 }];
-  const block = function (title, rows, cols) { r = rptSection_(pg, r, 1, 12, title); r = rptTable_(pg, r, 1, cols, rows) + 1; pg.h(r - 1, 12); };
-  ['Energy', 'Metals', 'Agriculture'].forEach(function (g) { const rows = M.com.filter(function (x) { return x.group === g; }); if (rows.length) block(g, rows, comCols); });
-  if (M.cry.length) block('Crypto, largest ' + Math.min(15, M.cry.length), M.cry.slice(0, 15), cryCols);
+  if (M.com.length) {
+    r = rptSection_(pg, r, 1, 12, 'Commodities');
+    r = rptTable_(pg, r, 1, [
+      { h: 'Commodity', k: function (x) { return x.name + dag(x); }, span: 2, b: true }, { h: 'Group', k: function (x) { return x.group; }, fc: function () { return RPT_C.mute; } }, { h: 'Unit', k: function (x) { return x.unit; }, fc: function () { return RPT_C.mute; } },
+      { h: 'Last', k: function (x) { return x.price; }, nf: '#,##0.00', ha: 'right' }, pct('Day', 'chg'), pct('Week', 'w1'), pct('Month', 'm1'), pct('YTD', 'ytd'),
+      { h: 'KES', k: function (x) { return isFinite(x.kes) ? x.kes : ''; }, nf: '#,##0', ha: 'right' }, { h: '   30 days', k: function (x) { return rptSpark_(x.spark); }, span: 2 }],
+      ['Energy', 'Metals', 'Agriculture'].reduce(function (a, g) { return a.concat(M.com.filter(function (x) { return x.group === g; })); }, []), { sz: 7 }) + 1; pg.h(r - 1, 8);
+  }
+  if (M.cry.length) {
+    const top = M.cry.slice(0, 8);
+    r = rptSection_(pg, r, 1, 12, 'Crypto, largest ' + top.length);
+    r = rptTable_(pg, r, 1, [
+      { h: 'Coin', k: function (x) { return x.sym + '  ' + rptShortName_(x.name, 20) + dag(x); }, span: 3, b: true }, { h: 'Price (USD)', k: function (x) { return x.price; }, nf: '#,##0.00##', ha: 'right' },
+      pct('24 hours', 'chg'), pct('7 days', 'w1'), pct('YTD', 'ytd'), { h: 'Cap ($bn)', k: function (x) { return isFinite(x.mcap) ? x.mcap / 1e9 : ''; }, nf: '#,##0.0', ha: 'right' },
+      { h: 'KES', k: function (x) { return isFinite(x.kes) ? x.kes : ''; }, nf: '#,##0.00', ha: 'right', span: 2 }, { h: '   7 days', k: function (x) { return rptSpark_(x.spark); }, span: 2 }], top, { sz: 7 }) + 1; pg.h(r - 1, 8);
+  }
   const old = M.com.concat(M.cry).some(function (x) { return x.status === 'Stale'; });
-  pg.put(r, 1, (M.stale ? 'These prices have not been updated since ' + M.upd + ' EAT. ' : '') + 'KES is the US dollar price at the latest USD/KES rate. USc = US cents.' + (old ? ' † = no new price; the last good one is shown.' : ''), { span: [2, 12], sz: 7, fc: M.stale ? RPT_T.down : RPT_C.mute, wrap: true, va: 'top', fill: true });
-  pg.h(r, 13).h(r + 1, 13);
+  pg.put(r, 1, (M.stale ? 'These prices have not been updated since ' + M.upd + ' EAT. ' : '') + 'KES is the US dollar price at the latest USD/KES rate. USc = US cents.' + (old ? ' † = no new price; the last good one is shown.' : ''), { span: [1, 12], sz: 7, fc: M.stale ? RPT_T.down : RPT_C.mute, fill: true });
   return pg;
 }
