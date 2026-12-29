@@ -21,6 +21,11 @@ r = look('12:00', { built: '11:35', prices: '11:30' }); assert.deepEqual(ids(r),
 assert.equal(look('09:40', { prices: '09:01' }).part.prices, null, 'too early to judge');
 assert.equal(look('19:00', { prices: '15:01', lastDailyAt: iso(`${D}T16:05:00`) }).part.prices, true, 'the last price of the day is enough after the close');
 assert.deepEqual(ids(look('17:00', { prices: '14:00' })), ['prices'], 'a stop before the close still shows after it');
+{ // official closes replace a stopped feed's prices on the site; the feed is still reported as stopped
+  const snap = { generatedAt: iso(`${D}T16:00:00`), status: { sheetTime: `${D} 16:00:00 EAT`, dayStatus: 'MARKET OPEN', reason: 'Trading day' }, sections: { equities: { asOf: `${D} 15:00:00 EAT`, feedAsOf: `${D} 09:54:44 EAT` } } };
+  const at4 = (e) => health({ now: Date.parse(`${D}T16:05:00+03:00`), snap: { ...snap, sections: { equities: e } }, holiday: () => null, lastRun: iso(`${D}T16:04:00`) }).part.prices;
+  assert.equal(at4(snap.sections.equities), false); assert.equal(at4({ asOf: `${D} 15:00:00 EAT` }), true);
+}
 assert.deepEqual(ids(look('16:30', { day: '2027-01-05', prices: '15:20' })), ['prices'], 'the close is 16:00 from 4 January 2027');
 r = look('11:00'); r = health({ now: T(`${D}T11:00:00`), holiday, lastRun: iso(`${D}T11:00:00`), backup: { at: iso(`${D}T01:00:00`) }, snap: { generatedAt: iso(`${D}T11:00:00`), sections: {} } });
 assert.deepEqual(ids(r), ['prices'], 'no price time at all'); assert.match(r.problems[0].body, /unknown time/);
