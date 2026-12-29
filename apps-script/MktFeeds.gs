@@ -85,7 +85,7 @@ function mktEnsureTrigger_() {
 /** Trigger handler (every 15 min). force = rebuild history now too. */
 function mktRefresh(force) {
   force = force === true;
-  const lock = LockService.getScriptLock();
+  const lock = LockService.getUserLock(); // its own lock: the script lock belongs to the minute-by-minute price check, which must not wait for this
   if (!lock.tryLock(5000)) return 'busy';
   const out = [];
   try {

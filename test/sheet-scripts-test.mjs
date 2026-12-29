@@ -56,4 +56,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 { const g = { console, Utilities: { formatDate: (d) => d.toISOString().slice(0, 10) } }; vm.createContext(g); vm.runInContext(src('MktFeeds'), g);
   const p = [['2025-12-31', 90], ['2026-12-31', 120]]; assert.equal(g.mktYearRef_(p, '2026-12-31', '2026-12-31'), 90); assert.ok(Number.isNaN(g.mktYearRef_(p, '2026-12-31', '2027-01-01')));
   assert.equal(g.mktYearRef_([...p, ['2027-01-04', 126]], '2027-01-04', '2027-01-04'), 120); assert.equal(plain(g.mktPct_(120, NaN)), ''); }
+// the commodity run holds a lock of its own: with the script lock it would make the minute-by-minute price check skip a turn
+{ let script = 0, own = 0; const g = { console, LockService: { getScriptLock: () => { script++; return { tryLock: () => false }; }, getUserLock: () => { own++; return { tryLock: () => false }; } } }; vm.createContext(g); vm.runInContext(src('MktFeeds'), g);
+  assert.equal(g.mktRefresh(), 'busy'); assert.deepEqual([script, own], [0, 1]); }
 console.log('sheet scripts: all checks passed');
