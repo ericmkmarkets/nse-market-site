@@ -1,57 +1,26 @@
 // Personal portfolio overview for the report e-mail: numbers, an HTML block and an A4 PDF.
-// The maths must match site/assets/js/pf-core.js (average cost, fees included); test/report-test.mjs compares the two.
+// The maths is the website's own (site/assets/js/pf-core.js, which puts itself on globalThis.PFCore), so the two always agree.
+import '../../../site/assets/js/pf-core.js';
 
+const P = globalThis.PFCore;
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
-const ORDER = { deposit: 0, income: 1, dividend: 2, buy: 3, sell: 4, fee: 5, withdrawal: 6 };
-const CASH_IN = new Set(['deposit', 'sell', 'income', 'dividend']);
-// Ziidi Trader holds no cash: buys come straight from M-PESA and proceeds go back to it (same rule as pf-core.js moneyMove).
-const DIRECT_CASH = new Set(['ziidi']);
 
-/** Database rows (numerics arrive as strings or numbers) + market snapshot -> overview numbers. */
-export function overview(rows, equities = {}) {
-  const quotes = new Map((equities.rows || []).map((r) => [r.s, r]));
-  const tx = rows.map((r) => ({ date: r.trade_date, kind: r.kind, symbol: r.symbol || String(r.name || '').toUpperCase().trim(), name: r.name || r.symbol || '',
-    broker: r.broker || '', qty: +r.quantity || 0, price: +r.price || 0, amount: +r.amount || 0, fees: +r.fees || 0, seq: r.seq || 0 }))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || ORDER[a.kind] - ORDER[b.kind] || a.seq - b.seq);
-  const T = { deposit: 0, withdrawal: 0, fee: 0, income: 0, dividend: 0 };
-  const pos = new Map(); const last = new Map(); const sold = new Map();
-  let cash = 0, tradeFees = 0, realised = 0, incomplete = false;
-  const cashBy = new Map();
-  for (const t of tx) {
-    const e = CASH_IN.has(t.kind) ? t.amount : -t.amount;
-    if (DIRECT_CASH.has(t.broker)) { if (t.kind !== 'deposit' && t.kind !== 'withdrawal') { if (e < 0) T.deposit -= e; else T.withdrawal += e; } }
-    else { cash += e; cashBy.set(t.broker, (cashBy.get(t.broker) || 0) + e); if (t.kind === 'deposit' || t.kind === 'withdrawal') T[t.kind] += t.amount; }
-    if (t.kind === 'deposit' || t.kind === 'withdrawal') continue;
-    if (t.kind in T) { T[t.kind] += t.amount; continue; }
-    const key = `${t.broker}|${t.symbol}`; const p = pos.get(key) || { symbol: t.symbol, name: t.name, qty: 0, cost: 0 };
-    tradeFees += t.fees; if (t.price) last.set(t.symbol, t.price);
-    if (t.kind === 'buy') { p.qty += t.qty; p.cost += t.amount; } else {
-      let cost;
-      if (p.qty + 1e-9 < t.qty) { cost = p.cost; p.qty = 0; p.cost = 0; incomplete = true; }
-      else { cost = p.qty ? (p.cost / p.qty) * t.qty : 0; p.qty -= t.qty; p.cost -= cost; if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; } }
-      const pl = r2(t.amount - cost); realised += pl; sold.set(t.symbol, (sold.get(t.symbol) || 0) + pl);
-    }
-    pos.set(key, p);
-  }
-  const by = new Map();
-  for (const p of pos.values()) { if (p.qty <= 1e-9) continue; const s = by.get(p.symbol) || { symbol: p.symbol, name: p.name, qty: 0, cost: 0 }; s.qty += p.qty; s.cost += p.cost; by.set(p.symbol, s); }
-  let invested = 0, marketValue = 0, day = 0, dayBase = 0;
-  const holdings = [...by.values()].map((s) => {
-    const q = quotes.get(s.symbol); const live = !!q && isNum(q.p); const price = live ? q.p : last.get(s.symbol) ?? null;
-    const value = price === null ? s.cost : s.qty * price;
-    invested += s.cost; marketValue += value; if (q && isNum(q.c)) day += s.qty * q.c; if (q && isNum(q.pc)) dayBase += s.qty * q.pc;
-    return { ...s, avg: s.cost / s.qty, price, live, value, gain: value - s.cost, gainPct: s.cost ? (value / s.cost - 1) * 100 : null, dayPct: q && isNum(q.pct) ? q.pct : null };
-  }).sort((a, b) => b.value - a.value);
-  const accountValue = cash + marketValue; const net = T.deposit - T.withdrawal; const gain = accountValue - net;
-  const assets = marketValue + Math.max(0, cash); holdings.forEach((h) => { h.weight = assets ? h.value / assets * 100 : 0; });
+/** Database rows (numerics arrive as strings or numbers) + market snapshot -> overview numbers. Bonus shares, splits and
+ *  dividends come from the calendar (`actions`, data/company-actions.json); US shares are valued at `us` (data/us.json) x the dollar rate in `fxRows`. */
+export function overview(rows, equities = {}, { actions = [], us = null, fxRows = [], today = P.isoToday(), trading = P.weekday } = {}) {
+  const typed = rows.map((r) => ({ id: r.id, source: r.source, note: r.note || '', ref: r.ref || null, date: r.trade_date, kind: r.kind, symbol: r.symbol || P.cleanName(r.name), name: r.name || r.symbol || '',
+    broker: r.broker || '', qty: +r.quantity || 0, price: +r.price || 0, amount: +r.amount || 0, fees: +r.fees || 0, seq: r.seq || 0 }));
+  const fx = (cur) => P.kesRate(fxRows, cur); const quotes = P.quoteMap(equities, us, fx('USD'));
+  const c = P.compute([...typed, ...P.entitlements(typed, actions, { today, trading, fx }).txns], quotes);
+  const sold = new Map(); for (const r of c.realised) sold.set(r.symbol, (sold.get(r.symbol) || 0) + r.pl);
+  const assets = c.marketValue + Math.max(0, c.cash);
   return {
-    empty: !tx.length, incomplete, asOf: equities.asOf || null, holdings,
-    accountValue: r2(accountValue), net: r2(net), gain: r2(gain), gainPct: net > 0 ? gain / net * 100 : T.deposit ? gain / T.deposit * 100 : null,
-    cashBy: [...cashBy].map(([broker, v]) => ({ broker, cash: r2(v) })).sort((a, b) => b.cash - a.cash),
-    cash: r2(cash), cashWeight: assets ? Math.max(0, cash) / assets * 100 : 0, invested: r2(invested), marketValue: r2(marketValue), unrealised: r2(marketValue - invested),
-    realised: r2(realised), realisedBy: [...sold].map(([symbol, pl]) => ({ symbol, pl: r2(pl) })).sort((a, b) => b.pl - a.pl),
-    day: r2(day), dayPct: dayBase ? day / dayBase * 100 : null, fees: { trading: r2(tradeFees), other: r2(T.fee) }, dividends: r2(T.dividend), income: r2(T.income),
+    empty: !typed.length, incomplete: c.warnings.length > 0, asOf: equities.asOf || null,
+    holdings: c.holdings.map((h) => ({ symbol: P.usTicker(h.symbol), name: h.name, qty: h.qty, cost: h.cost, avg: h.avg, price: h.price, live: h.priceSrc === 'live', value: h.value, gain: h.upl, gainPct: h.uplPct, dayPct: quotes.get(h.symbol)?.pct ?? null, weight: assets ? h.value / assets * 100 : 0 })),
+    accountValue: c.accountValue, net: c.netContrib, gain: c.gain, gainPct: c.gainPct, cashBy: c.cashBy, cash: c.cash, cashWeight: assets ? Math.max(0, c.cash) / assets * 100 : 0,
+    invested: c.invested, marketValue: c.marketValue, unrealised: c.unrealised, realised: c.realisedTotal, realisedBy: [...sold].map(([symbol, pl]) => ({ symbol: P.usTicker(symbol), pl: r2(pl) })).sort((a, b) => b.pl - a.pl),
+    day: c.today, dayPct: c.todayPct, fees: { trading: c.fees.trading, other: c.fees.other }, dividends: c.dividends, income: c.income,
   };
 }
 
@@ -85,7 +54,7 @@ ${top.length ? `${T0} style="border-collapse:collapse;margin-top:14px;"><tr>${th
 <div style="font:13px/19px ${TEXT};color:${C.muted};margin-top:10px;">${o.holdings.length > top.length ? `Top ${top.length} of ${o.holdings.length} holdings. ` : ''}${top.some((h) => !h.live) ? '* last price you traded at; no live price. ' : ''}${o.asOf ? `Prices updated at ${esc(stamp(o.asOf))}. ` : ''}The full overview is in the second PDF.</div>`);
 }
 
-/** A4 PDF. `lib` is pdf-lib, passed in so this file has no imports. `look` = { fontkit, fonts: { display, title, text, ui, uiBold }, photo }
+/** A4 PDF. `lib` is pdf-lib, passed in by index.ts. `look` = { fontkit, fonts: { display, title, text, ui, uiBold }, photo }
  *  (bytes from site/assets/report); whatever is missing falls back to the built-in Times and Helvetica and to plain charcoal. */
 export async function overviewPdf(o, { name = '', date, generatedAt }, lib, look = {}) {
   const { PDFDocument, StandardFonts, rgb } = lib;

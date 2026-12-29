@@ -55,13 +55,7 @@
   }
 
   // ---------- market data from the main page ----------
-  function quotes() {
-    const rows = S.data?.sections?.equities?.rows || [];
-    const m = new Map(rows.map((r) => [r.s, r])); const fx = fxKes('USD');
-    // US shares (Hisa, PandaPanda): New York price in dollars x the Central Bank rate
-    if (X.us && fx) for (const [s, q] of Object.entries(X.us.rows)) m.set(`US:${s}`, { s: `US:${s}`, n: q.n, p: q.p * fx, c: q.prev ? (q.p - q.prev) * fx : null, pc: q.prev ? q.prev * fx : null, pct: q.prev ? (q.p / q.prev - 1) * 100 : null, sec: 'US shares', usd: q.p });
-    return m;
-  }
+  const quotes = () => C.quoteMap(S.data?.sections?.equities, X.us, fxKes('USD'));
   const BASE = /^https:\/\//.test(CFG.dataBase || '') ? CFG.dataBase.replace(/\/?$/, '/') : '';
   const X = { closes: new Map(), nasi: null, actions: null, us: null, fx: null, want: new Set() };
   /** Full price history of the shares in the account, the NASI and the corporate calendar; the page redraws as they arrive. */
@@ -94,7 +88,7 @@
     return (X.usHist ||= new Map([...new Set(S.txns.map((t) => t.symbol).filter(C.isUS))].filter((s) => X.us.c[C.usTicker(s)]).map((s) => [s, new Map(X.us.d.map((d, i) => { const v = X.us.c[C.usTicker(s)][i]; return [d, isNum(v) ? v * usdRate(d) : null]; }))])));
   }
   // KES for one unit of a foreign currency, at the latest Central Bank rate (the bank quotes some of them the other way round)
-  const fxKes = (cur) => { const q = (S.data?.sections?.macro?.cbkFx?.rows || []).find((x) => x.code === cur); return q ? (/^KES\s*\//.test(q.name || '') || ['UGX', 'TZS', 'RWF', 'BIF'].includes(cur) ? 1 / q.rate : q.rate) : null; };
+  const fxKes = (cur) => C.kesRate(S.data?.sections?.macro?.cbkFx?.rows, cur);
   const tradingDay = (d) => { const w = new Date(`${d}T00:00:00Z`).getUTCDay(); return w % 6 !== 0 && !window.MPDays?.holiday(d); };
   const entitled = (tx) => C.entitlements(tx, X.actions || [], { trading: tradingDay, fx: fxKes });
   const withExtras = (tx) => [...tx, ...entitled(tx).txns];
@@ -635,7 +629,7 @@
       parsed.file = file.name; preview();
     }
     function preview() {
-      const pv = m.querySelector('.pf-preview'); const tx = parsed.txns.map((t) => ({ ...t, broker }));
+      const pv = m.querySelector('.pf-preview'); const tx = parsed.txns.map((t) => ({ ...t, broker: t.broker || broker })); const into = [...new Set(tx.map((t) => t.broker))];
       const c = C.compute(tx, quotes());
       const counts = {}; tx.forEach((t) => (counts[t.kind] = (counts[t.kind] || 0) + 1));
       const live = liveSymbols();
@@ -653,12 +647,14 @@
         ${unknown.length ? `<p class="muted small">No live price found for: ${unknown.map((u) => `<b>${esc(u)}</b>`).join(', ')}. They will use their last traded price. You can link a ticker later from Holdings.</p>` : ''}
         ${[...parsed.warnings, ...c.warnings].map((w) => `<p class="pf-warn">${esc(w)}</p>`).join('')}
         <p class="pf-err" role="alert"></p>
-        <div class="pf-row end"><button class="pf-btn" data-save>Save ${tx.length} transactions to ${esc(C.brokerById(broker).name)}</button></div>`;
+        <div class="pf-row end"><button class="pf-btn" data-save>Save ${tx.length} transactions to ${into.length > 1 ? `${into.length} brokers` : esc(C.brokerById(into[0] || broker).name)}</button></div>`;
       pv.querySelector('[data-save]').addEventListener('click', async (e) => {
         e.target.disabled = true; e.target.textContent = 'Saving…';
         try {
-          const n = await S.store.add(tx.map((t) => ({ broker, date: t.date, kind: t.kind, symbol: t.symbol, name: t.name, qty: t.qty, price: t.price, amount: t.amount, fees: t.fees, ref: t.ref, note: t.note, source: 'statement', seq: t.seq })));
-          if (!S.profile.brokers?.includes(broker)) { S.profile.brokers = [...(S.profile.brokers || []), broker]; try { await S.store.saveProfile(S.profile); } catch {} }
+          const { rows } = C.withRefs(tx, S.txns);
+          const n = await S.store.add(rows.map((t) => ({ broker: t.broker, date: t.date, kind: t.kind, symbol: t.symbol, name: t.name, qty: t.qty, price: t.price, amount: t.amount, fees: t.fees, ref: t.ref, note: t.note, source: 'statement', seq: t.seq })));
+          const fresh = into.filter((b) => !S.profile.brokers?.includes(b));
+          if (fresh.length) { S.profile.brokers = [...(S.profile.brokers || []), ...fresh]; try { await S.store.saveProfile(S.profile); } catch {} }
           await reload(); closeModal();
           toast(n === tx.length ? `Imported ${n} transactions` : `Imported ${n} new transactions (${tx.length - n} were already saved)`);
         } catch (x) { pv.querySelector('.pf-err').textContent = friendly(x); e.target.disabled = false; e.target.textContent = 'Try again'; }
@@ -747,11 +743,7 @@
   }
   async function reload() { const { txns } = await S.store.load(); S.txns = txns; X.usHist = null; draw(); }
 
-  function exportCsv() {
-    const q = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
-    const rows = C.sortTx(filtered()).map((t) => [t.date, t.kind, t.symbol || '', t.qty || '', t.price || '', t.fees || '', t.amount, t.ref || '', `${C.brokerById(t.broker).name}${t.note ? ' · ' + t.note : ''}`, 'KES', ''].map(q).join(','));
-    download(`portfolio-transactions-${C.isoToday()}.csv`, `${C.TEMPLATE_HEAD.join(',')}\n${rows.join('\n')}\n`, 'text/csv');
-  }
+  const exportCsv = () => download(`portfolio-transactions-${C.isoToday()}.csv`, C.exportCsv(filtered()), 'text/csv');
   function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
   function toast(msg) { const t = document.getElementById('toast'); if (!t) return; t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3400); }
 
