@@ -1,0 +1,62 @@
+A.   RESULTS OF 91, 182 & 364 DAYS TREASURY BILLS ISSUES 2712/091, 2686/182 & 2642/364 DATED        14/12/2026
+     The auction outcome is summarised in the table below.
+     Tenor                                                91 DAYS     182 DAYS          364 DAYS                                                 TOTAL
+     ISIN                                            KE9910009548   KE9910009654     KE9910009878
+     Due Date                                            15/03/2027    14/06/2027        13/12/2027
+     Amount Offered (Kshs. M)                              8,000.00    10,000.00         10,000.00                                             28,000.00
+     Bids Received (Kshs. M)                              26,671.04    10,085.59         15,925.40                                             52,682.03
+     Performance Rate (%)                                    333.39        100.86            159.25                                               188.15
+     Total Amount Accepted (Kshs. M)                      26,671.04    10,085.59         15,925.40                                             52,682.03
+     Of which: Competitive bids                           21,241.42     8,144.30         14,742.70                                             44,128.43
+              : Non-competitive bids                       5,429.62     1,941.29          1,182.70                                              8,553.60
+      Bid-to-Cover Ratio                                       1.00          1.00              1.00                                                 1.00
+     Purpose / Application of Funds:
+     Rollover / Redemptions                               29,983.65     3,994.55         23,880.20                                             57,858.40
+     New Borrowing/Net Repayment                           3,312.61     6,091.04          7,954.80
+     Market Weighted Average Interest
+                                                           8.7490%       8.8082%           8.9871%
+     Rate
+     Weighted Average Interest Rate of
+                                                           8.7490%       8.8082%           8.9871%
+     accepted bids
+     Price per Kshs 100 at average interest
+                                                            97.8653       95.7927           91.7747
+     rate
+B.    COMPARATIVE AVERAGE INTEREST RATES OF ACCEPTED BIDS
+                                     This Auction         Last Auction            Variance
+                                          (%)                  (%)
+     91 - day                           8.7490               8.7493                0.0003
+     182-day                            8.8082               8.8090                0.0008
+     364 - day                          8.9871               8.9841                0.0030
+C.    NEXT TREASURY BILLS AUCTIONS: ISSUE NOS. 2713/091, 2687/182 & 2643/364 DATED 21/12/2026
+     TENOR                             91 DAYS             182 DAYS              364 DAYS                                                       TOTAL
+     Offer amount (Kshs. M)            8,000.00             10,000.00             10,000.00                                                     28,000.00
+     Auction Dates & Bids Closure     17/12/2026           17/12/2026            17/12/2026
+     Results Announcement             17/12/2026           17/12/2026            17/12/2026
+     Redemptions                                                                                                                               39,150.00
+     New Borrowing/Net Repayment                                                                                                               11,150.00
+
+     The actual amount to be realised from the auction will be subject to National Treasury's immediate liquidity requirements for the week. Where
+     several successful bidders quote a common rate, the Central Bank of Kenya (CBK) reserves the right to allot bids on a pro-rata basis. The Central
+     Bank reserves the right to accept/reject bids in part or in full without giving any reason. Individual bids must be of a minimum face value of Kshs.
+     50,000.00 for Non-Competitive and 2,000,000.00 for Competitive. Only investors with active CSD accounts are eligible.
+D.   TREASURY BILL AUCTION ANNOUNCEMENT
+     Bids must be submitted and received by CBK electronically via DhowCSD or Treasury Mobile Direct by 2.00 p.m Thursday, 17th December, 2026
+     for 91-day, 182-day and 364-day Treasury Bills. Payments must be made by electronic transfer using RTGS. These payments must reach the
+     Central Bank not later than 2.00 p.m on Monday 21st December, 2026. Please provide the following details with each payment: CSD Account
+     No.,Amount Payable and payment key. These details can be obtained from the DhowCSD Investor Portal/App under the transactions tab on Friday,
+     18th December, 2026.
+E.    NON-COMPETITIVE BIDS
+     Non-competitive bids are subject to a maximum of Kshs. 50 Million per investor account per tenor and are issued at the weighted average of
+     accepted bids. This does not apply to State Corporations, public universities and semi-autonomous government agencies (SAGAs).
+
+
+     David Luusa
+     Director, Financial Markets
+     December 10, 2026
+
+
+
+
+                                                                      #   C2: CBK - Official
+

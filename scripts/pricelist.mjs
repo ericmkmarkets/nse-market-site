@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import '../site/assets/js/nse-days.js'; // MPDays: closing time
 
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 export const listUrl = (day) => `https://www.nse.co.ke/wp-content/uploads/${day.slice(8)}-${MON[+day.slice(5, 7) - 1]}-${day.slice(2, 4)}.pdf`;
@@ -110,6 +111,25 @@ export function parseIndexText(headText, lineText = headText) {
   return out;
 }
 
+/** Does a printed (and maybe misread) name look like this company's? */
+export const nameFits = (s, name) => { const a = normName(LISTED[s]?.[1] || ''), b = normName(name); return b.length >= 4 && Math.max(sim(a, b), sim(a.slice(0, b.length), b), sim(a, b.slice(0, a.length))) >= 0.6; };
+/** CORPORATE ACTIONS box -> [{ s, n: printed name, text }], one per line that can be read with certainty. The text keeps the NSE's wording from
+ *  "announced" to the last date; the boxes printed to the right of it are cut off. */
+export function listActions(text) {
+  const t = String(text); const at = t.search(/CORPORATE\s+ACTIONS/i); if (at < 0) return []; const out = [];
+  for (const l of t.slice(at).split('\n')) {
+    const m = /^(.*?)\b((?:KE|UG|ZA)[\dA-Z€]{10})\b[\s;:,]*(announced.*)$/i.exec(l.replace(/€/g, 'E')); if (!m) continue;
+    const isin = normIsin(m[2]); const s = Object.keys(LISTED).find((k) => LISTED[k][0] === isin); if (!s) continue;
+    const DAY = '\\d{1,2}-[A-Za-z]{3,9}-\\d{4}'; const end = new RegExp(`^(announced.*?\\bon\\s+${DAY}.*?books?\\s*closure\\W*(?:${DAY}|subject to approval).*?(?:payment|crediting)\\s*(?:date)?\\W*(?:${DAY}|subject to approval))`, 'i').exec(m[3]); if (!end) continue;
+    const said = end[1]; const [what] = said.split(/\bon\s+\d/i);
+    // every amount must be plain digits followed by a space: "0,15", "0.3é6" and "0.5" cut short are misreads
+    const amounts = [...what.matchAll(/(?:kes|ksh|usd|ushs?|frw|rwf)[\s.]*([^\s;]*)/gi)].map((x) => x[1]);
+    if (/dividend|distribution/i.test(what) ? !amounts.length || amounts.some((x) => !/^\d+(\.\d{1,4})?$/.test(x)) : !/\d+\s*:\s*\d+/.test(what)) continue;
+    out.push({ s, n: m[1].replace(/[\s;:,]+$/, '').trim(), text: said });
+  }
+  return out;
+}
+
 /** Keep only rows that can be true. ctx.prev = official closes of the previous session, ctx.last = last trades that day (live feed). */
 export function validateRows(raw, ctx = {}) {
   const rows = {}; const rejected = [];
@@ -181,15 +201,17 @@ export async function readPriceList(pdf, { log = () => {} } = {}) {
       return parseRows(words, im.w); }));
     for (const p of parsed) for (const [s, r] of Object.entries(p)) raw[s] ||= r;
     const dateText = (await ocr(pages[0], [0.7, 0.022, 0.86, 0.043], 2, 7)).text.trim();
-    let idx = {}, right = '';
+    let idx = {}, right = '', acts = [];
     if (boxes) {
       const { im, y } = boxes; const L = [0.1405, y - 0.008, 0.362, y + 0.115];
       // headings are white on grey, the figures black on white: read them separately, then pair them in order
       const [h, l, r] = await Promise.all([ocr(im, L, 2, 6), ocr(im, L, 2, 6, false, 110), ocr(im, [0.718, y - 0.008, 0.901, y + 0.17], 2, 6)]);
       idx = parseIndexText(h.text, l.text); right = r.text;
+      // the corporate actions box starts under the indices; its lines run to the edge of the boxes on the right
+      acts = listActions((await ocr(im, [0.038, y + 0.115, 0.745, Math.min(0.995, y + 0.41)], 1, 6)).text);
       
     }
-    return { raw, idx, dateText, totals: parseTotals(right) };
+    return { raw, idx, dateText, totals: parseTotals(right), acts };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 /** Right-hand boxes: market cap (KES bn), shares, equity turnover, deals. Each heading is followed by "today previous". */
@@ -265,7 +287,7 @@ export async function updateOfficial({ store, days, feed, max = 3, log = () => {
       const n = Object.keys(v.rows).length; if (n < 45) throw new Error(`only ${n} usable rows`);
       if (v.rejected.length) log(`price list ${day}: left out ${v.rejected.join('; ')}`);
       const old = out.days[day]?.rows || {}; for (const [s, x] of Object.entries(old)) { if (!v.rows[s]) v.rows[s] = x; }
-      out.days[day] = { url: listUrl(day), publishedAt: f.publishedAt, readAt: new Date().toISOString(), idx: r.idx, ...r.totals, rows: v.rows, susp: Object.entries(r.raw).filter(([s, x]) => x.status === 's' && !x.vol && LISTED[s]).map(([s]) => s) };
+      out.days[day] = { url: listUrl(day), publishedAt: f.publishedAt, readAt: new Date().toISOString(), idx: r.idx, ...r.totals, ...(r.acts?.length ? { acts: r.acts } : {}), rows: v.rows, susp: Object.entries(r.raw).filter(([s, x]) => x.status === 's' && !x.vol && LISTED[s]).map(([s]) => s) };
       changed = true; log(`price list ${day}: ${n} closes, ${Object.keys(r.idx).length} indices`);
     } catch (e) { tried++; warn(`price list ${day}: ${e.message}`); }
   }
@@ -299,10 +321,12 @@ export function confirmWithFeed(out, days, feed, log = () => {}) {
   return changed;
 }
 
+/** Is it 20 minutes past the NSE close (15:00, 16:00 from 4 January 2027), Nairobi time? */
+export const afterClose = (now) => { const t = new Date(now + 3 * 3600e3), [h, m] = globalThis.MPDays.close(t.toISOString().slice(0, 10)); return t.getUTCHours() * 60 + t.getUTCMinutes() >= h * 60 + m + 20; };
 /** Trading days after the last one the sheet knows of (its feed or archive can stop, 28 and 29 Dec 2026), up to `now`.
- *  The newest day counts from 15:20 EAT. `holiday(day)` names a public holiday; other closed days have no list to read. */
+ *  The newest day counts from 20 minutes after the close. `holiday(day)` names a public holiday; other closed days have no list to read. */
 export function daysSince(last, now, holiday = () => null) {
-  const eat = new Date(now + 3 * 3600e3); const end = eat.toISOString().slice(0, 10); const late = eat.getUTCHours() * 60 + eat.getUTCMinutes() >= 15 * 60 + 20;
+  const eat = new Date(now + 3 * 3600e3); const end = eat.toISOString().slice(0, 10); const late = afterClose(now);
   const out = []; if (!last) return out;
   for (let t = Date.parse(last) + 86400e3; ; t += 86400e3) {
     const d = new Date(t).toISOString().slice(0, 10); if (d > end || (d === end && !late)) return out.slice(-7);
@@ -317,7 +341,7 @@ export function applyToEquities(section, store) {
   const feedDay = String(section?.asOf || '').slice(0, 10); if (!feedDay) return false;
   const newest = Object.keys(store?.days || {}).filter((d) => store.days[d].url && Object.keys(store.days[d].rows || {}).length >= 45).sort().pop();
   const day = newest > feedDay ? newest : feedDay; const rec = store?.days?.[day]; if (!rec?.url) return false;
-  if (day > feedDay) { section.feedAsOf = section.asOf; section.asOf = `${day} 15:00:00 EAT`; section.updatedAt = rec.publishedAt || rec.readAt || section.updatedAt; }
+  if (day > feedDay) { section.feedAsOf = section.asOf; section.asOf = `${day} ${globalThis.MPDays.close(day).map((x) => String(x).padStart(2, '0')).join(':')}:00 EAT`; section.updatedAt = rec.publishedAt || rec.readAt || section.updatedAt; }
   for (const r of section.rows) {
     const o = rec.rows[r.s]; if (!o) continue;
     const pc = o[1] > 0 ? o[1] : r.pc; if (day === feedDay) r.last = r.p; r.p = o[0]; if (o[4] !== null) r.vol = o[4];

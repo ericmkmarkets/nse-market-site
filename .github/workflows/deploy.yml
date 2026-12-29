@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # Every 5 min, 09:00-15:55 EAT (06:00-12:55 UTC), Mon-Fri, for NSE prices
-    - cron: '*/5 6-12 * * 1-5'
+    # Every 5 min, 09:00-17:55 EAT (06:00-14:55 UTC), Mon-Fri, for NSE prices
+    - cron: '*/5 6-14 * * 1-5'
     # Every 15 min around the clock for crypto, commodities and global markets
     - cron: '3,18,33,48 * * * *'
     # Monthly keep-alive (GitHub pauses schedules after 60 days without commits)
@@ -37,7 +37,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Nothing is published from code that fails a test. Timed runs rebuild tested code, so they repeat only the parsers.
+      - name: All tests
+        if: github.event_name == 'push'
+        run: node test/all.mjs
       - name: Offline parser test
+        if: github.event_name != 'push'
         run: node test/auctions-test.mjs && node test/mock-run.mjs /tmp/mock.json && node test/pricelist-test.mjs && node test/vault-test.mjs && node test/history-vault-test.mjs
       - id: pages
         uses: actions/configure-pages@v5

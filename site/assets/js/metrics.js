@@ -12,7 +12,7 @@
   const back = (d, months) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 - months, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return iso(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(dd, last))); };
   const week = (d) => Math.floor((Date.parse(d) / DAY + 3) / 7); // Monday to Sunday
   const last = (days, d) => { let lo = 0, hi = days.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (days[m] <= d) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
-  const PERIODS = { w1: (e) => iso(Date.parse(e) - 7 * DAY), m1: (e) => back(e, 1), m3: (e) => back(e, 3), ytd: (e) => `${+e.slice(0, 4) - 1}-12-31`, y1: (e) => back(e, 12) };
+  const PERIODS = { w1: (e) => iso(Date.parse(e) - 7 * DAY), m1: (e) => back(e, 1), m3: (e) => back(e, 3), ytd: (e) => (globalThis.MPDays ? globalThis.MPDays.yearStart(e) : `${+e.slice(0, 4) - 1}-12-31`), y1: (e) => back(e, 12) };
 
   /** Cash dividends per share as { SYM: [[first day without it, amount per share as counted today]] } */
   function dividends(actions, { firstDayWithout, fx = {}, own = {} }) { // own: the currency of shares not priced in KES
@@ -44,7 +44,7 @@
     const W = []; d.forEach((x, i) => { if ((i === d.length - 1 ? new Date(Date.parse(x)).getUTCDay() >= 5 : week(d[i + 1]) !== week(x)) && x <= index.d[index.d.length - 1]) W.push(i); });
 
     /** price change in % since the start of a period, or null when the share is younger */
-    function change(s, k) { const v = price[s], a = at(PERIODS[k](end)); return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
+    function change(s, k) { const v = price[s], from = PERIODS[k](end), a = from ? at(from) : -1; return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
     /** price change in % since the close of a given day */
     function since(s, day) { const v = price[s], a = at(day); return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
     function range(s) { // highest and lowest close of the last 12 months
@@ -81,6 +81,17 @@
     return { end, change, since, range, risk, lines, has: (s) => !!price[s] };
   }
 
+  /** Shares that one share held at the close of `from` had become by `to`; k = [[day, new shares for each old one]] */
+  const sharesFactor = (k, from, to) => (k || []).reduce((x, [day, n]) => (day > from && day <= to ? x * n : x), 1);
+  /** Volatility over the last 12 months in % a year, from weekly closes: the same measure as risk().vol. d = days, c = plain closes. */
+  function volatility(d, c, k) {
+    const end = d[d.length - 1]; if (!end) return null;
+    const W = []; d.forEach((x, i) => { if (i === d.length - 1 ? new Date(Date.parse(x)).getUTCDay() >= 5 : week(d[i + 1]) !== week(x)) W.push(i); }); if (!W.length) return null;
+    const from = back(d[W[W.length - 1]], 12); if (d[W[0]] > from) return null; const w = W.filter((i) => d[i] >= from); if (w.length < 40) return null;
+    const r = []; w.slice(1).forEach((i, n) => { r.push(c[i] * sharesFactor(k, d[w[n]], d[i]) / c[w[n]] - 1); for (let x = week(d[i]) - week(d[w[n]]); x > 1; x--) r.push(0); }); const m = mean(r); // a week without a trade is a week without a move
+    return Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1) * 52) * 100;
+  }
+
   /** "Market value and P/E as at 22 Dec 2026." for the figures in `keys`; dates = equities.fundamentalsDates */
   const FIGURE = { mc: 'market value', pe: 'P/E', pb: 'price to book', dy: 'dividend yield' };
   function figuresAsOf(dates, keys, pretty) {
@@ -89,5 +100,5 @@
     return [...by].map(([d, n]) => { const t = n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0]; return `${t[0].toUpperCase()}${t.slice(1)} as at ${pretty(d)}.`; }).join(' ');
   }
 
-  (typeof window === 'undefined' ? globalThis : window).MPMetrics = { build, dividends, back, figuresAsOf };
+  (typeof window === 'undefined' ? globalThis : window).MPMetrics = { build, dividends, back, figuresAsOf, sharesFactor, volatility };
 })();

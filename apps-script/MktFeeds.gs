@@ -247,8 +247,7 @@ function mktParseYahoo_(text) {
     const cut = new Date(Date.parse(lastKey + 'T00:00:00Z') - days * 86400000).toISOString().slice(0, 10);
     let v = NaN; for (let i = 0; i < daily.length; i++) { if (daily[i][0] <= cut) v = daily[i][1]; else break; } return v;
   };
-  const yr = lastKey.slice(0, 4); let ytd = NaN;
-  daily.forEach(function (p) { if (p[0] < yr + '-01-01') ytd = p[1]; });
+  const ytd = mktYearRef_(daily, lastKey, mktDay_(new Date()));
   const cur = m.currency === 'USX' ? 'USc' : (m.currency || 'USD');
   const dp = mktDp_(price);
   return {
@@ -271,11 +270,13 @@ function mktLongerHistory_(q, sym) {
     if (!old.length || Math.abs(old[old.length - 1][1] / q.price - 1) > 0.3) return q;
     const all = old.concat(q.daily);
     const at = function (day) { let v = NaN; for (let i = 0; i < all.length && all[i][0] <= day; i++) if (all[i][0] >= mktBackDay_(day, 6)) v = all[i][1]; return v; };
-    q.w1 = at(mktBackDay_(last, 7)); q.m1 = at(mktBackDay_(last, 30)); q.y1 = at(mktBackDay_(last, 365)); q.ytd = at((Number(last.slice(0, 4)) - 1) + '-12-31');
+    q.w1 = at(mktBackDay_(last, 7)); q.m1 = at(mktBackDay_(last, 30)); q.y1 = at(mktBackDay_(last, 365)); q.ytd = isFinite(mktYearRef_(all, last, mktDay_(new Date()))) ? at((Number(last.slice(0, 4)) - 1) + '-12-31') : NaN;
     q.spark = all.slice(-30).map(function (p) { return mktR_(p[1], mktDp_(q.price)); });
   } catch (e) { mktLog_('WARN', 'Mkt: history of ' + sym + ': ' + e.message); }
   return q;
 }
+/** Last close of the old year; NaN (blank) until the new year has a price of its own. */
+function mktYearRef_(daily, last, today) { const y = today.slice(0, 4); let v = NaN; if (last.slice(0, 4) === y) daily.forEach(function (p) { if (p[0] < y + '-01-01') v = p[1]; }); return v; }
 function mktBackDay_(day, n) { return new Date(Date.parse(day + 'T00:00:00Z') - n * 86400000).toISOString().slice(0, 10); }
 
 /** CoinGecko top coins (one call). Demo key optional (Script Property CG_KEY). */

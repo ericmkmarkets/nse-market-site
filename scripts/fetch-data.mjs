@@ -21,9 +21,10 @@ import { buildLevels } from './levels.mjs';
 import { buildTurnover } from './turnover.mjs';
 import { buildUs } from './us.mjs';
 import { FIGURES, keepLastGood } from './fundamentals.mjs';
-import { updateOfficial, pdfStamp, daysSince, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
+import { updateOfficial, pdfStamp, daysSince, afterClose, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import '../site/assets/js/nse-days.js';
-import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
+import { buildCbk, correctBills, shapeCbk, CBK_TABLES } from './cbk.mjs';
+import { checkBills, readBillSeed } from './bills.mjs';
 import { bondList } from './bond-list.mjs';
 import { buildTrades } from './bond-trades.mjs';
 import { applyCoins, coinGeckoUrl, fillFromHistory, indexCloses, keepNewer } from './gaps.mjs';
@@ -472,7 +473,7 @@ export function mergeIndices(cands) {
 // table's columns in CBK_TABLES order (year/month/quarter folded into Date).
 export const CBK_TABS = { tbills: 'CBK_TBills', bonds: 'CBK_Bonds', cbr: 'CBK_CBR', inflation: 'CBK_Inflation', bankRates: 'CBK_BankRates', remittances: 'CBK_Remittances', gdpQuarterly: 'CBK_GDP', trade: 'CBK_Trade' };
 export const cbkTabCols = (key) => ['date', ...CBK_TABLES[key].cols.filter((c) => !['date', 'year', 'month', 'quarter'].includes(c))];
-async function sheetCbk(auctionRows) {
+async function sheetCbk(auctionRows, bills) {
   const T = {};
   for (const [key, tab] of Object.entries(CBK_TABS)) {
     if (!(await tabExists(tab))) continue;
@@ -482,7 +483,7 @@ async function sheetCbk(auctionRows) {
       .filter((o) => o.date).sort((a, b) => (a.date < b.date ? 1 : -1));
   }
   if (!Object.keys(T).length) throw new Error('no CBK_* tabs in the sheet yet');
-  return shapeCbk(T, { auctionRows });
+  return shapeCbk(T, { auctionRows, notices: await correctBills(T, bills) });
 }
 async function sheetCbkFx() {
   const t = await readTable('CBK_FX', { lastCol: 'F' });
@@ -573,8 +574,8 @@ async function officialCloses(eq, hist, status) {
   if (PAGES_URL) { try { store = await getJSON(`${PAGES_URL}/data/official.json?ts=${Date.now()}`, { timeout: 15000 }); } catch {} }
   const order = numericDateOrder(hist?.dates || []);
   const days = (hist?.dates || []).map((d) => normDate(d, order).slice(0, 10)).filter((d) => d >= '2026-12-10'); // earlier days come from Refinitiv, which already holds the VWAP
-  const feedDay = String(eq?.asOf || '').slice(0, 10); const eat = new Date(Date.now() + 3 * 3600e3);
-  if (feedDay && !days.includes(feedDay) && (feedDay < eatDay() || eat.getUTCHours() * 60 + eat.getUTCMinutes() >= 15 * 60 + 20)) days.push(feedDay);
+  const feedDay = String(eq?.asOf || '').slice(0, 10);
+  if (feedDay && !days.includes(feedDay) && (feedDay < eatDay() || afterClose(Date.now()))) days.push(feedDay);
   const lastKnown = [...days].sort().pop(); // the sheet can fall behind: a login lock stops both its feed and its archive
   days.push(...daysSince(lastKnown > feedDay ? lastKnown : feedDay, Date.now(), globalThis.MPDays.holiday).filter((d) => !days.includes(d)));
   const feed = eq ? { day: feedDay, regular: /Regular Trading/i.test(status?.session || '') && String(status?.lastPull || '').startsWith(feedDay), rows: eq.rows } : null;
@@ -659,7 +660,7 @@ async function main() {
     const disc = await step('company disclosures (NSE)', async () => {
       const old = async (f) => { try { return PAGES_URL ? await getJSON(`${PAGES_URL}/data/${f}.json?ts=${Date.now()}`, { timeout: 15000 }) : null; } catch { return null; } };
       const [actions, documents] = await Promise.all([old('company-actions'), old('documents')]);
-      return buildDisclosures({ old: { actions, documents }, offline: !PAGES_URL, log: warn });
+      return buildDisclosures({ old: { actions, documents }, offline: !PAGES_URL, lists: official?.days, log: warn });
     });
     if (disc) {
       await writeFile(join(dirname(OUT), 'company-actions.json'), JSON.stringify(disc.actions)); await writeFile(join(dirname(OUT), 'documents.json'), JSON.stringify(disc.documents));
@@ -667,14 +668,16 @@ async function main() {
     }
     // CBK: the public statistics API answers runners (the HTML pages do not, see cbk.mjs);
     // the sheet's CBK_* tabs (apps-script/CbkFeeds.gs) are the fallback and the only FX list.
+    const known = { ...((await previousSnapshot())?.sections?.fixedIncome?.tbills?.notices || {}), ...(await readBillSeed()) };
+    const bills = (rows) => checkBills(rows, { cached: known, log, warn: log });
     let cbk = await step('cbk (statistics API)', async () => {
-      const r = await buildCbk({ log, auctionRows });
+      const r = await buildCbk({ log, auctionRows, checkBills: bills });
       if (!r.tables) throw new Error(r.errors.join('; ') || 'no tables');
       if (r.errors.length) warn(`cbk partial: ${r.errors.join('; ')}`);
       return r;
     });
     if (!cbk?.tbills || !cbk?.indicators?.length) {
-      const tabs = await step('cbk (sheet CBK_* tabs)', () => sheetCbk(auctionRows));
+      const tabs = await step('cbk (sheet CBK_* tabs)', () => sheetCbk(auctionRows, bills));
       if (tabs?.tbills || tabs?.indicators?.length) cbk = { ...tabs, viaSheet: true, fetchedAt: nowIso() };
     }
     const cbkFx = (await tabExists('CBK_FX')) ? await step('cbk fx (CBK_FX tab)', sheetCbkFx) : null;

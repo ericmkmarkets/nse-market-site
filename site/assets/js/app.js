@@ -9,7 +9,7 @@
   const NEWS_URL = `${DATA_BASE}data/news.json`;
   const WORLD_URL = 'assets/data/world.json';
   const REFRESH_MS = 60_000;
-  const LIVE_MS = 30_000; // Apps Script live feed (when configured)
+  const LIVE_MS = 10_000, REST_MS = 60_000; // Apps Script live feed (when configured): in trading hours, and outside them
   const TZ = 'Africa/Nairobi';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -290,18 +290,21 @@
   function renderHero(d) {
     const st = d.status || {};
     const gen = new Date(d.generatedAt);
-    const pull = parseTime(st.lastPull) || parseTime(st.sheetTime);
-    const latest = pull && pull <= Date.now() + 60_000 ? pull : gen;
+    // The time of the prices themselves. The sheet's own clock keeps running when its feed has stopped, so it is not used here.
+    const now = Date.now(); const E = d.sections.equities; const key = eatParts(now).key; const S = nseSession(now, st);
+    const read = parseTime(E?.asOf); const day = String(E?.asOf || '').slice(0, 10);
+    const priced = read && E.official?.day === day ? new Date(eatAt(eatParts(+read), nseClose(day))) : read; // the official close is out
+    const { old } = window.MPDays.priceState(priced, now, isHolidayToday(st, key));
+    const maybe = S.state === 'open' && day !== key && window.MPDays.expected(key); // Idd and the like, until the notice is out
+    const latest = priced && priced <= now + 60_000 ? priced : gen;
     $('#stampTime').textContent = `${timeEAT(latest)} EAT, ${dateEAT(latest).replace(',', '')}`;
-    const fresh = d.live && liveAt ? liveAt : gen; // live feed time when connected, else the snapshot build time
-    const ageMin = (Date.now() - fresh.getTime()) / 60000;
-    const stale = ageMin > 40;
-    $('#stamp').classList.toggle('stale', stale);
-    $('#stampSub').textContent = stale ? 'Waiting for the next update' : '';
-    $('#footStamp').textContent = `Snapshot ${dateEAT(gen)}, ${timeEAT(gen)} EAT.${CFG.feedUrl ? ' NSE prices refresh live every 30 seconds.' : ' The page checks for new data every minute.'}`;
+    const waiting = !(d.live && liveAt) && now - gen > 40 * 60_000; // no live feed, and the snapshot is old
+    $('#stamp').classList.toggle('stale', old || waiting);
+    $('#stampSub').textContent = maybe ? `${maybe} is expected today, so the NSE may be closed` : old ? (S.state === 'open' ? (day === key ? `No new NSE prices since ${timeEAT(latest)}` : 'No NSE prices have come in today') : 'Newer closing prices have not come in yet') : waiting ? 'Waiting for the next update' : '';
+    $('#footStamp').textContent = `Snapshot ${dateEAT(gen)}, ${timeEAT(gen)} EAT.${CFG.feedUrl ? ' In trading hours the page checks for new NSE prices every 10 seconds.' : ' The page checks for new data every minute.'}`;
 
     // live pill follows the same clock as the countdown (sheet status only adds holidays)
-    const pill = $('#livePill'); const S = nseSession(Date.now(), st);
+    const pill = $('#livePill');
     pill.className = 'live-pill ' + (S.state === 'open' ? 'open' : S.state === 'pre' ? 'pre' : 'closed');
     pill.querySelector('.live-text').textContent = S.state === 'open' ? 'NSE open' : S.holiday ? 'NSE holiday' : 'NSE closed';
     pill.title = [st.dayStatus, st.session, st.reason].filter(Boolean).join(' · ');
@@ -673,10 +676,10 @@
 
   // ---------- market clock (NSE session countdown) ----------
   // Continuous trading 09:30-15:00 EAT; the NSE moves the close to 16:00 from Mon 4 Jan 2027.
-  const NSE = { open: [9, 30], closes: [['2027-01-04', [16, 0]], ['0000-00-00', [15, 0]]] };
+  const NSE = { open: [9, 30] };
   const eatParts = (t) => { const d = new Date(t + 3 * 3600e3); return { y: d.getUTCFullYear(), mo: d.getUTCMonth(), d: d.getUTCDate(), wd: d.getUTCDay(), key: d.toISOString().slice(0, 10) }; };
   const eatAt = (p, [hh, mm]) => Date.UTC(p.y, p.mo, p.d, hh - 3, mm);
-  const nseClose = (key) => NSE.closes.find(([from]) => key >= from)[1];
+  const nseClose = (key) => window.MPDays.close(key);
   let clockStatus = null;
   const holidayOn = (key) => window.MPDays?.holiday(key) || null; // nse-days.js
   function isHolidayToday(st, key) {
@@ -720,7 +723,7 @@
   }
 
   // ---------- live feed (Apps Script web app, optional) ----------
-  let current = null; let liveAt = null;
+  let current = null; let liveAt = null; let lastLive = null, liveSig = '';
   function jsonp(url, ms = 15000) {
     return new Promise((res, rej) => {
       const cb = `__mp${Date.now()}${Math.floor(Math.random() * 1e4)}`; const s = document.createElement('script');
@@ -763,15 +766,27 @@
     }
     return out;
   }
+  // what is on screen: the snapshot with the newest live answer on top
+  const merged = () => mergeLive(current, lastLive);
+  // Asks one at a time, draws again only when a figure changed, and waits longer after failures.
+  let polling = false, pollTimer = null, misses = 0;
   async function pollLive() {
-    if (!CFG.feedUrl || !current || document.hidden) return;
+    if (!CFG.feedUrl || !current || document.hidden || polling) return;
+    polling = true;
     try {
-      const L = await feed('v=live');
-      if (!L?.ok) return;
-      liveAt = new Date(L.generatedAt || Date.now());
-      render(mergeLive(current, L), { live: true });
-    } catch (e) { console.warn('live feed', e); }
+      const L = await feed('v=live'); if (!L?.ok) throw new Error(L?.error || 'no answer');
+      misses = 0; liveAt = new Date(L.generatedAt || Date.now()); lastLive = L;
+      const { generatedAt, status, ...rest } = L; const sig = JSON.stringify([rest, status?.dayStatus, status?.session, status?.reason, current.generatedAt]);
+      if (sig !== liveSig) { liveSig = sig; render(merged(), { live: true }); } else renderHero(merged());
+    } catch (e) { misses++; console.warn('live feed', e); }
+    finally { polling = false; }
   }
+  function pollWait(now = Date.now()) {
+    const p = eatParts(now); const min = (h, m) => eatAt(p, [h, m]); const c = nseClose(p.key);
+    const busy = p.wd >= 1 && p.wd <= 5 && !isHolidayToday(clockStatus, p.key) && now >= min(9, 0) && now < min(c[0], c[1]) + 25 * 60_000; // the pre-open and the closing prices count too
+    return Math.min((busy ? LIVE_MS : REST_MS) * 2 ** Math.min(misses, 3), 60_000);
+  }
+  function pollLoop() { clearTimeout(pollTimer); pollLive().finally(() => { clearTimeout(pollTimer); pollTimer = setTimeout(pollLoop, pollWait()); }); }
 
   // ---------- news ----------
   let news = null; const newsState = { cat: 'All' };
@@ -933,20 +948,20 @@
       if (first) { $('#stampSub').textContent = 'Could not load data yet. Retrying every minute.'; document.querySelectorAll('[data-body]').forEach((b) => (b.innerHTML = '<div class="empty">No data yet.</div>')); loaded(); }
       return;
     }
-    if (d.generatedAt === lastGen) { renderHero(current && current.live ? current : d); return; }
+    if (d.generatedAt === lastGen) { renderHero(merged()); return; }
     const changed = lastGen !== null; lastGen = d.generatedAt;
     current = d;
-    render(d); loaded();
-    if (CFG.feedUrl) pollLive();
+    if (lastLive && new Date(lastLive.generatedAt) < new Date(d.generatedAt)) lastLive = null; // the snapshot is newer than the last live answer
+    render(merged()); loaded();
+    if (CFG.feedUrl && !pollTimer) pollLoop();
     if (changed && !CFG.feedUrl) toast(`Updated · ${timeEAT(new Date(d.generatedAt))} EAT`);
   }
 
   buildShell();
   load(true);
   setInterval(() => { if (!document.hidden) load(false); }, REFRESH_MS);
-  if (CFG.feedUrl) setInterval(pollLive, LIVE_MS);
   setInterval(tickClock, 1000); tickClock();
   setInterval(tickAgo, 30_000);
   setInterval(() => { if (!document.hidden) loadNews(false); }, 30 * 60_000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(false); pollLive(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(false); if (CFG.feedUrl && current) pollLoop(); } });
 })();

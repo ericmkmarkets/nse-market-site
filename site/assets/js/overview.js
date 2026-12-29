@@ -223,8 +223,8 @@
     (j?.d || []).forEach((d, i) => {
       if (!isNum(j.c[i])) return; const p = j.p?.[i];
       const last = rows[rows.length - 1];
-      // the sheet's change % is adjusted for splits and bonus issues; a large gap against the plain price move marks one
-      if (last && isNum(p) && Math.abs((j.c[i] / last.c - 1) * 100 - p) > 12) splits.push(d);
+      // the build lists share-count changes (j.k); a file from before that: a large gap between the sheet's adjusted change and the plain move marks one
+      if (j.k ? j.k.some((x) => x[0] === d) : last && isNum(p) && Math.abs((j.c[i] / last.c - 1) * 100 - p) > 12) splits.push(d);
       rows.push({ d, t: ms(d), c: j.c[i], v: j.v?.[i] ?? null, p: isNum(p) ? p : last ? (j.c[i] / last.c - 1) * 100 : null });
     });
     if (isNum(M.price) && M.at) { // the price on screen is newer than the file
@@ -232,7 +232,7 @@
       if (last && last.d === M.at) Object.assign(last, { c: M.price, p: isNum(M.pct) && !M.pctNote ? M.pct : last.p });
       else if (!last || ms(M.at) > last.t) rows.push({ d: M.at, t: ms(M.at), c: M.price, v: null, p: isNum(M.pct) && !M.pctNote ? M.pct : last ? (M.price / last.c - 1) * 100 : null, live: !M.daily });
     }
-    return { rows, splits };
+    return { rows, splits, k: j?.k, bad: j?.bad || [] };
   }
   /** equal-weighted sector line: 100 at the start, moved by the average daily change of its stocks */
   async function sectorSeries(syms) {
@@ -257,8 +257,9 @@
   const atOrBefore = (rows, t) => { let hit = null; for (const r of rows) { if (r.t <= t) hit = r; else break; } return hit; };
   function returns(M, H) {
     const rows = H.rows; if (rows.length < 2) return []; const z = rows[rows.length - 1]; const end = isoOf(z.t); const out = [];
-    const list = [['1 week', isoOf(z.t - 7 * 864e5)], ['1 month', back(end, 1)], ['3 months', back(end, 3)], ['6 months', back(end, 6)], ['This year', `${+end.slice(0, 4) - 1}-12-31`], ['1 year', back(end, 12)], ['3 years', back(end, 36)], ['5 years', back(end, 60)], ['10 years', back(end, 120)]];
+    const list = [['1 week', isoOf(z.t - 7 * 864e5)], ['1 month', back(end, 1)], ['3 months', back(end, 3)], ['6 months', back(end, 6)], ['This year', window.MPDays.yearStart(end)], ['1 year', back(end, 12)], ['3 years', back(end, 36)], ['5 years', back(end, 60)], ['10 years', back(end, 120)]];
     for (const [k, d] of list) {
+      if (!d) continue; // the new year has no price yet
       const a = atOrBefore(rows, ms(d)); if (!a || a === z || ms(d) - a.t > 45 * 864e5 && !M.rate) continue;
       out.push({ k, x: M.rate ? z.c - a.c : (z.c / a.c - 1) * 100, split: H.splits.some((s) => ms(s) > a.t) });
     }
@@ -360,7 +361,8 @@
     if (hasYear && !H.indexed) { const c = yr.map((r) => r.c); out.push(stat('52-week high', val(M, Math.max(...c))), stat('52-week low', val(M, Math.min(...c)))); }
     const v = H.rows.filter((r) => isNum(r.v)).slice(-30); if (v.length >= 20 && z.t - v[0].t < 120 * 864e5) { out.push(stat('Average daily volume', big(mean(v.map((r) => r.v))))); if (full) out.push(stat('Average daily value', big(mean(v.map((r) => r.v * r.c)), 'KES '))); }
     if (full && !M.rate) {
-      const s = volatility(H.rows, M.year || 252); if (isNum(s)) out.push(stat('Volatility, 1 year', `${nf(s, 1)}%`));
+      // shares: from weekly moves, as in the Risk section (many do not trade every day)
+      const s = M.kind === 'stock' && window.MPMetrics ? ((R) => MPMetrics.volatility(R.map((r) => r.d), R.map((r) => r.c), H.k))(H.rows.filter((r) => !H.bad?.includes(r.d))) : volatility(H.rows, M.year || 252); if (isNum(s)) out.push(stat('Volatility, 1 year', `${nf(s, 1)}%`));
       if (!H.splits.some((x) => ms(x) > rows[0].t)) out.push(stat('Largest fall in period', `${nf(drawdown(rows), 1)}%`));
     }
     if (full && rows.length > 2 && !H.indexed) out.push(stat('Period average', val(M, mean(rows.map((r) => r.c)))));

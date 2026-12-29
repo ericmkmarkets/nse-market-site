@@ -34,6 +34,10 @@ for (const [s, c] of cos) {
   shares.forEach(([y, n], i) => { const b = shares[i - 1]; if (b && Math.min(...c.rows.filter((r) => r[0] === y || r[0] === b[0]).map((r) => Math.abs(r[3]))) >= 0.5) assert.ok(n / b[1] < 4 && n / b[1] > 0.25, `${s}: share count from ${Math.round(b[1])} (${b[0]}) to ${Math.round(n)} (${y})`); });
 }
 
+// Standard Chartered reports group and company side by side: these are the consolidated columns of its yearly statements
+assert.deepEqual(D.companies.SCBK.rows, [[2020, 27406934, 5440417, 13.95, 50890038], [2021, 29164419, 9043839, 23.49, 53214106], [2022, 33977048, 12057935, 31.47, 56136730],
+  [2023, 41728586, 13835467, 36.17, 61532267], [2024, 50677085, 20060587, 52.65, 71776120], [2025, 42301736, 12436571, 32.47, 66320181]]);
+
 // drawing: scale, decimals, gaps
 R.set(D);
 const kcb = R.measures(D.companies.KCB, R.years(D.companies.KCB)); assert.equal(kcb.out[0].unit, 'KES billion'); assert.equal(kcb.out[0].label, 'Operating income'); assert.equal(kcb.out.length, 5);

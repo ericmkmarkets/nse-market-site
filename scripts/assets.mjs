@@ -15,6 +15,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cbkTable } from './cbk.mjs';
+import { applyNotices } from './bills.mjs';
 import { extend } from './vault.mjs';
 
 const SCHEMA = 1;
@@ -121,11 +122,11 @@ async function readByColumn({ gviz, cellText, cellNum, colLetter }, sheet) {
   return out;
 }
 
-async function cbkSeries(warn) {
+async function cbkSeries(warn, notices = {}) {
   const out = {}; const take = (id, rows, k, div = 1) => { const o = {}; for (const r of rows) if (isNum(r[k])) o[r.date] = div === 1 ? r[k] : +(r[k] / div).toFixed(1); if (Object.keys(o).length) out[`cbk:${id}`] = o; };
   const get = async (key, fn) => { try { fn(await cbkTable(key, { length: 5000 })); } catch (e) { warn(`assets: CBK ${key}: ${e.message}`); } };
   await get('cbr', (r) => take('cbr', r, 'rate'));
-  await get('tbills', (r) => [91, 182, 364].forEach((t) => take(`tbill${t}`, r.filter((x) => x.tenor === t), 'rate')));
+  await get('tbills', (rows) => { const r = applyNotices(rows, notices); [91, 182, 364].forEach((t) => take(`tbill${t}`, r.filter((x) => x.tenor === t), 'rate')); });
   await get('inflation', (r) => { take('inflation', r, 'yoy'); take('inflationAvg', r, 'annualAvg'); });
   await get('gdpQuarterly', (r) => take('gdp', r, 'growth'));
   await get('bankRates', (r) => ['lending', 'deposit', 'savings', 'overdraft'].forEach((k) => take(k, r, k)));
@@ -197,7 +198,7 @@ export async function buildAssets(S, ctx) {
       });
     }
     if (stale) {
-      if (!fresh('cbk:tbill91', 12)) for (const [id, o] of Object.entries(await cbkSeries(warn))) merge(id, o);
+      if (!fresh('cbk:tbill91', 12)) for (const [id, o] of Object.entries(await cbkSeries(warn, S.fixedIncome?.tbills?.notices))) merge(id, o);
       if (await has('Hist_NSE_Index')) for (const [n, o] of Object.entries(await attempt('Hist_NSE_Index', () => readByColumn(ctx, 'Hist_NSE_Index')))) merge(idxId(n), o);
     }
   }

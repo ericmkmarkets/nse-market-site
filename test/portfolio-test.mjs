@@ -84,6 +84,10 @@ assert.equal(P.estimateFee('faida', 1000, '2026-12-01', { custom: { faida: { bro
 // fitted rate recovers fee = 2 + 1.64% x value
 const synth = [500, 900, 2500, 4000, 8000].map((v, i) => ({ broker: 'x', kind: 'buy', date: '2026-05-0' + (i + 1), qty: v / 10, price: 10, fees: Math.round((2 + 0.0164 * v) * 100) / 100 }));
 const fx = P.fitFees(synth).x; assert.ok(fx.ok); assert.ok(Math.abs(fx.pct - 1.64) < 0.01); assert.ok(Math.abs(fx.fixed - 2) < 0.05);
+// CDSC's levy goes from 0.08% to 0.12% on 1 Jan 2027: rates learned from 2026 trades rise with it, also once the first 2027 trade is in
+assert.equal(P.estimateFee('x', 100000, '2026-12-31', { fit: fx }).total, 1642); assert.equal(P.estimateFee('x', 100000, '2027-01-04', { fit: fx }).total, 1682);
+const later = (n) => P.fitFees([...synth, ...[3000, 6000].slice(0, n).map((v, i) => ({ broker: 'x', kind: 'buy', date: `2027-01-0${i + 4}`, qty: v / 10, price: 10, fees: Math.round((2 + 0.0168 * v) * 100) / 100 }))]).x;
+for (const n of [1, 2]) { const g = later(n); assert.ok(g.ok && g.maxErr < 0.02, `fits across the change, ${g.maxErr}`); assert.ok(Math.abs(P.estimateFee('x', 100000, '2027-01-08', { fit: g }).total - 1682) < 1.5); assert.ok(Math.abs(P.estimateFee('x', 100000, '2026-12-08', { fit: g }).total - 1642) < 1.5); }
 // price moves - trading fees = realised + unrealised; exit fees estimated per broker
 const cf = P.compute(tx, quotes, { feeFor: (b, v) => P.estimateFee(b, v, '2026-12-01').total });
 assert.equal(Math.round((cf.priceGain - cf.fees.trading) * 100) / 100, Math.round((cf.realisedTotal + cf.unrealised) * 100) / 100);
@@ -106,6 +110,8 @@ const os = P.series(out, new Map(), new Map(), '2026-06-30');
 assert.ok(os.every((p) => p.invested >= 0 && p.value >= 0)); assert.equal(os.find((p) => p.date === '2026-02-01').invested, 916);
 const op = P.periods(os); const all = op.find((r) => r.label === 'ALL');
 assert.equal(all.profit, 262.4); assert.equal(all.inflow, 1000); assert.equal(all.outflow, 1255); assert.equal(Math.round(all.pct * 100) / 100, 26.24);
+// a month back from 31 March is the end of February, not 3 March
+const mar = P.series(out, new Map(), new Map(), '2026-03-31'); assert.equal(P.periods(mar).find((r) => r.label === '1M').from, '2026-02-28');
 const m1 = op.find((r) => r.label === '1M'); assert.equal(m1.profit, 0); assert.equal(op.find((r) => r.label === '1Y').available, false);
 assert.equal(op.find((r) => r.label === '6M').available, false); assert.equal(op.find((r) => r.label === 'YTD').profit, 262.4);
 console.log('portfolio engine: all checks passed');

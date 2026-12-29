@@ -85,17 +85,23 @@ const firstWith = (rows, k) => rows.find((r) => r[k] !== null && r[k] !== undefi
 const nextWith = (rows, r, k) => rows.slice(rows.indexOf(r) + 1).find((x) => x[k] !== null && x[k] !== undefined);
 
 /** All CBK tables the site uses. A failed table is listed in errors; the rest still comes back. */
-export async function buildCbk({ fetchImpl = fetch, log = () => {}, auctionRows = [] } = {}) {
+export async function buildCbk({ fetchImpl = fetch, log = () => {}, auctionRows = [], checkBills = null } = {}) {
   const errors = []; const T = {};
   for (const [key, length] of [['tbills', 240], ['bonds', 60], ['cbr', 30], ['inflation', 36], ['bankRates', 36], ['remittances', 24], ['gdpQuarterly', 12], ['trade', 24]]) {
     try { T[key] = await cbkTable(key, { fetchImpl, length }); log(`cbk ${key}: ${T[key].length} rows`); }
     catch (e) { errors.push(`${key}: ${e.message}`); }
   }
-  return { fetchedAt: new Date().toISOString(), errors, tables: Object.keys(T).length, ...shapeCbk(T, { auctionRows }) };
+  const notices = await correctBills(T, checkBills);
+  return { fetchedAt: new Date().toISOString(), errors, tables: Object.keys(T).length, ...shapeCbk(T, { auctionRows, notices }) };
+}
+/** Lets the weekly result notices (bills.mjs) correct the T-bill rows of T; returns the notices known. */
+export async function correctBills(T, checkBills) {
+  if (!checkBills || !T.tbills?.length) return null;
+  const r = await checkBills(T.tbills); T.tbills = r.rows; return r.notices;
 }
 
 /** Pure: parsed tables -> {tbills, bonds, indicators}. Also used for the sheet's CBK_* tabs. */
-export function shapeCbk(T, { today = new Date().toISOString().slice(0, 10), auctionRows = [] } = {}) {
+export function shapeCbk(T, { today = new Date().toISOString().slice(0, 10), auctionRows = [], notices = null } = {}) {
   // CBK's bond table lags its own result notices by months, so rows from the notices (auctions.mjs) win
   if (auctionRows.length) {
     const have = new Set(auctionRows.map((b) => `${b.issue}|${b.date}`));
@@ -111,7 +117,7 @@ export function shapeCbk(T, { today = new Date().toISOString().slice(0, 10), auc
     }).filter(Boolean);
     const dates = [...new Set(T.tbills.map((r) => r.date))].sort().slice(-60);
     const series = Object.fromEntries(tenors.map((t) => [`t${t}`, dates.map((d) => T.tbills.find((r) => r.date === d && r.tenor === t)?.rate ?? null)]));
-    out.tbills = { latest, history: { dates, ...series } };
+    out.tbills = { latest, history: { dates, ...series }, ...(notices ? { notices } : {}) };
   }
   // ---- Treasury bonds: recent auctions + a yield curve ----
   if (T.bonds?.length) {

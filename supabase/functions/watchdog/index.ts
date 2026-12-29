@@ -9,7 +9,7 @@ import { BACK, health } from './health.js';
 
 const MAX_TRIES = 6;
 // deno-lint-ignore no-explicit-any
-const holiday = (globalThis as any).MPDays.holiday as (key: string) => string | null;
+const { holiday, expected } = (globalThis as any).MPDays as Record<'holiday' | 'expected', (key: string) => string | null>;
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,7 +51,7 @@ async function run(dry: boolean) {
     read(db.from('report_deliveries').select('status').eq('kind', 'daily').eq('report_date', date)) as Promise<{ status: string }[]>,
     getState('owner'), getState('health'), getState('backup'),
   ]);
-  const { part, problems } = health({ now, snap, holiday, lastRun: lastRun?.at, lastDailyAt: relayRow?.last_daily_at, backup, daily });
+  const { part, problems } = health({ now, snap, holiday, expected, lastRun: lastRun?.at, lastDailyAt: relayRow?.last_daily_at, backup, daily });
   const out = { at: new Date(now).toISOString(), part, problems: problems.map((p) => p.title) };
   if (dry) return out;
   if (!owner?.user_id) throw new Error('no owner set');

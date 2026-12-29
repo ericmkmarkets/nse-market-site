@@ -1,0 +1,68 @@
+MANUFACTURING & ALLTED
+205.00 76.00 8.0. Kenya Plc Ord 5.00 KE0000000042 176.00 175.50 175.75 175.75 68
+629.00 345.00 British American Tobacco Kenya Plc Ord 10.00 KE0000000075 498.00 492.00 497.75 494.50 10,016
+48.75 18.00 Carbacid Investments Plc Ord 1.00 Ke0000000117 36.50 33.90 33.95 33.95 11,419
+351.00 167.00 East African Breweries Ple Ord 2.00 KE0000000216 274.00 269.00 273.25 273.25 17,975
+3.L 0.90 Flame Tree Group Holdings Ltd Ord 0.825 ke4o00001823 2.22 2.03 2.09 2.06 10,061
+395.00 10.40 Africa Mega Agricorp Ple Ord 5.00sne €0000000331 297.00 278.00 294.25 294.25 43
+0.27 0.27 Mumias Sugar Co. Ltd Ord 2.00 Ke0000000372 5 0.27 027
+50.00 18.05 Unga Group Ltd Ord 5.00 KE0000000497 34.50 33.90 34.10 33.70 399
+21.60 5.80 Shri Krishana Overseas Ple 0.20sue kE9900001216 13.20 12.00 12.70 12.00 1,885
+TELECOMMUNICATION
+39.50 17.00 Safaricom Plc Ord 0.05 KE1000001402 33.70 33.45 33.55 33.55 734,431
+REAL ESTATE INVESTMENT TRUST
+20.00 20.00 LAPTRUST IMARA I-REIT NAV.16.95 K€9100008870 20.00 20.00
+1,02 1,00 ALP Industrial REIT NAV USD 1.0431 KEs900006322 1.02 1.02
+134 1.23 TRIFIC Green USD I-REIT NAV USD 1.00 K€9930007082 1.23 1.23
+EXCHANGE TRADED FUNDS
+6800.00 881.00 ABSA New Gold ETF ZAE000060067 4500.00 4485.00 4405.00 4405.00 54
+1895.00 761.00 Satrix MSCI World Feeder ETF ZAE000246104 920.00 910.00 920.00 920.00 51
+55.00 10.30 Wall Street Africa Banking ETF kegoano0z216 14.40 13.00 13.45 13.45 710,297
+GLOBAL DEPOSITORY RECIEPTS
+70.00 53.25 Dangote PRP GDR ke9940002109 62.00 59.00 60.75 60.75 84,032
+NSE ALL SHARE INDEX (NASI) - 01st Jan 2008 = 100 Market Capitalization in Kes. Billion
+NSE 20-SHARE INDEX - (1966 = 100 )
+NSE 25-SHARE INDEX - (01st Sep 2015 = 4101.67) Number of Shares Traded
+ee eee
+NSE 10-SHARE INDEX - (30th Aug 2023 = 1000)
+BANKING SECTOR INDEX - (1st Sep 2025 = 173.64) Equity Turnover in Kes.
+| toany | revious |
+CORPORATE ACTIONS:
+KenGen Co. Ple Ord. 2.50;KE0000000547;announced a Final Dividend of Kes.0.75 on 07-Sep-2026; Books Closure; 29-Oct-2026; Payment date; 21-Jan-2027 Total Deals (Equity)
+1&M Group Plc Ord 1.00; KE0000000125; announced an Interim dividend of Kes.1.75 on 24-Nov-2026; Books Closure; 15-Dec-2026; Payment date; 14-Jan-2027 es ee
+Kenya Power & Lighting Co Plc Ord 2.50; KE0000000349;announced a Final Dividend of Kes.1.20 on 18-Sep-2026; Books Closure; 27-Nov-2026; Payment date; 31-Dec-2026
+E.A.Portiand Cement Co. Ltd Ord 5.00;KE0000000190;announced a Final Dividend of Kes.1.25 on 22-Jun-2026; Books Closure; SUBJECT TO APPROVAL; Payment date;SUBJECT TO APPROVAL
+Kenya Pipeline Company Plc Ord 0.02;KE9900006215;announced a Final Dividend of Kes.0.32 on 14-Oct-2026; Books Closure; 30-Nov-2026; Payment date; SUBJECT TO APPROVAL I-REIT Turnover in Kes.
+Express Kenya Plc Ord 5.00; KE0000000224;announced a Rights Issue of 1:1 on 08-Dec-2026; Books Closure; 11-Dec-2026; Crediting date; 02-Feb-2026 | reay | rovious |
+ee ee
+I-REIT in Units - Total Deals.
+re es
+ETF Turnover in Kes.
+er ee
+ETF in Units - Total Deals
+ee
+GDR Turnover in Kes.
+| totay | erevious |
+es 127,552 | 552
+GDR in Units - Total Deals
+| today | Previous _|
+1: Represents Quotes Reported by Market Maker er
+Exchange Rate : CBK
+ALP VWAP-currency is USD
+|VWAP: The volume weighted average price ( tumover per counter divided by shares traded )
+Low: The lowest transaction price inthe last 12 months
+Hight The highest transaction price in the last 12 months
+Scrip Dividend: refers to new shares, which a shareholder elects to receive in leu ofa cash diviend where the shareholders given the right to make such an election
+The Trades & Turnover excludes REIT and ETF
+The Volume excludes Odd lots | SME-Small and Medium Enterprise segment
+DISCLAIMER: Utmost care hos been token in the preparation of this report However, the Nairobi Secures Exchange does not warrant accuracy, adequacy ot completeness of this information- and expressly disclaims labilty for errors ot omissions inthis information.
+No warranty of any kind.implied, express or statutory is given in conjunction with the information
+ed = cum dividend! Spocial divdend (aithdivdone) , xd = ex dividend (without dvdond), xa = ox dvdond + in spocio"
+cb = cum bonus , xb = exons , er = cum rights  xr= ex rights
+ca = cum all (cum bonus & cum dividend) , xa = ex all (ex bonus & ex dividend). $ = Suspended, cs=cum split_xs=ex split
+PO
+SECURITIES LENDING AND BORROWING (SLB) STATISTICS
+Agreement Dat Maturity Date Duration in Days ‘Security Lending Agent
+Type Security Quantity Lending rate %
+Highest Price Lowest Price Closing Total Total Tssued Market
+(KES) 5) Security Sector Turnover
