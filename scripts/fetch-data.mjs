@@ -29,6 +29,8 @@ import { bondList } from './bond-list.mjs';
 import { buildTrades } from './bond-trades.mjs';
 import { applyCoins, coinGeckoUrl, fillFromHistory, indexCloses, keepNewer } from './gaps.mjs';
 import { buildDisclosures } from './disclosures.mjs';
+import { reuse } from './recent.mjs';
+import { createHash } from 'node:crypto';
 import { readStored } from './stored.mjs';
 import { cleanBreadth, isBreadthPoint } from './breadth.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
@@ -659,13 +661,15 @@ async function main() {
     // Bond auctions from CBK's prospectus and result notices. Parsed notices are kept in
     // data/bond-docs.json between builds, so only new PDFs are downloaded.
     const seed = await readSeed();
+    const madeBy = `${process.env.GITHUB_SHA || ''}`; // new code asks again
+    const published = async (f) => { try { return PAGES_URL ? await getJSON(`${PAGES_URL}/data/${f}.json?ts=${Date.now()}`, { timeout: 15000 }) : null; } catch { return null; } };
     const auc = await step('bond auctions (CBK notices)', async () => {
-      let kept = [];
-      if (PAGES_URL) { try { kept = (await getJSON(`${PAGES_URL}/data/bond-docs.json?ts=${Date.now()}`, { timeout: 15000 })).docs || []; } catch {} }
+      const last = await published('bond-docs'); const kept = last?.docs || [];
+      if (kept.length && reuse(last, { hours: 1, sig: madeBy })) { log('bond auctions: asked less than an hour ago'); return { ...last, complete: true, auctions: shapeAuctions(kept) }; }
       return buildAuctions({ cached: [...seed, ...kept], log, warn });
     }) || { docs: seed, auctions: shapeAuctions(seed), complete: false };
     await mkdir(dirname(OUT), { recursive: true });
-    await writeFile(join(dirname(OUT), 'bond-docs.json'), JSON.stringify({ docs: auc.docs }));
+    await writeFile(join(dirname(OUT), 'bond-docs.json'), JSON.stringify({ ...(auc.complete ? { fetchedAt: auc.fetchedAt, sig: madeBy } : {}), docs: auc.docs }));
     const auctionRows = auctionBondRows(auc.auctions);
     // Corporate calendar and company documents (NSE, CMA): two files the page loads when those sections open
     const disc = await step('company disclosures (NSE)', async () => {
@@ -681,7 +685,9 @@ async function main() {
     // the sheet's CBK_* tabs (apps-script/CbkFeeds.gs) are the fallback and the only FX list.
     const known = { ...((await previousSnapshot())?.sections?.fixedIncome?.tbills?.notices || {}), ...(await readBillSeed()) };
     const bills = (rows) => checkBills(rows, { cached: known, log, warn: log });
+    const cbkSig = createHash('sha256').update(JSON.stringify([madeBy, eatDay(), auctionRows])).digest('hex').slice(0, 16);
     let cbk = await step('cbk (statistics API)', async () => {
+      const last = await published('cbk'); if (last?.tbills && last.indicators?.length && reuse(last, { hours: 3, sig: cbkSig })) { log('cbk: asked less than three hours ago'); return last; }
       const r = await buildCbk({ log, auctionRows, checkBills: bills });
       if (!r.tables) throw new Error(r.errors.join('; ') || 'no tables');
       if (r.errors.length) warn(`cbk partial: ${r.errors.join('; ')}`);
@@ -691,6 +697,7 @@ async function main() {
       const tabs = await step('cbk (sheet CBK_* tabs)', () => sheetCbk(auctionRows, bills));
       if (tabs?.tbills || tabs?.indicators?.length) cbk = { ...tabs, viaSheet: true, fetchedAt: nowIso() };
     }
+    if (cbk && !cbk.viaSheet) await writeFile(join(dirname(OUT), 'cbk.json'), JSON.stringify({ ...cbk, sig: cbkSig }));
     const cbkFx = (await tabExists('CBK_FX')) ? await step('cbk fx (CBK_FX tab)', sheetCbkFx) : null;
     out.cbkSources = { api: cbk && !cbk.viaSheet ? (cbk.indicators?.length || 0) : null, sheet: cbk?.viaSheet ? (cbk.indicators?.length || 0) : null, fx: cbkFx?.rows?.length ?? null };
     if (macro || cbk) {
