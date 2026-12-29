@@ -9,6 +9,7 @@ import * as pdfLib from 'npm:pdf-lib@1.17.1';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { overview, overviewHtml, overviewPdf } from './overview.js';
+import '../../../site/assets/js/nse-days.js'; // globalThis.MPDays: public holidays
 import { removeOrphans } from './orphans.js';
 import { ask, relay } from '../_shared/relay.ts';
 
@@ -144,6 +145,14 @@ async function loadLook() {
   return { fontkit, fonts: { display, title, text, ui, uiBold }, photo };
 }
 
+// One of the website's data files. Three tries: without the calendar or the US prices the figures would be wrong, so then there is no overview.
+async function siteFile(name: string) {
+  for (let i = 1; ; i++) {
+    try { const r = await fetch(`${SITE}data/${name}?t=${Date.now()}`, { signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); }
+    catch (e) { if (i === 3) throw new Error(`${name}: ${(e as Error).message}`); await new Promise((ok) => setTimeout(ok, 1500 * i)); }
+  }
+}
+
 async function portfolio(body: any) {
   const d = await delivery(body.id); if (!d || d.scope !== 'portfolio' || d.status !== 'building') return json({ error: 'no such report' }, 404);
   const tx: any[] = [];
@@ -152,8 +161,10 @@ async function portfolio(body: any) {
     tx.push(...page); if (page.length < 1000) break;
   }
   const prof = must(await db.from('pf_profiles').select('display_name').eq('user_id', d.user_id).maybeSingle());
-  const res = await fetch(`${SITE}data/latest.json?t=${Date.now()}`, { signal: AbortSignal.timeout(20_000) }); if (!res.ok) throw new Error(`prices: HTTP ${res.status}`);
-  const o = overview(tx, (await res.json())?.sections?.equities || {});
+  const abroad = tx.some((t) => /^US:/.test(t.symbol || ''));
+  const [latest, calendar, us] = await Promise.all([siteFile('latest.json'), tx.length ? siteFile('company-actions.json') : null, abroad ? siteFile('us.json') : null]);
+  const trading = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() % 6 !== 0 && !(globalThis as any).MPDays.holiday(day);
+  const o = overview(tx, latest?.sections?.equities || {}, { actions: calendar?.rows || [], us, fxRows: latest?.sections?.macro?.cbkFx?.rows || [], today: eat().slice(0, 10), trading });
   const long = new Date(`${d.report_date}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const bytes = await overviewPdf(o, { name: prof?.display_name || '', date: long, generatedAt: `${eat().slice(0, 16).replace('T', ' ')} EAT` }, pdfLib, await (look ??= loadLook()));
   if (d.kind === 'manual') must(await db.storage.from('reports').upload(`${d.user_id}/${d.id}/portfolio.pdf`, bytes, { contentType: 'application/pdf', upsert: true }));

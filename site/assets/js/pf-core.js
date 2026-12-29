@@ -104,7 +104,9 @@
   const r2 = (x) => Math.round(x * 100) / 100;
   const MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
   // "20-Jan-2026", "2026-01-20", "20/01/2026" (day first, Kenyan style) -> "2026-01-20"
-  function parseDate(x) {
+  /** A day that exists: 30 February and month 13 give ''. */
+  function parseDate(x) { const d = readDate(x); const t = d ? Date.parse(`${d}T00:00:00Z`) : NaN; return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d ? d : ''; }
+  function readDate(x) {
     const s = String(x || '').trim();
     let m = /^(\d{1,2})[-\s/]([A-Za-z]{3})[A-Za-z]*[-\s/](\d{2,4})$/.exec(s);
     if (m && MON[m[2].toUpperCase()]) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${String(MON[m[2].toUpperCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
@@ -117,7 +119,7 @@
 
   // ---------- statement parsers ----------
   // AIB-AXYS "statement-equity" CSV: Date, Type, Cheque/Deposit No., Voucher Ref. No., Particulars, Quantity, Price, Debit, Credit, Balance
-  function parseAxys(rows) {
+  function parseAxys(rows, { today = isoToday() } = {}) {
     const hi = rows.findIndex((r) => r.some((c) => /particulars/i.test(c)) && r.some((c) => /voucher/i.test(c)));
     if (hi < 0) return null;
     const H = rows[hi].map((c) => c.trim().toLowerCase());
@@ -133,7 +135,8 @@
         if (Math.abs(cr - dr) > 0.004) txns.push({ date: opening.date || date, kind: cr > dr ? 'deposit' : 'withdrawal', amount: r2(Math.abs(cr - dr)), ref: 'OPENING', note: 'Opening balance', seq: seq++ });
         continue;
       }
-      if (!date) continue;
+      if (!date) { if (readDate(r[C.date])) warnings.push(`Left out a line: the date ${String(r[C.date]).trim()} does not exist`); continue; }
+      if (date > today) { warnings.push(`Left out a line: ${date} is in the future`); continue; }
       if (C.bal >= 0 && r[C.bal]) closing = (/dr$/i.test(String(r[C.bal]).trim()) ? -1 : 1) * num(r[C.bal]);
       const base = { date, ref, seq: seq++ };
       if (type === 'purchase' || type === 'buy') {
@@ -159,8 +162,10 @@
   }
 
   // Generic template: date,type,symbol,quantity,price,fees,amount,ref,note  (type = deposit|withdrawal|buy|sell|fee|dividend|income)
-  const TEMPLATE_HEAD = ['date', 'type', 'symbol', 'quantity', 'price', 'fees', 'amount', 'ref', 'note', 'currency', 'rate'];
-  function parseGeneric(rows, { usdRate } = {}) {
+  const TEMPLATE_HEAD = ['date', 'type', 'symbol', 'quantity', 'price', 'fees', 'amount', 'ref', 'note', 'currency', 'rate', 'broker'];
+  const noteBroker = (note) => { const b = BROKERS.find((x) => note === x.name || note.startsWith(`${x.name} · `)); return b ? [b.id, note.slice(b.name.length).replace(/^ · /, '')] : null; }; // files exported before there was a broker column
+  const brokerId = (x) => { const n = String(x || '').trim(); if (!n) return ''; const b = BROKERS.find((q) => q.id === n.toLowerCase() || q.name.toLowerCase() === n.toLowerCase()); return b ? b.id : `custom:${n.replace(/^custom:/, '').slice(0, 60)}`; };
+  function parseGeneric(rows, { usdRate, today = isoToday() } = {}) {
     const H = rows[0].map((c) => c.trim().toLowerCase());
     if (!H.includes('date') || !H.includes('type')) return null;
     const g = (r, k) => { const i = H.indexOf(k); return i < 0 ? '' : (r[i] || '').trim(); };
@@ -168,11 +173,19 @@
     for (const r of rows.slice(1)) {
       const date = parseDate(g(r, 'date')); let kind = g(r, 'type').toLowerCase();
       kind = { purchase: 'buy', sale: 'sell', receipt: 'deposit', payment: 'withdrawal', charge: 'fee', interest: 'income' }[kind] || kind;
-      if (!date || !KINDS.includes(kind)) { warnings.push(`Skipped row ${seq + 2}: unknown date or type`); seq++; continue; }
-      const qty = num(g(r, 'quantity')); const price = num(g(r, 'price')); const fees = num(g(r, 'fees'));
+      const skip = (why) => { warnings.push(`Skipped row ${seq + 2}: ${why}`); seq++; }; const trade = kind === 'buy' || kind === 'sell';
+      if (!date) { skip(readDate(g(r, 'date')) ? `the date ${g(r, 'date')} does not exist` : 'unknown date or type'); continue; }
+      if (!KINDS.includes(kind)) { skip('unknown date or type'); continue; }
+      if (date > today) { skip(`${date} is in the future`); continue; }
+      const qty = num(g(r, 'quantity')); const price = num(g(r, 'price')); const fees = num(g(r, 'fees')); const free = kind === 'buy' && qty > 0 && price === 0 && /^0(\.0*)?$/.test(g(r, 'price')) && !num(g(r, 'amount')); // bonus shares
+      if (qty < 0 || (trade && !(qty > 0))) { skip('the quantity must be more than zero'); continue; }
+      if (price < 0 || (trade && !(price > 0) && !free)) { skip('the price must be more than zero'); continue; }
+      if (fees < 0) { skip('the fees are below zero'); continue; }
+      if (trade && !g(r, 'symbol')) { skip('it does not say which share'); continue; }
+      if (!trade && !num(g(r, 'amount'))) { skip('it has no amount'); continue; }
       let amount = num(g(r, 'amount'));
       if (!amount && (kind === 'buy' || kind === 'sell')) amount = kind === 'buy' ? qty * price + fees : qty * price - fees;
-      let sym = g(r, 'symbol'); let note = g(r, 'note'); let k = 1;
+      let sym = g(r, 'symbol'); let note = g(r, 'note'); let k = 1; let brk = brokerId(g(r, 'broker')); if (!H.includes('broker') && noteBroker(note)) [brk, note] = noteBroker(note);
       const cur = g(r, 'currency').toUpperCase(); const us = US_RE.test(cleanName(sym));
       if (cur === 'USD' || (us && cur !== 'KES')) { // dollars become shillings at the rate given, or the Central Bank's for that day
         k = num(g(r, 'rate')) || (usdRate ? usdRate(date) : 0) || 0;
@@ -180,7 +193,7 @@
         if (sym && !us) sym = `US:${sym.trim().toUpperCase()}`;
         note = price ? usNote(price, k, note) : note;
       } else if (cur && cur !== 'KES') { warnings.push(`Skipped row ${seq + 2}: ${cur} is not supported, only KES and USD`); seq++; continue; }
-      txns.push({ date, kind, name: us || k !== 1 ? usTicker(resolveTicker(sym)) : sym, rawName: sym, qty, price: k === 1 ? price : +(price * k).toFixed(4), fees: r2(fees * k), amount: r2(Math.abs(amount) * k), ref: g(r, 'ref') || null, note, seq: seq++ });
+      txns.push({ date, kind, name: us || k !== 1 ? usTicker(resolveTicker(sym)) : sym, rawName: sym, qty, price: k === 1 ? price : +(price * k).toFixed(4), fees: r2(fees * k), amount: r2(Math.abs(amount) * k), ref: g(r, 'ref') || null, note, ...(brk ? { broker: brk } : {}), seq: seq++ });
     }
     return { format: 'Market Pulse template', txns, warnings };
   }
@@ -188,12 +201,36 @@
   function parseStatement(text, liveSymbols, opts) {
     const rows = parseCSV(text);
     if (!rows.length) return { error: 'The file is empty.' };
-    const out = parseAxys(rows) || parseGeneric(rows, opts);
+    const out = parseAxys(rows, opts) || parseGeneric(rows, opts);
     if (!out) return { error: 'This file does not look like a broker statement or the Market Pulse template. Export your statement as CSV, or use the template.' };
     for (const t of out.txns) if (t.rawName !== undefined && (t.kind === 'buy' || t.kind === 'sell' || t.kind === 'dividend') && t.rawName) t.symbol = resolveTicker(t.rawName, liveSymbols);
     out.check = checkStatement(out);
     return out;
   }
+  // ---------- the same row twice ----------
+  const says = (t, who) => [t.date, t.kind, who, +(+t.qty || 0).toFixed(4), +(+t.price || 0).toFixed(4), r2(+t.amount || 0), r2(+t.fees || 0)].join('|');
+  const hash = (s) => { let a = 0x811c9dc5, b = 0x1505; for (let i = 0; i < s.length; i++) { a = Math.imul(a ^ s.charCodeAt(i), 0x01000193) >>> 0; b = (Math.imul(b, 33) + s.charCodeAt(i)) >>> 0; } return a.toString(36) + b.toString(36); };
+  /* Rows without a reference of their own get one made from what they say (two equal rows in one file: #1 and #2), so
+     the store recognises them when the file is imported again. saved = transactions already there; those without a
+     reference (from before this rule) are matched by content. Returns { rows to add, known = left out here }. */
+  function withRefs(txns, saved = []) {
+    const old = new Map(); for (const t of saved) if (!t.ref) { const e = { used: false }; for (const w of new Set([cleanName(t.name), t.symbol || ''])) { const k = `${t.broker}|${says(t, w)}`; (old.get(k) || old.set(k, []).get(k)).push(e); } }
+    const n = new Map(); const rows = []; let known = 0;
+    for (const t of txns) {
+      if (t.ref) { rows.push(t); continue; }
+      const who = cleanName(t.name) || t.symbol || ''; const e = [who, t.symbol || ''].flatMap((w) => old.get(`${t.broker}|${says(t, w)}`) || []).find((x) => !x.used);
+      const k = `${t.broker}|${says(t, who)}`; const i = (n.get(k) || 0) + 1; n.set(k, i);
+      if (e) { e.used = true; known++; continue; }
+      rows.push({ ...t, ref: `auto:${hash(says(t, who))}#${i}` });
+    }
+    return { rows, known };
+  }
+  /** The account as a file parseGeneric() reads back without loss. */
+  function exportCsv(txns) {
+    const q = (v) => (/[",\n\r]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? '')); const trade = (t) => t.kind === 'buy' || t.kind === 'sell';
+    return `${TEMPLATE_HEAD.join(',')}\n${sortTx(txns).map((t) => [t.date, t.kind, t.symbol || t.name || '', t.qty || '', trade(t) ? +t.price || 0 : t.price || '', t.fees || '', t.amount, t.ref || '', t.note || '', 'KES', '', brokerById(t.broker).name].map(q).join(',')).join('\n')}\n`;
+  }
+
   // Rebuild the cash balance from the parsed lines and compare with the statement's own closing balance.
   function checkStatement(p) {
     let cash = 0;
@@ -208,7 +245,22 @@
     const a = +t.amount || 0;
     return t.kind === 'deposit' || t.kind === 'sell' || t.kind === 'income' || t.kind === 'dividend' ? a : -a;
   }
-  const sortTx = (txns) => [...txns].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (ORDER[a.kind] - ORDER[b.kind]) || ((a.seq ?? 0) - (b.seq ?? 0)));
+  /* By day; within a day money and buys come first. Shares sold and bought back on one day follow the order of the
+     statement, unless that would sell more than was held (some statements list the sales first). */
+  function sortTx(txns) {
+    const l = [...txns].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (ORDER[a.kind] - ORDER[b.kind]) || ((a.seq ?? 0) - (b.seq ?? 0)));
+    const held = new Map(); const key = (t) => `${t.broker || ''}|${t.symbol || cleanName(t.name)}`; const step = (q, t) => q + (t.kind === 'buy' ? 1 : -1) * (+t.qty || 0);
+    for (let i = 0; i < l.length;) {
+      let j = i; const day = new Map(); for (; j < l.length && l[j].date === l[i].date; j++) if (l[j].kind === 'buy' || l[j].kind === 'sell') { const k = key(l[j]); (day.get(k) || day.set(k, []).get(k)).push(j); }
+      for (const [k, at] of day) {
+        const rows = at.map((x) => l[x]); const q0 = held.get(k) || 0; held.set(k, rows.reduce(step, q0));
+        if (!rows.some((t) => t.kind === 'sell') || !rows.some((t) => t.kind === 'buy') || !rows.every((t) => t.source === 'statement')) continue;
+        const by = [...rows].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)); let q = q0; if (new Set(by.map((t) => t.seq)).size === by.length && by.every((t) => (q = step(q, t)) > -1e-9)) at.forEach((x, n) => { l[x] = by[n]; });
+      }
+      i = j;
+    }
+    return l;
+  }
 
   /* Brokers that hold no cash for the client: Ziidi Trader pays for buys straight from M-PESA and sends sale
      proceeds back to it. Every cash movement there is money in or out of the portfolio, and its cash stays 0.
@@ -286,6 +338,14 @@
     return out;
   }
 
+  /** KES for one unit of a foreign currency at the latest Central Bank rate (the bank quotes some the other way round). */
+  const kesRate = (rows, cur) => { const q = (rows || []).find((x) => x.code === cur); return q ? (/^KES\s*\//.test(q.name || '') || ['UGX', 'TZS', 'RWF', 'BIF'].includes(cur) ? 1 / q.rate : q.rate) : null; };
+  /** Prices for compute(): the NSE rows, and US shares (data/us.json) as New York price in dollars x the Central Bank rate. */
+  function quoteMap(equities, us, usd) {
+    const m = new Map((equities?.rows || []).map((r) => [r.s, r]));
+    if (us?.rows && usd) for (const [s, q] of Object.entries(us.rows)) m.set(`US:${s}`, { s: `US:${s}`, n: q.n, p: q.p * usd, c: q.prev ? (q.p - q.prev) * usd : null, pc: q.prev ? q.prev * usd : null, pct: q.prev ? (q.p / q.prev - 1) * 100 : null, sec: 'US shares', usd: q.p });
+    return m;
+  }
   /* quotes: Map symbol -> { p, c, pc, pct, sec, h:[closes], name }
      Average-cost method (as Kenyan broker apps report "invested value"): buy fees are added to cost,
      sale fees are taken from proceeds, so realised P/L = net proceeds - average cost of the shares sold. */
@@ -519,6 +579,6 @@
   // Template CSV people can fill for brokers whose statements we don't read yet (e.g. Ziidi).
   const TEMPLATE_CSV = `${TEMPLATE_HEAD.join(',')}\n2026-01-20,deposit,,,,,5000,,M-PESA top up,,\n2026-01-21,buy,SCOM,100,29.75,9.35,2984.35,,,,\n2026-02-11,sell,SCOM,100,33.50,10.25,3339.75,,,,\n2026-02-16,withdrawal,,,,,1500,,To M-PESA,,\n2026-03-02,buy,US:AAPL,0.5,260,1.30,,,Bought on Hisa,USD,129.5\n`;
 
-  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
-  if (typeof module === 'object' && module.exports) module.exports = API; else root.PFCore = API;
+  const API = { BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, withRefs, exportCsv, kesRate, quoteMap, weekday, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  root.PFCore = API; if (typeof module === 'object' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -98,7 +98,7 @@ function siteBase_() {
     for (var i = 0; i < d.length; i++) if (d[i][0]) map[String(d[i][0]).trim()] = String(d[i][1]).trim();
     out.status = {
       sheetTime: map['Date / time'] || null, dayStatus: map['Day status'] || null, reason: map['Reason'] || null,
-      session: map['Session phase'] || null, lastPull: map['Last live pull'] || null, feed: map['Feed status'] || null,
+      session: map['Session phase'] || null, lastPull: map['Last live pull'] || null, feed: /lock|login|password|credential|error|fail|expired/i.test(map['Feed status'] || '') ? 'Paused' : map['Feed status'] || null,
       lastArchived: map['Last archived day'] || null
     };
     var m = [];
@@ -197,7 +197,7 @@ function sfBuildNews_(fetcher) {
   for (var i = 0; i < feeds.length; i++) {
     var r = resps[i];
     if (!r || r.getResponseCode() !== 200) { errors.push(feeds[i].url.slice(0, 60) + ' -> ' + (r ? r.getResponseCode() : 'no response')); continue; }
-    var items = sfParseFeed_(r.getContentText(), feeds[i]).slice(0, feeds[i].max || 3);
+    var items = sfParseFeed_(r.getContentText(), feeds[i]).filter(function (x) { return sfIsNews_(x, Date.now()); }).slice(0, feeds[i].max || 3);
     for (var j = 0; j < items.length; j++) {
       var key = items[j].title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 70);
       if (seen[key]) continue;
@@ -219,7 +219,7 @@ function sfBuildNews_(fetcher) {
     }
   }
 
-  all.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+  sfOrder_(all);
   return { ok: true, v: 'news', fetchedAt: new Date().toISOString(), items: all.slice(0, SITEFEED.NEWS_MAX), errors: errors };
 }
 
@@ -251,6 +251,17 @@ function sfParseFeed_(xml, feed) {
     });
   }
   return out;
+}
+
+/** Not a headline: an index page, a dictionary entry, or a story over 7 days old. */
+function sfIsNews_(x, now) {
+  if (/^(all articles|latest( news)?|news|home|archives?|markets?|business|page \d+)$/i.test(x.title) || /\b(dictionary|glossary)\b|: meaning and example/i.test(x.title)) return false;
+  return !x.ts || now - x.ts < 7 * 864e5;
+}
+/** Kenya first, then the rest of the world; the newest first in each. */
+function sfOrder_(items) {
+  var home = function (x) { return /^(Kenya|Fixed income)/.test(x.cat || '') ? 0 : 1; };
+  return items.sort(function (a, b) { return home(a) - home(b) || (b.ts || 0) - (a.ts || 0); });
 }
 
 function sfTag_(s, tag) {

@@ -99,7 +99,7 @@ const rss = (feed) => {
   const gn = /news\.google/.test(feed);
   const items = Array.from({ length: 5 }, (_, i) => {
     const n = rssN++;
-    return `<item><title><![CDATA[Story ${n} from ${feed}${gn ? ' - Business Daily' : ''}]]></title><link>${gn ? `https://news.google.com/rss/articles/x${n}` : `https://example.com/a${n}`}</link><pubDate>${new Date(Date.UTC(2026, 11, 17, 8, 0) - n * 60e3).toUTCString()}</pubDate>${gn ? '<source url="https://www.businessdailyafrica.com">Business Daily</source>' : ''}${!gn && i % 2 ? `<media:content url="https://img.example.com/${n}.jpg" medium="image"/>` : ''}<description>&lt;p&gt;Summary ${n} &amp;amp; more&lt;/p&gt;</description></item>`;
+    return `<item><title><![CDATA[Story ${n} from ${feed}${gn ? ' - Business Daily' : ''}]]></title><link>${gn ? `https://news.google.com/rss/articles/x${n}` : `https://example.com/a${n}`}</link><pubDate>${new Date(Date.now() - 36e5 - n * 60e3).toUTCString()}</pubDate>${gn ? '<source url="https://www.businessdailyafrica.com">Business Daily</source>' : ''}${!gn && i % 2 ? `<media:content url="https://img.example.com/${n}.jpg" medium="image"/>` : ''}<description>&lt;p&gt;Summary ${n} &amp;amp; more&lt;/p&gt;</description></item>`;
   }).join('');
   return `<?xml version="1.0"?><rss><channel><title>x</title>${items}</channel></rss>`;
 };
@@ -140,7 +140,7 @@ assert.equal(d.sections.macro.rows.find((r) => r.name === 'USD/KES').value, 130.
 assert.equal(d.sections.crypto.quotes[0].price, 98250.5);
 assert.equal(d.sections.crypto.quotes[0].spark.length, 4);
 assert.ok(!d.sections.global.tables, 'global comes from fallback when tabs are missing');
-assert.equal(d.intraday.points.length, 1);
+assert.equal(d.intraday.points.length, 0); // the feed's time is of 17 December, not of today
 // indices: nse.co.ke (16 Dec) is newer than Refinitiv (11 Dec)
 const nasi = d.sections.indices.rows[0];
 assert.deepEqual([nasi.name, nasi.level, nasi.asOf, nasi.src], ['NASI', 230.88, '2026-12-16', 'nse.co.ke']);

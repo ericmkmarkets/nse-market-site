@@ -19,7 +19,19 @@ for (const [label, tx] of [['one broker', base], ['two brokers', [...base, ...se
   const a = P.compute(tx, quotes); const b = overview(tx.map(toDb), eq);
   for (const [x, y] of [['cash', 'cash'], ['accountValue', 'accountValue'], ['netContrib', 'net'], ['gain', 'gain'], ['invested', 'invested'], ['marketValue', 'marketValue'], ['unrealised', 'unrealised'], ['realisedTotal', 'realised'], ['today', 'day'], ['dividends', 'dividends'], ['income', 'income'], ['gainPct', 'gainPct'], ['todayPct', 'dayPct']]) assert.equal(b[y], a[x], `${label}: ${y}`);
   assert.deepEqual(b.fees, { trading: a.fees.trading, other: a.fees.other }, `${label}: fees`);
-  assert.deepEqual(b.holdings.map((h) => [h.symbol, h.qty, h.value, h.price]), a.holdings.map((h) => [h.symbol, h.qty, h.value, h.price]), `${label}: holdings`);
+  assert.deepEqual(b.holdings.map((h) => [h.symbol, h.qty, h.value, h.price]), a.holdings.map((h) => [P.usTicker(h.symbol), h.qty, h.value, h.price]), `${label}: holdings`);
+}
+// bonus shares, dividends worked out from the calendar and US shares, as on the website
+{
+  const tx = [{ broker: 'ziidi', date: '2026-01-05', kind: 'buy', symbol: 'KCB', name: 'KCB', qty: 100, price: 40, amount: 4060, fees: 60 }, { broker: 'hisa', date: '2026-01-06', kind: 'buy', symbol: 'US:AAPL', name: 'AAPL', qty: 2, price: 26000, amount: 52520, fees: 520 }];
+  const actions = [{ s: 'KCB', k: 'bonus', ratio: '1:1', books: '2026-05-15' }, { s: 'KCB', k: 'dividend', type: 'Final', amt: 2, books: '2026-06-15', pay: '2026-07-10' }];
+  const market = { sections: { equities: eq, macro: { cbkFx: { rows: [{ code: 'USD', name: 'US DOLLAR', rate: 130 }] } } } }; const us = { rows: { AAPL: { n: 'Apple', p: 210, prev: 200 } } };
+  const extra = P.entitlements(tx, actions, { today: '2026-12-30', trading: P.weekday, fx: (c) => P.kesRate(market.sections.macro.cbkFx.rows, c) }).txns; assert.equal(extra.length, 2);
+  const a = P.compute([...tx, ...extra], P.quoteMap(eq, us, 130)); const b = overview(tx.map(toDb), eq, { actions, us, fxRows: market.sections.macro.cbkFx.rows, today: '2026-12-30', trading: P.weekday });
+  assert.equal(b.holdings.find((h) => h.symbol === 'KCB').qty, 200); assert.equal(b.holdings.find((h) => h.symbol === 'KCB').value, 9000);
+  assert.equal(b.holdings.find((h) => h.symbol === 'AAPL').value, 54600); assert.ok(b.holdings.every((h) => h.live)); assert.equal(b.dividends, 380);
+  for (const [x, y] of [['accountValue', 'accountValue'], ['gain', 'gain'], ['dividends', 'dividends'], ['today', 'day'], ['netContrib', 'net']]) assert.equal(b[y], a[x], y);
+  assert.ok(overviewHtml(b, 'https://example.com/').includes('AAPL'));
 }
 const evil = overviewHtml(overview([toDb({ broker: 'x', date: '2026-01-01', kind: 'buy', symbol: '<IMG>', name: '<b>', qty: 1, price: 1, amount: 1 })], eq), 'https://example.com/');
 assert.ok(!evil.includes('<IMG>'), 'names are escaped');
