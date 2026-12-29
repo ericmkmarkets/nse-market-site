@@ -151,16 +151,6 @@
     return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${area ? `<path class="area" d="${d}L${w},${h}L0,${h}Z" fill="${c}"/>` : ''}<path class="line" d="${d}" stroke="${c}" style="--len:${Math.ceil(len)}"/></svg>`;
   }
 
-  function countUp(el, to, decimals) {
-    if (!isNum(to)) { el.textContent = '—'; return; }
-    const from = parseFloat(el.dataset.v ?? 'NaN');
-    el.dataset.v = to;
-    if (reduceMotion) { el.textContent = fmt(to, decimals); return; }
-    const start = isNum(from) ? from : to * 0.96; const t0 = performance.now(); const dur = 900;
-    const step = (t) => { const k = Math.min(1, (t - t0) / dur); const e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(start + (to - start) * e, decimals); if (k < 1) requestAnimationFrame(step); };
-    requestAnimationFrame(step);
-  }
-
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.08, rootMargin: '0px 0px -40px 0px' }) : null;
   const observe = (el) => { if (io && !reduceMotion) io.observe(el); else el.classList.add('in'); };
 
@@ -338,7 +328,7 @@
       const el = wrap.children[i]; el.dataset.ov = k.ov;
       el.querySelector('.k-name').textContent = k.name;
       const val = el.querySelector('.k-val');
-      if (k.html) val.innerHTML = k.html; else countUp(val, k.val, k.dec);
+      if (k.html) val.innerHTML = k.html; else MPRoll(val, isNum(k.val) ? fmt(k.val, k.dec) : '—');
       const c = el.querySelector('.k-chg');
       if (k.sub) c.textContent = k.sub;
       else { c.textContent = isNum(k.chg) ? `${arrow(k.chg)} ${pct(k.chg)}` : ''; }

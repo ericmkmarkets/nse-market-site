@@ -482,3 +482,4 @@ svg.hist-svg .hx-dot { stroke: var(--bg); stroke-width: 2; }
   .tape { overflow-x: auto; }
 }
 .retry p { margin: 0 0 12px; }
+.roll { display: inline-block; white-space: pre; } .wheel { display: inline-block; height: 1lh; overflow: hidden; vertical-align: bottom; } .wheel i { display: block; font-style: normal; white-space: pre; will-change: transform; }

@@ -161,5 +161,8 @@ assert.equal(P.moneyReturn([{ t: 0, a: -100 }]), null);
   for (let i = 0, d = '2025-01-01'; i < 500; i++, d = P.addDay(d)) { const w = wk(d); const nx = w ? px * (1 + 0.01 * Math.sin(i)) : px; if (w) closes.set(d, nx); v *= nx / px; px = nx; const flow = i === 0 ? 1000 : i === 100 ? 500 : i === 200 ? -900 : i === 300 ? 50 : 0; v += flow; sr.push({ date: d, value: v, flow }); }
   for (const r of P.versus(sr, closes)) { near(r.you, r.index, 1e-2); near(r.profit, r.indexProfit, 0.05); }
   assert.ok(P.versus(sr, closes).find((r) => r.label === 'ALL').yearly); }
+{ const L = P.linkProblem; // an e-mail link that has expired is explained
+  assert.equal(L('#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired').code, 'expired'); assert.equal(L('#error=server_error&error_description=Unable').code, 'other'); assert.equal(L('', '?pf=1&error=access_denied&error_code=otp_expired').code, 'expired');
+  for (const h of ['', '#portfolio', '#access_token=abc&type=signup', '#equities']) assert.equal(L(h, '?pf=1'), null); }
 console.log('dividends and index comparison passed');
 }
