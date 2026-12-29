@@ -16,8 +16,8 @@ const sheets = {
     [S('USD/KES'), N(130.41), S('12-17-2026')], [S('GBP/KES'), N(166.52), S('12-17-2026')], [S('EUR/KES'), N(139.59), S('12-17-2026')],
     [S('Central Bank Rate (%)'), N(8.75), S('12/08/2026')], [S('91-Day T-Bill (%)'), N(8.749), S('December 2026')], [S('Inflation Rate (%)'), N(7.63), S('November 2026')],
   ],
-  Raw_Tables: [[S('RAW TABLES from AIB DigiTrader - cleaned and sorted - 2026-12-17 11:40:45 EAT')], [], [S('Ticker Prices (10 rows)')], [S('Symbol')],
-    ...tick.map(([a, b, c, d, e]) => [S(a), N(b), S(c), N(d), S(e)]), [], [S('Live Trades (30 rows)')], [S('Symbol'), S('Security Name')],
+  Raw_Tables: [[S('RAW TABLES from AIB DigiTrader - cleaned and sorted - 2026-12-17 11:40:45 EAT')], [], [S('Ticker Prices (11 rows)')], [S('Symbol')],
+    ...tick.map(([a, b, c, d, e]) => [S(a), N(b), S(c), N(d), S(e)]), [S('UMME'), N(4.1), S('▼ (Ksh 0.06)'), N(4.16), S('▼ (1.44)%')] /* a rights issue under the ticker of its share */, [], [S('Live Trades (30 rows)')], [S('Symbol'), S('Security Name')],
     ...Array.from({ length: 30 }, (_, i) => [S(['DTK', 'BKG', 'SCOM'][i % 3]), S('SOME COMPANY LTD'), N(183), N(45), S('-'), S('Regular'), S('2026-12-17 12:31:32')])],
   Sectors: [[], [S('Symbol'), S('Sector'), S('Verified?')], ...[['ABSA', 'Banking'], ['AMAC', 'Manufacturing & Allied'], ['BAT', 'Manufacturing & Allied'], ['SCOM', 'Telecommunication'], ['KCB', 'Banking'], ['EQTY', 'Banking'], ['HFCB', 'Banking'], ['UMME', 'Energy & Petroleum'], ['KPLC', 'Energy & Petroleum']].map(([a, b]) => [S(a), S(b), S('No')])],
   Ref_Fundamentals: [[S('Symbol'), S('RIC'), S('P/E'), S('P/B'), S('Dividend yield %'), S('Market cap KES'), S('EPS'), S('As-of')],
@@ -129,7 +129,8 @@ await mod.main();
 const { readFileSync } = await import('node:fs');
 const d = JSON.parse(readFileSync(process.env.OUT, 'utf8'));
 assert.equal(d.status.lastPull, '2026-12-17 11:40:45 EAT');
-assert.equal(d.sections.equities.rows.length, 10);
+assert.equal(d.sections.equities.rows.length, 10); assert.equal(d.sections.equities.rows.find((r) => r.s === 'UMME').p, 6.5);
+assert.deepEqual(mod.sharesOnly([{ s: 'A', p: 5.7, pc: 5.76 }, { s: 'A', p: 7.56, pc: 7.22 }, { s: 'B', p: 1, pc: null }]).map((r) => r.p), [7.56, 1]); // in either order
 const absa = d.sections.equities.rows.find((r) => r.s === 'ABSA');
 assert.deepEqual([absa.p, absa.pc, absa.pct, absa.sec, absa.mc], [30, 30.15, -0.5, 'Banking', 164575540800]);
 assert.deepEqual(absa.h, [30, 31, 30.5, 30.15]); // 16 Dec: last trade 30 replaced by the official close (today's previous close)

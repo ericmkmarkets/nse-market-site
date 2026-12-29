@@ -36,6 +36,7 @@ On a phone, open the link and choose "Add to Home Screen" to get an app-style ic
 
 - Tab names for global/commodities/crypto: edit `sources.json` (`sheetTabs`).
 - Backup symbols (Yahoo/CoinGecko): edit `sources.json` (`fallback`).
+- Blank 7-day, 30-day, year-to-date and 12-month changes, coins the sheet could not refresh, and the TPEx and BSE 50 closes are filled in by `scripts/gaps.mjs`.
 - Look: `DESIGN.md` explains the colours, fonts, photographs and motion. The values are the variables at the top of `site/assets/css/style.css`; movement is in `site/assets/js/motion.js`. Menu entries, their group and photograph are in `SECTIONS` in `site/assets/js/app.js`.
 
 ## Notes and limits

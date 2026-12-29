@@ -407,7 +407,8 @@
         const old = prevPrices.get(r.s); const fl = isNum(old) && isNum(r.p) && old !== r.p ? (r.p > old ? 'flash-up' : 'flash-down') : '';
         return `<tr class="${fl}"${ov(`stock:${r.s}`)}><td class="sym l" data-sort="${esc(r.s)}"><span class="symcell" title="${esc(coName(r.s))}">${logo(r.s, 22)}${esc(r.s)}</span></td><td class="sec l hide-sm">${esc(r.sec)}</td><td${isNum(r.last) && S.official ? ` title="Last trade ${fmt(r.last)}"` : ''}>${fmt(r.p)}</td><td class="hide-sm ${cls(r.c)}">${isNum(r.c) ? (r.c > 0 ? '+' : '') + fmt(r.c, 2) : '—'}</td><td><span class="pct-pill ${cls(r.pct)}">${pct(r.pct)}</span></td><td class="hide-sm">${spark(r.h, { w: 90, h: 24, area: false })}</td><td class="hide-sm" data-sort="${isNum(r.mc) ? r.mc : ''}">${big(r.mc)}</td><td class="hide-sm">${fmt(r.pe, 1)}</td><td class="hide-sm">${r.dy > 0 ? fmt(r.dy, 1) + '%' : '—'}</td></tr>`;
       }).join('');
-      view.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>${th}</tr></thead><tbody>${tr || `<tr><td colspan="9" class="l muted">No match</td></tr>`}</tbody></table></div>`;
+      const figs = window.MPMetrics?.figuresAsOf(S.fundamentalsDates, ['mc', 'pe', 'dy'], prettyDate);
+      view.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>${th}</tr></thead><tbody>${tr || `<tr><td colspan="9" class="l muted">No match</td></tr>`}</tbody></table></div>${figs ? `<p class="muted small hide-sm eq-asof">${esc(figs)}</p>` : ''}`;
       view.classList.add('in');
     }
     drawEq();
@@ -734,6 +735,12 @@
     try { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return await r.json(); }
     catch { return jsonp(`${CFG.feedUrl}?${params}`); }
   }
+  // A rights issue comes through with the ticker of its share; the share has the higher previous close (sharesOnly in fetch-data.mjs).
+  function sharesOnly(rows) {
+    const ref = (r) => r.pc ?? r.p ?? 0; const best = new Map();
+    for (const r of rows) if (!best.has(r.s) || ref(r) > ref(best.get(r.s))) best.set(r.s, r);
+    return rows.filter((r) => best.get(r.s) === r);
+  }
   // Overlay the live sheet values on the snapshot; history, fundamentals and other sections stay from the snapshot.
   function mergeLive(d, L) {
     if (!L?.ok) return d;
@@ -744,7 +751,7 @@
       const old = new Map((E?.rows || []).map((r) => [r.s, r]));
       const settled = E?.official && String(L.equities.asOf || '').slice(0, 10) === E.official.day; // the official close is out: the feed still shows the last trade
       const keep = (o) => (settled && isNum(o.last) ? { p: o.p, pc: o.pc, c: o.c, pct: o.pct } : {});
-      out.sections.equities = { ...(E || { source: 'AIB DigiTrader via Google Sheet' }), stale: false, asOf: L.equities.asOf, updatedAt: L.equities.asOf || E?.updatedAt, rows: L.equities.rows.map((r) => { const o = old.get(r.s) || {}; return { ...o, ...r, ...keep(o), sec: r.sec !== 'Unclassified' ? r.sec : o.sec || r.sec }; }) };
+      out.sections.equities = { ...(E || { source: 'AIB DigiTrader via Google Sheet' }), stale: false, asOf: L.equities.asOf, updatedAt: L.equities.asOf || E?.updatedAt, rows: sharesOnly(L.equities.rows).map((r) => { const o = old.get(r.s) || {}; return { ...o, ...r, ...keep(o), sec: r.sec !== 'Unclassified' ? r.sec : o.sec || r.sec }; }) };
     }
     if (L.macro?.length && d.sections.macro) {
       const rows = d.sections.macro.rows.map((r) => { const x = L.macro.find((m) => m.name === r.name); return x && !(r.src && String(r.asOf) > String(x.asOf)) ? { ...r, value: x.value, asOf: x.asOf } : r; });

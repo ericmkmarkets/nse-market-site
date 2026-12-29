@@ -367,7 +367,7 @@
     return out;
   }
 
-  const U = { esc, nf, pct, cls, day, big, logo, name, ticks, MON, pct1: (x) => (isNum(x) ? `${signed(x, 1)}%` : '—'), priceHtml: (M) => priceHtml(M) };
+  const U = { figureDates: () => data().sections?.equities?.fundamentalsDates, esc, nf, pct, cls, day, big, logo, name, ticks, MON, pct1: (x) => (isNum(x) ? `${signed(x, 1)}%` : '—'), priceHtml: (M) => priceHtml(M) };
   const starBtn = (s) => { const on = MPWatch.has(s); return btn('star', 'star', on ? 'On my watchlist' : 'Add to my watchlist').replace('<button ', `<button aria-pressed="${on}" `); };
   function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${M.kind === 'stock' && window.MPWatch ? starBtn(M.id) : ''}${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`; }
   /** the sector page has its own layout (sectors.js) */
@@ -389,7 +389,8 @@
     const split = H?.splits.filter((s) => rows.length && ms(s) > rows[0].t) || [];
     const splitNote = split.length ? `<p class="ov-note">The share count appears to have changed (split, bonus issue or consolidation) around ${esc(split.slice(-3).map(day).join(', '))}. Prices are as traded, so levels before and after are not comparable.</p>` : '';
     const chart = M.chart ? `<div class="ov-ctl">${seg}${isNum(chg) ? `<span class="${cls(chg)}">${M.rate ? `${signed(chg, M.d)}${M.pts || ' pts'}` : pct(chg)} <small class="muted">over the period</small></span>` : ''}</div><div class="ov-chart">${H ? '' : '<p class="ov-none">Loading the chart…</p>'}</div>${H?.error ? '<p class="ov-none">Could not load past values. Close this and try again.</p>' : ''}${H ? periodHtml(M, H, rows) : ''}${H?.indexed && rows.length ? `<p class="ov-note">The line was 100 on ${esc(day(H.rows[0].d))} and follows the average daily move of the stocks now in this sector.</p>` : ''}${splitNote}` : '';
-    const stats = dl([...M.stats, ...(H ? derived(M, H, rows, full) : [])]);
+    const figs = /^(stock|sector)$/.test(M.kind) ? window.MPMetrics?.figuresAsOf(data().sections?.equities?.fundamentalsDates, ['mc', 'pe', 'pb', 'dy'], day) : '';
+    const stats = dl([...M.stats, ...(H ? derived(M, H, rows, full) : [])]) + (figs ? `<p class="ov-note">${esc(figs)}</p>` : '');
     const rets = H && !H.day ? returns(M, H) : [];
     const head = headHtml(M, full);
     const top = `<div class="ov-now">${priceHtml(M)}</div>${M.about ? `<p class="ov-about">${esc(M.about)}</p>` : ''}${M.kind === 'stock' && window.MPWatch ? MPWatch.popup(M.id) : ''}`;

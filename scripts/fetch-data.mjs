@@ -20,10 +20,12 @@ import { openVault } from './vault.mjs';
 import { buildLevels } from './levels.mjs';
 import { buildTurnover } from './turnover.mjs';
 import { buildUs } from './us.mjs';
+import { FIGURES, keepLastGood } from './fundamentals.mjs';
 import { updateOfficial, pdfStamp, applyToEquities, applyToSeries, indexRows, indexHistory } from './pricelist.mjs';
 import { buildCbk, shapeCbk, CBK_TABLES } from './cbk.mjs';
 import { bondList } from './bond-list.mjs';
 import { buildTrades } from './bond-trades.mjs';
+import { applyCoins, coinGeckoUrl, fillFromHistory, indexCloses, keepNewer } from './gaps.mjs';
 import { buildDisclosures } from './disclosures.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
@@ -281,6 +283,15 @@ export function tableUpdated(headers, rows) {
   return i < 0 ? null : latestIso(rows.map((r) => (typeof r[i] === 'string' ? r[i] : cellText(r[i]))));
 }
 
+/** DigiTrader gives a rights issue the ticker of its share (Express Kenya, from 23 Dec 2026: XPRS twice, the second one
+ *  is what the NSE lists as XPRS-R). A right is worth less than the share it buys, so the row with the higher previous
+ *  close is the share; the other is left out. The page does the same with the live feed (mergeLive in app.js). */
+export function sharesOnly(rows) {
+  const ref = (r) => r.pc ?? r.p ?? 0; const best = new Map();
+  for (const r of rows) if (!best.has(r.s) || ref(r) > ref(best.get(r.s))) best.set(r.s, r);
+  return rows.filter((r) => best.get(r.s) === r);
+}
+
 async function sheetEquities() {
   // Column A is text all the way down (ticker block, then the Live Trades
   // block, also symbols), so one query is safe once leading blanks are padded.
@@ -305,7 +316,8 @@ async function sheetEquities() {
     rows.push({ s: sym, p: price, c: chg ?? (price !== null && prev !== null ? +(price - prev).toFixed(4) : null), pc: prev, pct: pct === null ? null : +pct.toFixed(4) });
   }
   if (declared && rows.length !== declared) warn(`equities: ${rows.length} of ${declared} tickers read`);
-  return { asOf, rows };
+  const shares = sharesOnly(rows); if (shares.length < rows.length) log(`equities: left out a second row of ${[...new Set(rows.filter((r) => !shares.includes(r)).map((r) => r.s))].join(', ')} (rights issue)`);
+  return { asOf, rows: shares };
 }
 
 async function sheetSectors() {
@@ -541,7 +553,8 @@ async function worldMarkets(cfg, rows = [], old = null) {
 // ---------- intraday carry-forward ----------
 let prevSnapshot; // read once per build
 function previousSnapshot() {
-  prevSnapshot ??= PAGES_URL ? getJSON(`${PAGES_URL}/data/latest.json?ts=${Date.now()}`, { timeout: 15000 }).catch(() => null) : Promise.resolve(null);
+  const read = () => getJSON(`${PAGES_URL}/data/latest.json?ts=${Date.now()}`, { timeout: 15000 });
+  prevSnapshot ??= PAGES_URL ? read().catch(read).catch(() => null) : Promise.resolve(null); // second try: kept figures live only in this file
   return prevSnapshot;
 }
 
@@ -583,7 +596,9 @@ async function main() {
     const eq = await step('equities', sheetEquities);
     const sectors = (await step('sectors', sheetSectors)) || {};
     for (const [s, x] of Object.entries(SECTOR_FALLBACK)) if (!sectors[s] || /^(unclassified|other)$/i.test(sectors[s])) sectors[s] = x;
-    const fund = (await step('fundamentals', sheetFundamentals)) || {};
+    const { _asOf: fundAsOf, ...fresh } = (await step('fundamentals', sheetFundamentals)) || {};
+    const fund = keepLastGood(fresh, fundAsOf || null, (await previousSnapshot())?.sections?.equities);
+    if (fund.kept.length) warn(`fundamentals: no new ${fund.kept.join(', ')}, kept those of ${fund.asOf}`);
     const hist = await step('history', () => sheetHistory(60));
     // Official closes (VWAP) from the NSE daily price list, see pricelist.mjs. The feed only knows the last trade.
     const official = await step('official closes', () => officialCloses(eq, hist, out.status));
@@ -596,10 +611,10 @@ async function main() {
     if (eq) {
       for (const r of eq.rows) {
         r.sec = sectors[r.s] || 'Unclassified';
-        const f = fund[r.s]; if (f) Object.assign(r, { pe: f.pe, pb: f.pb, dy: f.dy, mc: f.mc });
+        const f = fund.rows[r.s]; for (const k of FIGURES) r[k] = f?.[k] ?? null;
         const h = hist?.series?.[r.s]; if (h && h.some((x) => x !== null)) r.h = h;
       }
-      out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, updatedAt: toIso(eq.asOf) || toIso(out.status?.lastPull) || nowIso(), source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund._asOf || null, histDates: hist?.dates || [], rows: eq.rows };
+      out.sections.equities = { asOf: eq.asOf || out.status?.lastPull || null, updatedAt: toIso(eq.asOf) || toIso(out.status?.lastPull) || nowIso(), source: 'AIB DigiTrader via Google Sheet', fundamentalsAsOf: fund.asOf, fundamentalsDates: fund.dates, histDates: hist?.dates || [], rows: eq.rows };
       applyToEquities(out.sections.equities, official);
     }
     const offDay = Object.keys(official?.days || {}).filter((d) => official.days[d].mcapBn).sort().pop();
@@ -745,8 +760,27 @@ async function main() {
   }
   if (!out.status && prev?.status) out.status = { ...prev.status, stale: true };
 
+  // coins and indices the sheet could not refresh (gaps.mjs)
+  const cry = out.sections.crypto;
+  if (cry?.tables && !cry.stale) {
+    // a refusal is not an error of the site: the sheet's rows and the last build stand in
+    const coins = await getJSON(coinGeckoUrl).catch((e) => { warn(`CoinGecko: ${e.message}`); return null; });
+    const n = coins?.length ? applyCoins(cry, coins) : keepNewer(cry, prev?.sections?.crypto);
+    if (n) {
+      const t = cry.tables[0]; const si = t.headers.indexOf('Source'); const srcs = [...new Set(t.rows.map((r) => r[si]).filter(Boolean))];
+      cry.source = srcs.join() === 'CoinGecko' ? 'CoinGecko' : `${srcs.join(', ')} via Google Sheet`; cry.updatedAt = tableUpdated(t.headers, t.rows) || cry.updatedAt;
+    }
+    log(`crypto: ${n} of ${cry.quotes.length} coins ${coins?.length ? 'from CoinGecko' : 'kept from the last build'}`);
+  }
+  const closes = out.sections.global?.stale ? {} : await indexCloses(out.sections.global, { getJSON, warn });
+
   // daily history for everything that is not an NSE stock (overview popup): data/assets/*.json
-  const assets = await step('asset history', () => buildAssets(out.sections, { sheet: !!SHEET_ID, gviz, tabExists, readColA, cellText, cellNum, colLetter, getJSON, outDir: join(dirname(OUT), 'assets'), pagesUrl: PAGES_URL, log, warn, vault }));
+  const assets = await step('asset history', () => buildAssets(out.sections, { sheet: !!SHEET_ID, gviz, tabExists, readColA, cellText, cellNum, colLetter, getJSON, outDir: join(dirname(OUT), 'assets'), pagesUrl: PAGES_URL, log, warn, vault, closes }));
+  if (assets) {
+    const has = new Set(assets.items.map((x) => x.id));
+    const n = await step('missing changes', () => fillFromHistory(out.sections, async (id) => (has.has(id) ? JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf(id)), 'utf8')) : null)));
+    if (n) log(`missing changes: ${n.closes} indices brought up to date, ${n.filled} cards filled`);
+  }
   // the small chart on each NSE index card: the last 60 closes, not only the days since the price lists were first read
   if (assets) for (const r of out.sections.indices?.rows || []) { try { const f = JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf(idxId(r.name))), 'utf8')); if (f.c.length > (r.h?.length || 0)) r.h = f.c.slice(-60); } catch {} }
   out.assetsIndex = assets ? { updatedAt: assets.updatedAt, series: assets.items.length, misses: assets.misses.length, ...(assets.vaultAt ? { storeUpdatedAt: assets.vaultAt } : {}) } : null;
