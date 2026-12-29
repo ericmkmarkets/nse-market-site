@@ -32,6 +32,7 @@ import { buildDisclosures } from './disclosures.mjs';
 import { reuse } from './recent.mjs';
 import { createHash } from 'node:crypto';
 import { readStored } from './stored.mjs';
+import { aheadList } from './ahead.mjs';
 import { cleanBreadth, isBreadthPoint } from './breadth.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
@@ -816,6 +817,7 @@ async function main() {
 
   await mkdir(dirname(OUT), { recursive: true });
   try { log(`us shares: ${await buildUs(join(dirname(OUT), 'us.json'), { getJSON, pages: PAGES_URL, warn })}`); } catch (e) { warn(`US shares: ${e.message}`); } // only the portfolio uses them
+  try { out.ahead = aheadList(out, eatDay()); } catch (e) { warn(`dates ahead: ${e.message}`); } // read by the PDF report
   await writeFile(OUT, JSON.stringify(out));
 
   // news.json: rebuilt when the last list is 5 h old (or NEWS_FORCE=1), else carried forward
