@@ -277,6 +277,29 @@ td svg.spark { width: 90px; height: 24px; vertical-align: middle; }
 .tlogo img.ok { opacity: 1; }
 .symcell { display: inline-flex; align-items: center; gap: 9px; }
 
+/* the day in short, the days ahead and each share's push on the index */
+.brief { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px 40px; margin: 34px 0 10px; }
+.brief h3 { margin: 0 0 10px; font: 700 16px/1.4 var(--title); }
+.brief ul { list-style: none; margin: 0 0 26px; padding: 0; }
+.br-say li { padding: 5px 0; line-height: 1.55; }
+.br-soon li { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.br-soon time { color: var(--muted); font: 14px/1.6 var(--ui); }
+.brief a { color: inherit; text-decoration-color: var(--muted); text-underline-offset: 4px; }
+.brief [data-ov]:hover { color: var(--accent); }
+.br-push p { margin: 0 0 12px; }
+.br-bar { display: grid; grid-template-columns: 58px 1fr 54px; align-items: center; gap: 10px; min-height: 32px; font: 14px var(--ui); }
+.br-bar b { font-weight: 600; } .br-bar > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.br-track { position: relative; height: 16px; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
+.br-track i { position: absolute; top: 0; bottom: 0; } .br-track .up { left: 50%; background: var(--up); border-radius: 0 3px 3px 0; } .br-track .dn { right: 50%; background: var(--down); border-radius: 3px 0 0 3px; }
+
+/* data health */
+.hl-say { margin: 0 0 18px; font-size: 17px; max-width: 60ch; }
+.hl-name small { display: block; font-size: 13px; white-space: normal; } .hl-name a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--muted); }
+.hl::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--up); } .hl.bad::before { background: var(--down); }
+.hl-gaps { margin: 0; display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 62ch); gap: 10px 24px; } .hl-gaps dt { font-weight: 600; } .hl-gaps dd { margin: 0; color: var(--muted); }
+#health .table-wrap { max-height: none; } .hl-sm { display: none; }
+@media (max-width: 720px) { .hl-sm { display: block; font-size: 13px; color: var(--muted); } .hl-gaps { grid-template-columns: 1fr; gap: 2px; } .hl-gaps dd { margin-bottom: 12px; } }
+
 /* heatmap */
 .hm { position: relative; }
 .hm-s, .hm-t { position: absolute; overflow: hidden; } .hm-s { padding: 0; }

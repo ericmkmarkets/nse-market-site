@@ -159,6 +159,10 @@ assert.equal(P.moneyReturn([{ t: 0, a: -100 }]), null);
 // a portfolio that IS the index earns exactly the index, whatever goes in and out
 { const closes = new Map(); let px = 100; const sr = []; let v = 0;
   for (let i = 0, d = '2025-01-01'; i < 500; i++, d = P.addDay(d)) { const w = wk(d); const nx = w ? px * (1 + 0.01 * Math.sin(i)) : px; if (w) closes.set(d, nx); v *= nx / px; px = nx; const flow = i === 0 ? 1000 : i === 100 ? 500 : i === 200 ? -900 : i === 300 ? 50 : 0; v += flow; sr.push({ date: d, value: v, flow }); }
+  // the same money in a rate: 10% a year on 91-day bills with 15% tax makes 8.5%, rolled over every 91 days
+  { const bill = P.rateIndex({ d: ['2024-01-01', '2024-07-01'], c: [10, 20] }, { keep: 0.85, term: 91, to: '2024-12-31' });
+    near(bill.get('2024-04-01') / bill.get('2024-01-01'), 1 + 0.085 * 91 / 365, 1e-9); near(bill.get('2024-09-30') / bill.get('2024-07-01'), 1 + 0.17 * 91 / 365, 1e-9); assert.equal(bill.has('2023-12-31'), false); assert.equal([...bill.keys()].at(-1), '2024-12-31');
+    const cpi = P.rateIndex({ d: ['2024-01-31'], c: [5] }, { to: '2025-01-30' }); near(cpi.get('2025-01-30'), 1.05, 1e-9); assert.equal(P.rateIndex({ d: [], c: [] }, {}).size, 0); }
   for (const r of P.versus(sr, closes)) { near(r.you, r.index, 1e-2); near(r.profit, r.indexProfit, 0.05); }
   assert.ok(P.versus(sr, closes).find((r) => r.label === 'ALL').yearly); }
 { const L = P.linkProblem; // an e-mail link that has expired is explained

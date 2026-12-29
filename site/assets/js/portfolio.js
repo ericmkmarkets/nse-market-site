@@ -63,7 +63,7 @@
   const histFile = (s) => [s, `data/history/${encodeURIComponent(s)}.json`];
   function loadExtras() {
     const syms = [...new Set(S.txns.filter((t) => t.symbol && (t.kind === 'buy' || t.kind === 'sell')).map((t) => t.symbol))];
-    getFiles([...syms.filter((s) => !C.isUS(s)).map(histFile), ['#nasi', 'data/assets/index_NASI.json'], ['#actions', 'data/company-actions.json'], ...(syms.some(C.isUS) ? US_FILES : [])]);
+    getFiles([...syms.filter((s) => !C.isUS(s)).map(histFile), ['#nasi', 'data/assets/index_NASI.json'], ['#actions', 'data/company-actions.json'], US_FILES[1], ['#bill', 'data/assets/cbk_tbill91.json'], ['#cpi', 'data/assets/cbk_inflation.json'], ...(syms.some(C.isUS) ? [US_FILES[0]] : [])]);
   }
   const loading = new Map(); // so a second caller waits for a file that is already on its way
   function getFiles(need) {
@@ -72,7 +72,7 @@
     const all = Promise.all(todo.map(async ([k, f]) => {
       try {
         const res = await fetch(`${BASE}${f}?v=${encodeURIComponent(v)}`); if (!res.ok) throw new Error(res.status); const j = await res.json();
-        if (k === '#actions') X.actions = j.rows; else if (k === '#us') { X.us = j; X.usHist = null; } else { const m = new Map(); j.d.forEach((d, i) => { if (isNum(j.c[i])) m.set(d, j.c[i]); }); if (k === '#nasi') X.nasi = m; else if (k === '#fx') { X.fx = [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)); X.usHist = null; } else X.closes.set(k, m); }
+        if (k === '#actions') X.actions = j.rows; else if (k === '#bill') X.bill = C.rateIndex(j, { keep: 0.85, term: 91 }); else if (k === '#cpi') X.cpi = C.rateIndex(j); else if (k === '#us') { X.us = j; X.usHist = null; } else { const m = new Map(); j.d.forEach((d, i) => { if (isNum(j.c[i])) m.set(d, j.c[i]); }); if (k === '#nasi') X.nasi = m; else if (k === '#fx') { X.fx = [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)); X.usHist = null; } else X.closes.set(k, m); }
       } catch (e) { if (!/404/.test(e.message)) X.want.delete(k); }
     })).then(() => { if (S.open && S.user) draw(); });
     todo.forEach(([k]) => loading.set(k, all));
@@ -810,7 +810,7 @@
 
       <div class="pf-card"><div class="pf-card-h"><h4>Performance by period</h4></div>${periodTable(ser)}</div>
 
-      <div class="pf-card"><div class="pf-card-h"><h4>Against the market</h4></div>${versusTable(ser)}</div>
+      <div class="pf-card"><div class="pf-card-h"><h4>Against the market</h4></div>${versusTable(ser)}${saferTable(ser)}</div>
 
       <div class="pf-card"><div class="pf-card-h"><h4>Holdings</h4><span class="muted small">${c.holdings.length} open position${c.holdings.length === 1 ? '' : 's'}</span></div>${holdingsTable(c, ent.rows)}</div>
 
@@ -918,6 +918,14 @@
     const rows = C.versus(ser, X.nasi).filter((r) => isNum(r.you) && isNum(r.index)); if (!rows.length) return '<div class="empty">Not enough history to compare yet.</div>';
     const L = { '1M': '1 month', '3M': '3 months', '6M': '6 months', YTD: 'This year', '1Y': '1 year', ALL: 'All time' }; const pp = (x) => `${x > 0.004 ? '+' : x < -0.004 ? '−' : ''}${Math.abs(x).toFixed(2)}`;
     return `<p class="muted small pf-lead">What the same deposits and withdrawals, on the same days, would have made in the NASI. Returns are money-weighted (XIRR). Yours include fees and dividends; the NASI counts prices only.</p><div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Period</th><th>You</th><th>NASI</th><th title="Your return minus the NASI's, in percentage points">Ahead by</th><th class="hide-sm">Your profit</th><th class="hide-sm">Profit in the NASI</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="l"><b>${L[r.label]}</b><small class="muted">${r.yearly ? 'per year, ' : ''}from ${dShort(r.from)}</small></td><td class="${cls(r.you)}">${pctTxt(r.you)}</td><td class="${cls(r.index)}">${pctTxt(r.index)}</td><td><b>${pp(r.you - r.index)}</b> <small class="muted hide-sm">points</small></td><td class="hide-sm ${cls(r.profit)}">${money(r.profit, { sign: true, cur: false })}</td><td class="hide-sm ${cls(r.indexProfit)}">${money(r.indexProfit, { sign: true, cur: false })}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  // the same money left in safer places over the same time: T-bills after tax, prices in the shops, dollars
+  function saferTable(ser) {
+    const by = [['91-day T-bill', X.bill], ['Prices (inflation)', X.cpi], ['US dollars', X.fx && new Map(X.fx)]].filter(([, m]) => m?.size).map(([n, m]) => [n, C.versus(ser, m)]); if (!by.length) return '';
+    const rows = by[0][1].filter((r) => (r.label === '1Y' || r.label === 'ALL' || r.label === 'YTD') && isNum(r.you) && isNum(r.index)); if (!rows.length) return '';
+    const L = { YTD: 'This year', '1Y': '1 year', ALL: 'All time' }; const at = (list, r) => list.find((x) => x.label === r.label)?.index; const last = rows.at(-1); const bill = by[0][0] === '91-day T-bill' ? last.index : null;
+    const say = isNum(bill) ? `<p>${last.you - bill > 0.005 ? 'Your account has beaten' : last.you - bill < -0.005 ? 'Your account has trailed' : 'Your account has matched'} 91-day T-bills${Math.abs(last.you - bill) > 0.005 ? ` by ${Math.abs(last.you - bill).toFixed(2)} points${last.yearly ? ' a year' : ''}` : ''} since ${dShort(last.from)}.</p>` : '';
+    return `<h4 class="pf-safer">Did you beat a T-bill?</h4>${say}<div class="table-wrap"><table class="data pf-t"><thead><tr><th class="l">Period</th><th>You</th>${by.map(([n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><td class="l"><b>${L[r.label]}</b><small class="muted">${r.yearly ? 'per year, ' : ''}from ${dShort(r.from)}</small></td><td class="${cls(r.you)}">${pctTxt(r.you)}</td>${by.map(([, l]) => `<td>${isNum(at(l, r)) ? pctTxt(at(l, r)) : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="muted small">The same deposits and withdrawals on the same days. T-bills: the average rate of each week's auction, less 15% tax, rolled over every 91 days. Prices: the yearly inflation rate of each month, spread over its days. Dollars: held as cash at the Central Bank's rate.</p>`;
   }
   const divPaid = (r) => r.k === 'dividend' && r.state !== 'due' && isNum(r.net);
   function divSum(rows) {

@@ -46,4 +46,37 @@ near(h.sectors.reduce((a, s) => a + s.w * s.h, 0), 560000, 1e-3); assert.equal(h
 const list = [{ t: 'SCOM', n: 'Safaricom', k: 'share' }, { t: 'SCBK', n: 'Standard Chartered Kenya', k: 'share' }, { t: 'SCAN', n: 'WPP Scangroup', k: 'share' }, { t: 'FXD1/2024/010', n: 'Treasury bond, due 2034', k: 'bond' }, { t: '', n: 'Economy and FX', k: 'page' }];
 const hit = (q) => M.find(list, q).map((x) => x.t || x.n);
 assert.deepEqual(hit('sc'), ['SCOM', 'SCBK', 'SCAN']); assert.deepEqual(hit('chart'), ['SCBK']); assert.deepEqual(hit('safa'), ['SCOM']); assert.deepEqual(hit('2024/010'), ['FXD1/2024/010']); assert.deepEqual(hit('fxd1 2024'), ['FXD1/2024/010']); assert.deepEqual(hit('econ'), ['Economy and FX']); assert.deepEqual(hit(' '), []); assert.deepEqual(hit('zzz'), []);
+
+// ---- how long a sale takes, when a fifth of a normal day's trade is yours
+assert.equal(M.sellDays(100000, 5e6), 1); assert.equal(M.sellDays(100000, 500000), 1); assert.equal(M.sellDays(100000, 100000), 5); assert.equal(M.sellDays(100000, 0), Infinity); assert.equal(M.sellDays(100000, null), null);
+assert.equal(M.sellText(1), 'Within a day'); assert.equal(M.sellText(5), 'About 5 days'); assert.equal(M.sellText(48), 'About 10 weeks'); assert.equal(M.sellText(700), 'Over a year'); assert.equal(M.sellText(Infinity), 'Hardly trades'); assert.equal(M.sellText(null), '');
+
+// ---- the day in a few sentences, each from a rule
+const S = { rows: [{ s: 'SCOM', sec: 'Telecommunication', p: 30, pct: 0, mc: 900, vol: 1e6 }, ...['EQTY', 'KCB', 'ABSA'].map((x, i) => ({ s: x, sec: 'Banking', p: 50, pct: i + 1, mc: 100, vol: 1000 })), ...['BAT', 'EABL', 'UNGA'].map((x) => ({ s: x, sec: 'Manufacturing & Allied', p: 10, pct: -1, mc: 100, vol: 10 }))],
+  day, name: (x) => x, index: { name: 'NASI', level: 104, pct: 1, asOf: day, h: [106, 103, 101, 102, 103, 104] }, market: { asOf: day, turnover: 60e6, usual: 120e6 } };
+assert.deepEqual(M.story(S).map((x) => x.text), ['The NASI closed higher for the third day in a row, at its highest in five trading days.', '3 shares rose, 3 fell and 1 did not move.', 'KES 60 m changed hands, 50% less than on a normal day. SCOM alone was 50% of it.', 'Banking shares did best, with an average gain of 2.00%. Manufacturing & Allied shares did worst, down 1.00%.']);
+assert.equal(M.story(S).every((x) => x.ref), true);
+assert.deepEqual(M.story({ ...S, day: '2026-12-30', open: true }).map((x) => x.text), ['So far 3 shares are up, 3 are down and 1 has not moved.', 'Banking shares are doing best, with an average gain of 2.00%. Manufacturing & Allied shares are doing worst, down 1.00%.']); // yesterday's index and turnover stay out
+assert.deepEqual(M.story({ rows: [], day }), []);
+assert.match(M.story({ ...S, market: { asOf: day, turnover: 122e6, usual: 120e6 } })[2].text, /^KES 122 m changed hands, about as much as on a normal day\./);
+assert.match(M.story({ ...S, index: { ...S.index, h: [106, 103, 105, 104], pct: -1 } })[0].text, /^The NASI closed lower/);
+
+// ---- the days ahead
+const F = { tbills: { latest: [{ tenor: 91, date: '2026-12-28', issue: '2,714' }] }, auctions: [{ type: 'switch', saleEnd: '2027-01-11', issues: ['FXD1/2018/015'] }, { type: 'primary', saleEnd: '2027-01-05', issues: ['FXD1/2027/010'] }, { type: 'primary', saleEnd: '2027-01-05', status: 'result', issues: ['X'] }] };
+const acts = [{ s: 'KPLC', k: 'dividend', amt: 1.2, cur: 'KES', type: 'Final', books: '2026-11-27', pay: '2026-12-31' }, { s: 'IMH', k: 'dividend', amt: 1.75, cur: 'KES', type: 'Interim', books: '2026-12-15', pay: '2027-01-14' }, { s: 'AAA', k: 'bonus', books: '2027-01-04' }];
+const ahead = M.ahead({ today: '2026-12-30', days: 14, actions: acts, results: [{ s: 'BAT', k: 'fy', d: '2027-01-08' }], fixed: F, bills: () => [{ sale: '2026-12-31' }, { sale: '2027-01-07' }, { sale: '2027-01-14' }], holiday: (k) => (k === '2027-01-01' ? "New Year's Day" : null), name: (x) => x });
+assert.deepEqual(ahead.map((x) => `${x.d} ${x.text}`), ['2026-12-31 KPLC pays its final dividend of KES 1.20 a share', '2026-12-31 T-bill auction', "2027-01-01 NSE closed for New Year's Day", '2027-01-04 AAA closes its books for a bonus issue', '2027-01-05 Bond sale closes: FXD1/2027/010', '2027-01-07 T-bill auction', '2027-01-08 BAT results expected, going by last year', '2027-01-11 Bond switch closes: FXD1/2018/015']);
+assert.equal(ahead[0].ref, 'stock:KPLC'); assert.equal(ahead[1].to, 'fixed'); assert.deepEqual(M.ahead({ today: '2026-12-30' }), []);
+
+// ---- the data health page: what is late, by the rhythm of each source
+const now = Date.parse('2026-12-29T21:30:00Z'); const iso = (h) => new Date(now - h * 3600e3).toISOString(); const holi = (k) => (['2026-12-25', '2026-12-26', '2027-01-01'].includes(k) ? 'x' : null);
+const D = { generatedAt: iso(0.1), historyIndex: { last: '2026-12-29' }, disclosures: { checkedAt: iso(2) }, soon: {}, sections: {
+  equities: { asOf: '2026-12-29 15:00:00 EAT', feedAsOf: '2026-12-24 12:59:00 EAT', fundamentalsDates: { pe: '2026-12-29', mc: '2026-12-29' }, rows: [{ s: 'A' }, { s: 'B', mc: 1 }] }, market: { asOf: '2026-12-29' }, indices: { rows: [{ name: 'NASI', asOf: '2026-12-29' }] },
+  macro: { indicatorsUpdatedAt: iso(1), cbkFx: { asOf: '2026-12-24' } }, fixedIncome: { tbills: { latest: [{ date: '2026-12-28' }] }, auctionsUpdatedAt: iso(1), trades: { to: '2026-12-16' } }, global: { updatedAt: iso(0.5) }, world: { updatedAt: iso(9) }, commodities: { updatedAt: iso(0.5) }, crypto: { updatedAt: iso(0.5) }, fx: { updatedAt: iso(0.5) } } };
+const H = (d, t = now) => Object.fromEntries(M.health(d, { now: t, holiday: holi, news: { fetchedAt: iso(1) } }).map((x) => [x.id, x.late]));
+assert.deepEqual(H(D), { feed: true, closes: false, indices: false, history: false, ratios: false, shilling: true, bills: false, auctions: false, trades: false, cbk: false, company: false, world: true, global: false, commodities: false, fx: false, crypto: false, news: false });
+assert.equal(H({ ...D, sections: { ...D.sections, equities: { ...D.sections.equities, feedAsOf: '2026-12-29 14:59:00 EAT' } } }).feed, false);
+assert.equal(H({ ...D, sections: { ...D.sections, macro: { cbkFx: { asOf: '2026-12-24' } } } }, Date.parse('2026-12-28T18:00:00Z')).shilling, false); // the 25th was a holiday, the 26th and 27th a weekend
+assert.equal(H({ ...D, sections: { ...D.sections, market: { asOf: '2026-12-28' } } }, Date.parse('2026-12-29T14:00:00Z')).closes, false); // the list comes out in the evening
+assert.equal(H({ ...D, sections: { ...D.sections, market: undefined } }).closes, true); assert.ok(M.health({ sections: {} }, { now }).every((x) => x.late));
 console.log('market: ok');

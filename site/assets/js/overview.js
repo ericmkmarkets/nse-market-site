@@ -360,6 +360,7 @@
     if (H.day || H.rows.length < 2) return []; const out = []; const z = H.rows[H.rows.length - 1]; const yr = H.rows.filter((r) => r.t >= ms(back(isoOf(z.t), 12))); const hasYear = z.t - H.rows[0].t > 350 * 864e5;
     if (hasYear && !H.indexed) { const c = yr.map((r) => r.c); out.push(stat('52-week high', val(M, Math.max(...c))), stat('52-week low', val(M, Math.min(...c)))); }
     const v = H.rows.filter((r) => isNum(r.v)).slice(-30); if (v.length >= 20 && z.t - v[0].t < 120 * 864e5) { out.push(stat('Average daily volume', big(mean(v.map((r) => r.v))))); if (full) out.push(stat('Average daily value', big(mean(v.map((r) => r.v * r.c)), 'KES '))); }
+    if (M.kind === 'stock' && window.MPMarket) { const tv = (data().sections?.equities?.rows || []).find((r) => `stock:${r.s}` === M.ref || r.s === M.id)?.tv; const t = MPMarket.sellText(MPMarket.sellDays(1e5, tv)); if (t) out.push(stat('To sell KES 100,000', t)); }
     if (full && !M.rate) {
       // shares: from weekly moves, as in the Risk section (many do not trade every day)
       const s = M.kind === 'stock' && window.MPMetrics ? ((R) => MPMetrics.volatility(R.map((r) => r.d), R.map((r) => r.c), H.k))(H.rows.filter((r) => !H.bad?.includes(r.d))) : volatility(H.rows, M.year || 252); if (isNum(s)) out.push(stat('Volatility, 1 year', `${nf(s, 1)}%`));

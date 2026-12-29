@@ -558,6 +558,16 @@
     flows.push({ t: 1, a: v });
     return { vals, end: v, profit: v + out - inn, pct: moneyReturn(flows) };
   }
+  /* A yearly rate that changes over time as an index of closes, one for every day: what a shilling left in it becomes.
+     `keep`: the part of the interest left after tax. `term`: days until the interest is added (91 for T-bills); none: a rate that is already compounded, like inflation. */
+  function rateIndex(file, { keep = 1, term = 0, to = isoToday() } = {}) {
+    const out = new Map(); const { d = [], c = [] } = file || {}; let v = 1;
+    for (let i = 0; i < d.length && d[i] <= to; i++) {
+      const r = c[i] / 100 * keep; const f = !isNum(c[i]) ? 1 : term ? Math.pow(1 + r * term / 365, 1 / term) : Math.pow(1 + r, 1 / 365); const end = i + 1 < d.length ? d[i + 1] : addDay(to);
+      for (let x = d[i]; x < end && x <= to; x = addDay(x)) { out.set(x, v); v *= f; }
+    }
+    return out;
+  }
   /* Portfolio against the index over the usual periods. Under a year: the return over the period; longer: a year. */
   function versus(ser, closes) {
     if (!ser.length || !closes?.size) return [];
@@ -587,6 +597,6 @@
       ? { code: 'expired', text: 'That link has expired or was already used. If you have opened one before, just sign in. If not, type your email and send yourself a new link.' }
       : { code: 'other', text: 'That link did not work. Try to sign in, or type your email and send yourself a new link.' };
   }
-  const API = { linkProblem, BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, withRefs, exportCsv, kesRate, quoteMap, weekday, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  const API = { linkProblem, BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, withRefs, exportCsv, kesRate, quoteMap, weekday, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, rateIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
   root.PFCore = API; if (typeof module === 'object' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
