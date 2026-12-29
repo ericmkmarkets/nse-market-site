@@ -244,7 +244,7 @@
   // the photograph behind the page title: the next one fades in over the last once it has loaded
   function setBanner(name) {
     const box = $('#banner'); if (!box || box.dataset.name === name) return; box.dataset.name = name;
-    const src = photo(name, innerWidth * Math.min(2, devicePixelRatio || 1) > 900 ? 1600 : 800); const pre = new Image();
+    const src = photo(name, innerWidth * Math.min(2, devicePixelRatio || 1) > 900 ? 1600 : 800); const pre = new Image(); pre.fetchPriority = 'high';
     pre.onload = () => {
       if (box.dataset.name !== name) return;
       const el = h('i', { style: `--img:url("${pre.src}")` }); const old = [...box.children]; box.append(el);
@@ -254,12 +254,12 @@
     pre.src = src;
   }
 
-  let shown = null;
+  let shown = null; const due = new Map(); // due: section -> data it has not drawn yet
   function showView(id, { push = false } = {}) {
     if (!SECTIONS.some((s) => s.id === id)) id = HOME;
     document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('open', s.id === id));
     document.querySelectorAll('a[data-target]').forEach((a) => { const on = a.dataset.target === id; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    const was = shown; shown = id; document.body.dataset.view = id;
+    const was = shown; shown = id; document.body.dataset.view = id; drawDue(id);
     setBanner(SECTIONS.find((s) => s.id === id).img);
     if (was && was !== id) window.MPMotion?.view();
     if (push) {
@@ -333,7 +333,7 @@
     ].filter(Boolean);
     const wrap = $('#kpis');
     const firstDraw = wrap.children.length !== kpis.length || !!wrap.querySelector('.wait');
-    if (firstDraw) wrap.innerHTML = kpis.map((k) => `<a class="kpi" href="#${k.to}" data-target="${k.to}" data-hue="${k.hue}"${k.img ? ` style="--img:url(${new URL(photo(k.img, 800), document.baseURI)})"` : ''}><span class="k-name"></span><span class="k-body"><span class="k-val"></span><span class="k-chg"></span><span class="k-asof"></span><span class="k-spark"></span></span></a>`).join('');
+    if (firstDraw) wrap.innerHTML = kpis.map((k) => `<a class="kpi" href="#${k.to}" data-target="${k.to}" data-hue="${k.hue}"${k.img ? ` style="--img:url(${new URL(photo(k.img, innerWidth <= 600 ? 400 : 800), document.baseURI)})"` : ''}><span class="k-name"></span><span class="k-body"><span class="k-val"></span><span class="k-chg"></span><span class="k-asof"></span><span class="k-spark"></span></span></a>`).join('');
     kpis.forEach((k, i) => {
       const el = wrap.children[i]; el.dataset.ov = k.ov;
       el.querySelector('.k-name').textContent = k.name;
@@ -400,7 +400,7 @@
       const list = rows.filter(match);
       if (eqState.view === 'heat') { const known = new Set(rows.map((r) => r.s)); view.innerHTML = heatmap([...list, ...(S.suspended || []).filter((r) => !known.has(r.s) && match(r))], new Set((S.suspended || []).map((r) => r.s))); view.classList.remove('in'); observe(view); return; }
       if (eqState.view === 'perf' && window.MPRisk) {
-        MPRisk.performance(d, list, riskTools).then((html) => { if (eqState.view === 'perf') { view.innerHTML = html; view.classList.add('in'); } }, () => { view.innerHTML = '<div class="empty">The price history could not be loaded.</div>'; });
+        const show = () => MPRisk.performance(d, list, riskTools).then((html) => { if (eqState.view === 'perf') { view.innerHTML = html; view.classList.add('in'); } }, () => { if (eqState.view === 'perf') MPRetry(view, 'The price history could not be loaded. Check the connection.', show); }); show();
         return;
       }
       const cols = [['s', 'Ticker', 'l'], ['sec', 'Sector', 'l hide-sm'], ['p', 'Price'], ['c', 'Chg', 'hide-sm'], ['pct', '% Chg', '', 'desc'], ['h', `${(S.histDates || []).length || ''}D trend`, 'hide-sm nosort'], ['mc', 'Mkt cap', 'hide-sm'], ['pe', 'P/E', 'hide-sm'], ['dy', 'Div yld', 'hide-sm']];
@@ -733,6 +733,7 @@
       s.src = `${url}${url.includes('?') ? '&' : '?'}callback=${cb}`; document.head.append(s);
     });
   }
+  const web = (u) => (/^https?:\/\//i.test(u || '') ? u : ''); // what a feed calls a link must be a web address
   async function feed(params) {
     const url = `${CFG.feedUrl}?${params}&t=${Date.now()}`;
     try { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return await r.json(); }
@@ -816,7 +817,7 @@
     const el = document.querySelector('#news [data-body]'); if (!el || !news?.items) return;
     const cats = ['All', ...new Set(news.items.map((x) => x.cat).filter(Boolean))];
     if (!cats.includes(newsState.cat)) newsState.cat = 'All';
-    const bar = el.querySelector('.news-cats');
+    const bar = el.querySelector('.news-cats'); if (!bar) return; // drawn when the section is opened
     bar.innerHTML = cats.map((c) => `<button class="pill-btn ${c === newsState.cat ? 'on' : ''}" aria-pressed="${c === newsState.cat}" data-cat="${esc(c)}">${esc(c)}</button>`).join(' ');
     bar.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { newsState.cat = b.dataset.cat; drawNews(); }));
     const f = new Date(news.fetchedAt);
@@ -829,9 +830,10 @@
     const used = {}; const stock = (x) => { const p = NEWS_PHOTOS[x.cat] || NEWS_PHOTOS['Kenya business']; const n = used[x.cat] = (used[x.cat] ?? -1) + 1; return `<img class="ni" src="${photo(p[n % p.length], 400)}" alt="" loading="lazy">`; };
     grid.innerHTML = list.map((x, i) => {
       const pub = x.published ? new Date(x.published) : null;
-      return `<a class="news-card" style="--i:${i}" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">
-        <span class="nb"><h2>${esc(x.title)}</h2>${x.summary ? `<p>${esc(x.summary.length > 160 ? x.summary.slice(0, 157) + '…' : x.summary)}</p>` : ''}<span class="nmeta"><b>${esc(x.source || '')}</b><span>${esc(x.cat || 'Markets')}</span><span>${pub && !isNaN(pub) ? ago(pub) : ''}</span></span></span>${x.image ? `<img class="ni" src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : stock(x)}</a>`;
+      return `<a class="news-card" style="--i:${i}" href="${esc(web(x.link) || '#news')}" target="_blank" rel="noopener noreferrer">
+        <span class="nb"><h2>${esc(x.title)}</h2>${x.summary ? `<p>${esc(x.summary.length > 160 ? x.summary.slice(0, 157) + '…' : x.summary)}</p>` : ''}<span class="nmeta"><b>${esc(x.source || '')}</b><span>${esc(x.cat || 'Markets')}</span><span>${pub && !isNaN(pub) ? ago(pub) : ''}</span></span></span>${web(x.image) ? `<img class="ni" src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : stock(x)}</a>`;
     }).join('') || '<div class="empty">No stories in this category.</div>';
+    grid.querySelectorAll('img[referrerpolicy]').forEach((i) => i.addEventListener('error', () => i.remove()));
     grid.classList.remove('in'); observe(grid);
   }
 
@@ -925,15 +927,18 @@
 
   // ---------- load loop ----------
   let lastGen = null;
+  // Only the section on screen is drawn; the others wait with their newest data until they are opened.
+  function drawDue(id) {
+    const s = SECTIONS.find((x) => x.id === id), d = due.get(id); if (!s || !d) return; due.delete(id);
+    const body = document.querySelector(`#${id} [data-body]`);
+    try { s.render(body, d); } catch (e) { console.error(id, e); body.innerHTML = '<div class="empty">Could not draw this section.</div>'; }
+  }
   function render(d, { live = false } = {}) {
     d.sections ||= {};
     clockStatus = d.status || null;
     renderHero(d); 
-    for (const s of SECTIONS) {
-      if (live && !['equities', 'indices', 'sectors', 'macro'].includes(s.id)) continue;
-      const body = document.querySelector(`#${s.id} [data-body]`);
-      try { s.render(body, d); } catch (e) { console.error(s.id, e); body.innerHTML = `<div class="empty">Could not draw this section.</div>`; }
-    }
+    for (const s of SECTIONS) if (!live || ['equities', 'indices', 'sectors', 'macro'].includes(s.id)) due.set(s.id, d);
+    drawDue(shown);
     tickClock();
     window.MP_LAST = d;
     try { window.dispatchEvent(new CustomEvent('mp:data', { detail: d })); } catch (e) { console.error(e); }
@@ -945,7 +950,7 @@
       if (!r.ok) throw new Error(r.status);
       d = await r.json();
     } catch (e) {
-      if (first) { $('#stampSub').textContent = 'Could not load data yet. Retrying every minute.'; document.querySelectorAll('[data-body]').forEach((b) => (b.innerHTML = '<div class="empty">No data yet.</div>')); loaded(); }
+      if (first) { $('#stampSub').textContent = 'Could not load data yet. Retrying every minute.'; document.querySelectorAll('[data-body]').forEach((b) => MPRetry(b, 'The figures have not arrived. Check the connection.', () => load(true))); loaded(); }
       return;
     }
     if (d.generatedAt === lastGen) { renderHero(merged()); return; }

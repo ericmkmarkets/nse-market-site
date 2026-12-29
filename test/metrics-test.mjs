@@ -10,6 +10,7 @@ const divs = M.dividends([{ s: 'FLAT', k: 'dividend', type: 'Final', amt: 5, cur
 const H = M.build({ levels, index, bill, divs });
 near(H.risk('SAME', 1).beta, 1, 1e-9); near(H.risk('TWICE', 3).beta, 2, 1e-9); near(H.risk('TWICE', 5).vol, 2 * H.risk('SAME', 5).vol, 1e-9); near(H.risk('TWICE', 1).fit, 1, 1e-9);
 near(H.risk(null, 1).vol, H.risk('SAME', 1).vol, 1e-9); assert.equal(H.risk('NEW', 3), null); assert.ok(H.risk('NEW', 1)); assert.equal(H.risk('NOPE', 1), null);
+{ const x = H.risk('FLAT', 1); assert.equal(x.thin, true); assert.equal(x.beta, null); assert.equal(x.sharpe, null); assert.equal(H.risk('SAME', 1).thin, false); assert.equal(H.risk(null, 1).thin, false); } // too few trades to measure
 const f = H.risk('FLAT', 1); near(f.ret, 10, 0.3); near(f.priceRet, 0, 1e-9); assert.equal(f.traded, 0); near(f.vol, 0, 1e-9); // one dividend of 5 on 50, counted once
 near(H.risk('LUMP', 5).fall, -50, 1e-9); near(H.risk('SAME', 1).rf, 8, 1e-9);
 // Sharpe by hand

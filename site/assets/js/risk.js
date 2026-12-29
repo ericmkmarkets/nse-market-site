@@ -36,13 +36,14 @@ window.MPRisk = (() => {
     T = tools; const box = el.closest('.sec'); el._d = d;
     const go = async () => {
       const D = el._d; if (!D.sections.equities?.rows?.length) return;
-      let H; try { H = await metrics(D); } catch (e) { console.error(e); if (!drawn.has(el)) el.innerHTML = '<div class="empty">The price history could not be loaded. Check the connection and open the section again.</div>'; return; }
+      let H; try { H = await metrics(D); } catch (e) { console.error(e); if (!drawn.has(el)) window.MPRetry(el, 'The price history could not be loaded. Check the connection.', go); return; }
       if (drawn.get(el) === made?.key) return; drawn.set(el, made?.key); draw(el, D, H);
     };
     if (box?.classList.contains('open')) return go();
     if (el.dataset.wait) return; el.dataset.wait = '1';
     new MutationObserver((_, o) => { if (box.classList.contains('open')) { o.disconnect(); delete el.dataset.wait; go(); } }).observe(box, { attributes: true, attributeFilter: ['class'] });
   }
+  const few = (r, k) => (r?.thin ? '<span class="muted small" title="The price moved in fewer than one week in four, too seldom to measure this">Too few trades</span>' : n2(r?.[k]));
   const who = (s) => `<span class="symcell" title="${T.esc(T.coName(s))}">${T.logo(s, 22)}${T.esc(s)}</span>`;
   const seg = (name, now, opts, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([k, t]) => `<button type="button" data-${name}="${k}" class="${String(k) === String(now) ? 'on' : ''}" aria-pressed="${String(k) === String(now)}">${t}</button>`).join('')}</div>`;
   const YEARS = [[1, '1 year'], [3, '3 years'], [5, '5 years']];
@@ -80,7 +81,7 @@ window.MPRisk = (() => {
       const W = Math.round(Math.max(300, Math.min(1100, out.clientWidth || 720)));
       out.innerHTML = `<div class="chart-card rk-card"><h2>Return against risk, ${T.prettyDate(base.from)} to ${T.prettyDate(base.to)}</h2><div class="hlegend"><span class="hleg"><i class="dot" style="background:var(--c2)"></i>Shares, return a year with dividends</span><span class="hleg"><i class="rk-key"></i>NASI, the whole market, without dividends</span></div>${rows.length ? scatter(rows, base, W) : ''}</div>
       <div class="chart-card"><h2>Risk measures</h2><div class="table-wrap"><table class="data rk-table"><thead><tr><th class="l" scope="col">Stock</th><th scope="col" data-tx-default="desc">Return a year</th><th scope="col">Volatility</th><th scope="col">Beta</th><th class="hide-sm" scope="col">Largest fall</th><th scope="col">Sharpe</th><th class="hide-sm" scope="col">Weeks the price moved</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr${T.ov(`stock:${r.s}`)}><td class="sym l" data-sort="${T.esc(r.s)}">${who(r.s)}</td><td class="${tone(r.ret)}"${sort(r.ret)}>${signed(r.ret)}</td><td${sort(r.vol)}>${pc(r.vol)}</td><td${sort(r.beta)}>${n2(r.beta)}</td><td class="hide-sm"${sort(r.fall)}>${pc(r.fall)}</td><td${sort(r.sharpe)}>${n2(r.sharpe)}</td><td class="hide-sm"${sort(r.traded)}>${pc(r.traded, 0)}</td></tr>`).join('') || '<tr><td colspan="7" class="l muted">No share here has traded for the whole period.</td></tr>'}</tbody></table></div>
+      ${rows.map((r) => `<tr${T.ov(`stock:${r.s}`)}><td class="sym l" data-sort="${T.esc(r.s)}">${who(r.s)}</td><td class="${tone(r.ret)}"${sort(r.ret)}>${signed(r.ret)}</td><td${sort(r.vol)}>${pc(r.vol)}</td><td${sort(r.beta)}>${few(r, 'beta')}</td><td class="hide-sm"${sort(r.fall)}>${pc(r.fall)}</td><td${sort(r.sharpe)}>${few(r, 'sharpe')}</td><td class="hide-sm"${sort(r.traded)}>${pc(r.traded, 0)}</td></tr>`).join('') || '<tr><td colspan="7" class="l muted">No share here has traded for the whole period.</td></tr>'}</tbody></table></div>
       <p class="muted small">NASI: ${signed(base.ret)} a year, volatility ${pc(base.vol)}, largest fall ${pc(base.fall)}. A 91-day T-bill paid ${pc(base.rf)} on average.${rows.length < eq.rows.length && !R.sec ? ` ${eq.rows.length - rows.length} shares listed after the start are left out.` : ''}</p></div>`;
     };
     paint();
@@ -123,7 +124,7 @@ window.MPRisk = (() => {
       ${!p.length ? '<div class="empty">Tick up to four shares in the list above.</div>' : `${L ? T.lineChart({ dates: L.dates, series: L.series, label: `Change in value of ${p.join(', ')}, dividends included` }) : ''}${since}
       <div class="table-wrap"><table class="data no-tx sc-side"><thead><tr><th class="l" scope="col">Measure</th>${p.map((s) => `<th scope="col">${T.esc(s)}</th>`).join('')}</tr></thead><tbody>
       ${line('Sector', (s) => T.esc(by[s]?.sec || '—'))}${line('Price', (s) => (isNum(by[s]?.p) ? nf(by[s].p, 2) : '—'))}${line('Market cap', (s) => T.big(by[s]?.mc))}${line('Dividend yield', (s) => (by[s]?.dy > 0 ? pc(by[s].dy) : '—'))}
-      ${line('Return a year', (s, i) => `<span class="${tone(K[i]?.ret)}">${signed(K[i]?.ret)}</span>`, 'with dividends')}${line('Price only, a year', (s, i) => signed(K[i]?.priceRet))}${line('Volatility', (s, i) => pc(K[i]?.vol))}${line('Beta', (s, i) => n2(K[i]?.beta))}${line('Largest fall', (s, i) => pc(K[i]?.fall))}${line('Sharpe', (s, i) => n2(K[i]?.sharpe))}
+      ${line('Return a year', (s, i) => `<span class="${tone(K[i]?.ret)}">${signed(K[i]?.ret)}</span>`, 'with dividends')}${line('Price only, a year', (s, i) => signed(K[i]?.priceRet))}${line('Volatility', (s, i) => pc(K[i]?.vol))}${line('Beta', (s, i) => few(K[i], 'beta'))}${line('Largest fall', (s, i) => pc(K[i]?.fall))}${line('Sharpe', (s, i) => few(K[i], 'sharpe'))}
       ${line('12-month low and high', (s, i) => (g[i] ? `${nf(g[i].lo, 2)} to ${nf(g[i].hi, 2)}` : '—'), 'closing prices')}${line('Weeks the price moved', (s, i) => pc(K[i]?.traded, 0))}</tbody></table></div>`}`;
     };
     paintList(); paintCmp();

@@ -8,6 +8,7 @@
 // day; otherwise the previous files are copied from the live site.
 // With the price history store (scripts/vault.mjs) connected, the past comes from there and the sheet only adds its latest days.
 
+import { pool } from './recent.mjs';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { STOCK_TABS } from './vault.mjs';
@@ -77,10 +78,7 @@ export async function buildHistory({ gviz, readColA, cellText, cellNum, colLette
       if (!prev?.symbols?.length || !accept(prev)) return null;
       await mkdir(outDir, { recursive: true });
       await writeFile(join(outDir, 'index.json'), JSON.stringify(prev));
-      for (const x of prev.symbols) {
-        const f = await getJSON(`${pagesUrl}/data/history/${encodeURIComponent(x.s)}.json?v=${prev.last}`, { timeout: 15000 });
-        await writeFile(join(outDir, `${x.s}.json`), JSON.stringify(f));
-      }
+      await pool(prev.symbols, 12, async (x) => writeFile(join(outDir, `${x.s}.json`), JSON.stringify(await getJSON(`${pagesUrl}/data/history/${encodeURIComponent(x.s)}.json?v=${prev.last}`, { timeout: 15000 }))));
       log(`history ${why} (${prev.first}..${prev.last}); carried forward ${prev.symbols.length} files`);
       return prev;
     } catch { return null; }
