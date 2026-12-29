@@ -1,5 +1,5 @@
 /**
- * OfficialClose.gs - v1.1 (23 Dec 2026: Indicators rebuilt after corrections)
+ * OfficialClose.gs - v1.2 (29 Dec 2026: adds a trading day the 15:20 archive missed; v1.1 rebuilt Indicators after corrections)
  * Official NSE closing data for the "Live NSE Data v1" workbook.
  *
  * WHY   DigiTrader shows the LAST TRADE. The official NSE close is the day's volume-weighted average price
@@ -8,6 +8,7 @@
  *       robot reads that list and saves the numbers in OFF_CFG.URL; this file brings them into the workbook.
  * WHAT  - offSync        : corrects Hist_Price, Hist_Volume and Hist_ChangePct for every day the lists cover
  *                          (from 10 Dec 2026), hourly on weekdays. Only cells that differ are changed.
+ *                          A day with no column at all (login locked, 28 and 29 Dec 2026) gets one, in date order.
  *       - offDay_(key)   : official day record for the PDF report (NSE_Market_PDF_Report.gs v6.4).
  *       - offRetryPdf    : tries the daily PDF again every 10 minutes while the list is not out yet.
  *       - trading hours  : from 4 Jan 2027 the NSE closes at 16:00; close, archive and labels move one hour.
@@ -45,11 +46,16 @@ function offDays_() { return Object.keys(offStore_().days).filter(function (d) {
 function offSync() {
   var n = nowEAT_(), days = offDays_();
   if (!days.length) return 'no official days yet';
+  var ended = days.filter(function (d) { return d < n.key || n.mins >= 18 * 60 + 5; }), added = [];   // the script's own archive may still run until 18:00
   var out = [
-    offFix_(CFG.SHEETS.HP, days, function (r) { return r[0]; }, 0.0001),
-    offFix_(CFG.SHEETS.HV, days, function (r) { return typeof r[4] === 'number' ? r[4] : null; }, 0.5),
-    offFix_(CFG.SHEETS.HC, days, function (r) { return r[0] > 0 && r[1] > 0 ? r[0] / r[1] - 1 : null; }, 0.000001)
-  ];
+    [CFG.SHEETS.HP, function (r) { return r[0]; }, 0.0001],
+    [CFG.SHEETS.HV, function (r) { return typeof r[4] === 'number' ? r[4] : null; }, 0.5],
+    [CFG.SHEETS.HC, function (r) { return r[0] > 0 && r[1] > 0 ? r[0] / r[1] - 1 : null; }, 0.000001]
+  ].map(function (x) {
+    offAdd_(x[0], ended).forEach(function (d) { if (added.indexOf(d) < 0) added.push(d); });
+    return offFix_(x[0], days, x[1], x[2]);                                // fills the new columns too
+  });
+  if (added.length) log_('INFO', 'Trading days missing from the history sheets, added from the NSE price lists: ' + added.join(', '));
   var total = out.reduce(function (s, x) { return s + x.cells; }, 0);
   var msg = 'Official closes ' + days[0] + ' to ' + days[days.length - 1] + ': ' + out.map(function (x) { return x.name + ' ' + x.cells; }).join(', ') + ' cells corrected.';
   if (total) {
@@ -58,6 +64,22 @@ function offSync() {
     try { if (typeof upgRefreshIndicators === 'function') upgRefreshIndicators(); } catch (e) { log_('WARN', 'Indicators after official closes: ' + e.message); }
   }
   return msg;
+}
+/** Gives every day in `days` that has no column an empty dated one, in date order. Returns the days added. */
+function offAdd_(name, days) {
+  var sh = ss_().getSheetByName(name), added = []; if (!sh) return added;
+  var lc = sh.getLastColumn(); if (sh.getLastRow() < 2 || lc < 4 || String(sh.getRange(1, 2).getValue()).trim() !== 'Latest historical value') return added;
+  var hdr = sh.getRange(1, 4, 1, lc - 3).getValues()[0]; if (!hdr.every(function (h) { return h instanceof Date; })) return added;
+  var keys = hdr.map(function (h) { return Utilities.formatDate(h, 'Africa/Nairobi', 'yyyy-MM-dd'); });
+  days.slice().sort().forEach(function (d) {
+    if (keys.indexOf(d) >= 0 || d < keys[0]) return;
+    var i = keys.length; while (i > 0 && keys[i - 1] > d) i--;             // goes after keys[i - 1], whose format it takes
+    sh.insertColumnAfter(i + 3);
+    sh.getRange(1, i + 3, sh.getLastRow(), 1).copyFormatToRange(sh, i + 4, i + 4, 1, sh.getLastRow());
+    sh.getRange(1, i + 4).setValue(Utilities.parseDate(d, 'Africa/Nairobi', 'yyyy-MM-dd'));
+    keys.splice(i, 0, d); added.push(d);
+  });
+  return added;
 }
 function offFix_(name, days, pick, tol) {
   var res = { name: name, cells: 0 }, sh = ss_().getSheetByName(name); if (!sh) return res;
