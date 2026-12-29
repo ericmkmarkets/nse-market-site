@@ -59,10 +59,9 @@ const MKT_CFG = {
     ['Agriculture', 'Cotton', 'CT=F', 'lb', '']
   ],
   // used when CoinGecko is unavailable and before its first success: [CoinGecko id, symbol, name]
-  CRYPTO_DEFAULT: [['bitcoin', 'BTC', 'Bitcoin'], ['ethereum', 'ETH', 'Ethereum'], ['tether', 'USDT', 'Tether'], ['ripple', 'XRP', 'XRP'],
-    ['binancecoin', 'BNB', 'BNB'], ['solana', 'SOL', 'Solana'], ['usd-coin', 'USDC', 'USDC'], ['tron', 'TRX', 'TRON'], ['dogecoin', 'DOGE', 'Dogecoin'],
-    ['cardano', 'ADA', 'Cardano'], ['chainlink', 'LINK', 'Chainlink'], ['stellar', 'XLM', 'Stellar'], ['avalanche-2', 'AVAX', 'Avalanche'],
-    ['litecoin', 'LTC', 'Litecoin'], ['bitcoin-cash', 'BCH', 'Bitcoin Cash']]
+  CRYPTO_DEFAULT: [['bitcoin', 'BTC', 'Bitcoin'], ['ethereum', 'ETH', 'Ethereum'], ['tether', 'USDT', 'Tether'], ['usd-coin', 'USDC', 'USDC'],
+    ['binancecoin', 'BNB', 'BNB'], ['ripple', 'XRP', 'XRP'], ['solana', 'SOL', 'Solana'], ['figure-heloc', 'FIGR_HELOC', 'Figure Heloc'], ['tron', 'TRX', 'TRON'],
+    ['hyperliquid', 'HYPE', 'Hyperliquid'], ['zcash', 'ZEC', 'Zcash'], ['leo-token', 'LEO', 'LEO Token'], ['usds', 'USDS', 'USDS'], ['dogecoin', 'DOGE', 'Dogecoin'], ['monero', 'XMR', 'Monero']]
 };
 const MKT_HDR = {
   COM: ['Group', 'Name', 'Symbol', 'Price', 'Change', 'Change %', '1W %', '1M %', 'YTD %', '1Y %', 'Prev Close', 'Day High', 'Day Low', 'Currency', 'Unit',
@@ -124,8 +123,11 @@ function mktRefresh(force) {
     let cg = mktCoinGecko_();
     if (!cg.ok) { const cl = mktCoinLore_(); if (cl.ok) { mktLog_('INFO', 'Mkt: CoinGecko ' + cg.err + ', using CoinLore'); cg = cl; } }   // CoinGecko often throttles Google's shared IPs
     const P = PropertiesService.getScriptProperties();
-    let list = cg.ok ? cg.rows.map(function (x) { return [x.id, String(x.symbol || '').toUpperCase(), x.name]; }) : JSON.parse(P.getProperty('MKT_CG_LIST') || 'null') || MKT_CFG.CRYPTO_DEFAULT;
-    if (cg.ok) P.setProperty('MKT_CG_LIST', JSON.stringify(list));
+    // the coins shown are always CoinGecko's last top 15: CoinLore's own ranking counts wrapped copies (stETH, wstETH)
+    const own = cg.ok && cg.src === 'CoinGecko', oldC = mktReadTab_(ss, MKT_CFG.SHEETS.CRY, 'Symbol');
+    let list = own ? cg.rows.map(function (x) { return [x.id, String(x.symbol || '').toUpperCase(), x.name]; }) : JSON.parse(P.getProperty('MKT_COINS') || 'null') || MKT_CFG.CRYPTO_DEFAULT;
+    if (own) P.setProperty('MKT_COINS', JSON.stringify(list));
+    if (cg.ok && !own) cg.rows = mktMatchCoins_(list, cg.rows, oldC);
     const histTab = mktReadHistory_(ss);
     const needHist = force || P.getProperty('MKT_HIST_DAY') !== mktDay_(now) && Number(Utilities.formatDate(now, MKT_CFG.TZ, 'H')) >= MKT_CFG.HIST_HOUR;
     let ycry = {};
@@ -141,9 +143,21 @@ function mktRefresh(force) {
       const pts = (q && q.daily && q.daily.length ? q.daily : (histTab[sym] || []));
       let v = NaN; pts.forEach(function (p) { if (p[0] < y + '-01-01') v = p[1]; }); return v;
     };
+    const yahooRow = function (x, i) {                             // a coin with no CoinGecko or CoinLore price: Yahoo, else its last row
+      const q = ycry[x[1] + '-USD'];
+      if (q && q.ok) {
+        const kes = usdkes ? q.price * usdkes : '', o = oldC[x[1]] || [];
+        return [i + 1, x[2], x[1], q.price, mktPct_(q.price, q.prev), mktPct_(q.price, q.w1), mktPct_(q.price, q.m1), mktPct_(q.price, ytdRef(x[1])), mktPct_(q.price, q.y1),
+          o[9] || '', o[10] || '', mktN_(q.high), mktN_(q.low), o[13] || '', mktPct_(q.price, Number(o[13])), kes === '' ? '' : mktR_(kes, 2), o[16] || '', q.time ? mktFmt_(q.time) : '', mktStatus_(q.time, now),
+          'Yahoo Finance (CoinGecko unavailable)', stamp, (q.spark || []).slice(-8).join(',')];
+      }
+      const o = oldC[x[1]]; if (o) { o[18] = 'Stale'; return o; }
+      return null;
+    };
     let cryRows;
     if (cg.ok) {
-      cryRows = cg.rows.map(function (x) {
+      cryRows = cg.rows.map(function (x, i) {
+        if (x.missing) return yahooRow(list[i], i);
         const sym = String(x.symbol || '').toUpperCase(), yq = ycry[sym + '-USD'];
         let sp = ((x.sparkline_in_7d || {}).price || []).filter(function (v, i, a) { return i % 4 === 0 || i === a.length - 1; });
         if (!sp.length && yq && yq.ok) {                             // CoinLore has no history: 7-day line, 30D, 1Y and day range from Yahoo daily
@@ -158,19 +172,9 @@ function mktRefresh(force) {
           kes === '' ? '' : mktR_(kes, 2), mktN_(x.circulating_supply), mktFmt_(t), mktStatus_(t, now), cg.src || 'CoinGecko', stamp, sp.map(function (v) { return mktR_(v, mktDp_(v)); }).join(',')];
       });
     } else {
-      const oldC = mktReadTab_(ss, MKT_CFG.SHEETS.CRY, 'Symbol');
-      cryRows = list.map(function (x, i) {
-        const q = ycry[x[1] + '-USD'];
-        if (q && q.ok) {
-          const kes = usdkes ? q.price * usdkes : '', o = oldC[x[1]] || [];
-          return [i + 1, x[2], x[1], q.price, mktPct_(q.price, q.prev), mktPct_(q.price, q.w1), mktPct_(q.price, q.m1), mktPct_(q.price, ytdRef(x[1])), mktPct_(q.price, q.y1),
-            o[9] || '', o[10] || '', mktN_(q.high), mktN_(q.low), o[13] || '', '', kes === '' ? '' : mktR_(kes, 2), o[16] || '', q.time ? mktFmt_(q.time) : '', mktStatus_(q.time, now),
-            'Yahoo Finance (CoinGecko unavailable)', stamp, (q.spark || []).slice(-8).join(',')];
-        }
-        const o = oldC[x[1]]; if (o) { o[18] = 'Stale'; return o; }
-        return null;
-      }).filter(Boolean);
+      cryRows = list.map(yahooRow);
     }
+    cryRows = cryRows.filter(Boolean);
     if (cryRows.length) mktWrite_(ss, MKT_CFG.SHEETS.CRY, MKT_HDR.CRY, cryRows, { pct: [4, 5, 6, 7, 8, 14], text: [17, 18, 19, 20, 21], px: [3, 11, 12, 13, 15], big: [9, 10, 16] });
     out.push('crypto ' + cryRows.length + (cg.ok ? ' (' + cg.src + ')' : ' (fallback: ' + cg.err + ')'));
 
@@ -294,7 +298,7 @@ function mktCoinGecko_() {
 /** CoinLore (free, no key) mapped to CoinGecko's field names. No sparkline / 30D / 1Y / ATH (filled from Yahoo when possible). */
 function mktCoinLore_() {
   try {
-    const r = UrlFetchApp.fetch('https://api.coinlore.net/api/tickers/?start=0&limit=' + MKT_CFG.CRYPTO_TOP, { muteHttpExceptions: true, headers: { 'Accept': 'application/json', 'User-Agent': MKT_CFG.UA } });
+    const r = UrlFetchApp.fetch('https://api.coinlore.net/api/tickers/?start=0&limit=100', { muteHttpExceptions: true, headers: { 'Accept': 'application/json', 'User-Agent': MKT_CFG.UA } });
     if (r.getResponseCode() !== 200) return { ok: false, err: 'CoinLore HTTP ' + r.getResponseCode() };
     const j = JSON.parse(r.getContentText()), t = j.info && j.info.time ? new Date(j.info.time * 1000).toISOString() : '';
     const rows = (j.data || []).map(function (x) {
@@ -304,6 +308,17 @@ function mktCoinLore_() {
     }).filter(function (x) { return x.symbol && x.current_price > 0; });
     return rows.length ? { ok: true, rows: rows, src: 'CoinLore' } : { ok: false, err: 'CoinLore empty' };
   } catch (e) { return { ok: false, err: e.message }; }
+}
+
+/** Pure: CoinLore rows put in the order of our coin list; all-time high and supply stay as CoinGecko last gave them. */
+function mktMatchCoins_(list, rows, old) {
+  return list.map(function (c, i) {
+    const o = old[c[1]] || [], was = Number(o[3]);
+    const x = rows.filter(function (r) { return String(r.symbol).toUpperCase() === c[1] && !(was > 0 && Math.abs(r.current_price / was - 1) > 0.4); })[0];   // the same ticker can be another coin
+    if (!x) return { missing: true, symbol: c[1] };
+    const ath = Number(o[13]) > 0 ? Math.max(Number(o[13]), x.current_price) : '', sup = Number(o[16]) > 0 ? Number(o[16]) : x.circulating_supply;
+    return Object.assign({}, x, { id: c[0], name: c[2], market_cap_rank: i + 1, ath: ath, ath_change_percentage: ath ? mktPct_(x.current_price, ath) : '', circulating_supply: sup, market_cap: sup > 0 ? Math.round(sup * x.current_price) : x.market_cap });
+  });
 }
 
 /** NSE_Indices tab from the nse.co.ke home page ("Market Statistics Summary", end of day). Returns a short status. */
