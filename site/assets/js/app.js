@@ -396,7 +396,9 @@
       el.innerHTML = `
         <div data-upd></div>
         <div class="movers"></div>
+        <div data-away></div>
         <div class="brief" data-brief></div>
+        <p class="ex-share"><button type="button" class="pill-btn" data-share-day>Share the day as a picture</button></p>
         <div class="controls">
           <input class="input" type="search" placeholder="Search ticker or company…" aria-label="Search ticker or company">
           <select class="select" aria-label="Filter by sector"></select>
@@ -405,6 +407,7 @@
         <div class="eq-view"></div>`;
       el.querySelector('.input').addEventListener('input', (e) => { eqState.q = e.target.value.trim().toUpperCase(); drawEq(); });
       el.querySelector('.select').addEventListener('change', (e) => { eqState.sector = e.target.value; drawEq(); });
+      el.querySelector('[data-share-day]').addEventListener('click', (e) => sharePicture(e.currentTarget, () => { const m = marketDay(current); return MPExtra.shareDay({ ...m, open: nseSession(Date.now(), current.status || {}).state === 'open' && m.day === eatParts(Date.now()).key, when: prettyDate(m.day) }, (s) => coName(s) || s); }));
       el.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { eqState.view = b.dataset.v; el.querySelectorAll('.seg button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); drawEq(); }));
     }
     el.querySelector('[data-upd]').innerHTML = updLine(eqUpd, TIP.equities);
@@ -419,7 +422,7 @@
     const mv = (r) => `<div class="mover"${ov(`stock:${r.s}`)}><span class="bar" style="--w:${(Math.abs(r.pct) / maxAbs).toFixed(3)};width:100%;background:${r.pct >= 0 ? 'var(--up-bg)' : 'var(--down-bg)'}"></span><span class="symcell">${logo(r.s, 22)}<b>${esc(r.s)}</b></span><span class="nm" title="${esc(coName(r.s))}">${esc(coName(r.s) || r.sec)}</span><span class="px">${fmt(r.p)}</span><span class="pc ${cls(r.pct)}">${pct(r.pct)}</span></div>`;
     const movers = el.querySelector('.movers');
     movers.innerHTML = `<div class="mover-col"><h3>Top gainers</h3>${g.map(mv).join('') || '<div class="muted small">No gainers</div>'}</div><div class="mover-col"><h3>Top losers</h3>${l.map(mv).join('') || '<div class="muted small">No losers</div>'}</div>`;
-    observe(movers); brief(el.querySelector('[data-brief]'), d);
+    observe(movers); brief(el.querySelector('[data-brief]'), d); window.MPExtra?.away(el.querySelector('[data-away]'), d, marketDay(d).day, (s) => coName(s) || s);
 
     function drawEq() {
       const view = el.querySelector('.eq-view');
@@ -444,6 +447,11 @@
     drawEq();
     prevPrices = new Map(rows.map((r) => [r.s, r.p]));
   }
+
+  async function sharePicture(btn, make) {
+    btn.disabled = true; try { if (await make() === 'saved') toast('The picture is in your downloads'); } catch (e) { console.error(e); toast('The picture could not be made'); } btn.disabled = false;
+  }
+  window.MPShare = sharePicture;
 
   // under the movers: the day in a few sentences, the days ahead, and each share's push on the NASI (market.js works them out)
   function brief(box, d) {
@@ -724,11 +732,12 @@
     const B = F.bonds;
     html += curveCard(F);
     html += FX?.calculator(F, (d.sections.macro?.indicators || []).find((x) => x.key === 'inflation')?.value) || '';
+    html += window.MPExtra?.ladder(F) || '';
     html += window.MPTrades?.table(F.trades, updLine(firstTime(F.trades?.fetchedAt, F.updatedAt), TIP.trades)) || '';
     if (F.auctions?.length && AU) html += AU.results(F.auctions, updLine(firstTime(F.auctionsUpdatedAt, F.updatedAt), TIP.auctions));
     else if (B?.recent?.length) html += `<div class="chart-card"><h2>Treasury bond auctions</h2>${updLine(fu, TIP.cbk)}<div class="table-wrap"><table class="data"><thead><tr><th class="l" data-tx-default="desc">Auction date</th><th class="l">Issue</th><th class="hide-sm l">ISIN</th><th>Tenor (y)</th><th class="hide-sm">Maturity</th><th>Coupon</th><th>Yield</th><th class="hide-sm">Amount (KES m)</th></tr></thead><tbody>${B.recent.map((b) => `<tr${ov(`bond:${b.isin || b.issue}|${b.date}`)}><td class="l" data-sort="${esc(b.date)}">${esc(prettyDate(b.date))}</td><td class="l sym">${esc(b.issue)}</td><td class="l hide-sm muted">${esc(b.isin || '')}</td><td>${fmt(b.tenor, b.tenor % 1 ? 1 : 0)}</td><td class="hide-sm" data-sort="${esc(b.maturity || '')}">${esc(prettyDate(b.maturity) || '—')}</td><td>${isNum(b.coupon) ? `${fmt(b.coupon, 3)}%` : '—'}</td><td>${isNum(b.ytm) ? `${fmt(b.ytm, 3)}%` : '—'}</td><td class="hide-sm">${fmt(b.amount, 1)}</td></tr>`).join('')}</tbody></table></div></div>`;
     el.innerHTML = html;
-    AU?.bind(el); FX?.bind(el); bindCurve(el);
+    AU?.bind(el); FX?.bind(el); window.MPExtra?.bindLadder(el); bindCurve(el);
     el.querySelectorAll('.cards, .chart-card').forEach(observe);
   }
 
@@ -1001,21 +1010,27 @@
     window.MP_LAST = d;
     try { window.dispatchEvent(new CustomEvent('mp:data', { detail: d })); } catch (e) { console.error(e); }
   }
+  // the service worker answers with its saved copy when there is no connection (sw.js); the page then says so
+  function offline(on) {
+    const el = $('#offline'); if (el.hidden === !on) return; el.hidden = !on;
+    if (on) el.textContent = `No connection. These are the figures saved on this device, from ${$('#stampTime').textContent}.`; tickClock();
+  }
   async function load(first) {
-    let d; const loaded = () => document.documentElement.classList.remove('wait');
+    let d, saved = false; const loaded = () => document.documentElement.classList.remove('wait');
     try {
       const r = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(r.status);
-      d = await r.json();
+      d = await r.json(); saved = r.headers.get('x-offline') === '1';
     } catch (e) {
+      if (!first && navigator.onLine === false) offline(true);
       if (first) { $('#stampSub').textContent = 'Could not load data yet. Retrying every minute.'; document.querySelectorAll('[data-body]').forEach((b) => MPRetry(b, 'The figures have not arrived. Check the connection.', () => load(true))); loaded(); }
       return;
     }
-    if (d.generatedAt === lastGen) { renderHero(merged()); return; }
+    if (d.generatedAt === lastGen) { renderHero(merged()); offline(saved); return; }
     const changed = lastGen !== null; lastGen = d.generatedAt;
     current = d;
     if (lastLive && new Date(lastLive.generatedAt) < new Date(d.generatedAt)) lastLive = null; // the snapshot is newer than the last live answer
-    render(merged()); loaded();
+    render(merged()); loaded(); offline(saved);
     if (CFG.feedUrl && !pollTimer) pollLoop();
     if (changed && !CFG.feedUrl) toast(`Updated · ${timeEAT(new Date(d.generatedAt))} EAT`);
   }
