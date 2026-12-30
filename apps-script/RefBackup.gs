@@ -102,3 +102,5 @@ function bkShow_(now, open) {
   p.setProperty('BK_ON', sig);
   return said;
 }
+/** Editor: do it now, at any hour (used to check the switch outside trading hours). */
+function bkSwitchNow() { console.log(bkShow_(nowEAT_(), false)); }
