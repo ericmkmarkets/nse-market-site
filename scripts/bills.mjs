@@ -11,7 +11,11 @@ import { findDates, pdfText } from './auctions.mjs';
 const TENORS = [91, 182, 364];
 const RECENT = 21; // days a notice is looked for: CBK takes old ones down
 const SEED = new URL('./data/bill-notices.json', import.meta.url);
-export const readBillSeed = async () => { try { return JSON.parse(await readFile(SEED, 'utf8')); } catch { return {}; } };
+const FIXES = new URL('./data/bill-fixes.json', import.meta.url);
+const readJson = async (u) => { try { return JSON.parse(await readFile(u, 'utf8')); } catch { return {}; } };
+export const readBillSeed = () => readJson(SEED);
+/** Slips in CBK's table since 1997 (scripts/data/bill-fixes.json), settled with its weekly bulletins and issue numbers. Kept out of latest.json. */
+export const readBillFixes = () => readJson(FIXES);
 
 /** Text of a result notice -> { date, rates: {91, 182, 364}, last: the auction before }. */
 export function parseBillNotice(text) {
@@ -32,25 +36,62 @@ export function noticeUrl(rows, date) {
   return `https://centralbank.go.ke/wp-content/uploads/media/RESULTS-${TENORS.map((t, i) => `${no[i]}-${String(t).padStart(3, '0')}`).join('-')}-DATED-${date.split('-').reverse().join('-')}.pdf`;
 }
 
+const no = (r) => +String(r.issue || '').replace(/\D/g, '') || 0;
+const day = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+/** One row for each tenor and date. CBK's table repeats lines, lists some issues under the week before as well, and once
+ *  filed two auctions under one date (28 Sep and 5 Oct 2026): issue numbers go up by one a week, so they settle it. */
+export function tidyBills(rows) {
+  const out = [];
+  for (const t of [...new Set(rows.map((r) => r.tenor))]) {
+    const by = new Map(); const dates = new Map(); // date -> rows, issue number -> dates
+    const monday = (r) => new Date(r.date).getUTCDay() === 1; const onMonday = new Set(rows.filter((r) => r.tenor === t && no(r) && monday(r)).map((r) => `${no(r)}|${r.rate}`));
+    for (const r of rows) if (r.tenor === t) {
+      if (!monday(r) && onMonday.has(`${no(r)}|${r.rate}`)) continue; // entered again under a mistyped date (01/09/2012 for 09/01/2012)
+      const have = by.get(r.date) || by.set(r.date, []).get(r.date); if (have.some((x) => no(x) === no(r))) continue;
+      have.push(r); if (no(r)) dates.set(no(r), [...(dates.get(no(r)) || []), r.date]);
+    }
+    for (const [d, a] of by) if (a.length > 1) by.set(d, a.filter((r) => !(a.some((x) => no(x) && no(x) < no(r)) && dates.get(no(r))?.some((x) => x > d))));
+    for (const [d, a] of [...by]) {
+      if (a.length !== 2) continue;
+      const [lo, hi] = [...a].sort((x, y) => no(x) - no(y)); const before = day(d, -7);
+      if (no(hi) - no(lo) === 1 && !by.has(before)) { by.set(d, [hi]); by.set(before, [{ ...lo, date: before }]); }
+    }
+    for (const a of by.values()) out.push(...a);
+  }
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
 /** Table rows with the notices' rates on the dates the table has. */
 export function applyNotices(rows, notices, warn = () => {}) {
   const dates = new Set(rows.map((r) => r.date));
   const out = rows.map((r) => {
-    const v = notices[r.date]?.[r.tenor]; if (!(v > 0) || v === r.rate) return r;
+    const v = notices[r.date]?.[r.tenor]; if (v === null || !(v > 0) || v === r.rate) return r;
     warn(`T-bills ${r.date}: CBK's table says ${r.rate} for the ${r.tenor}-day bill, its result notice ${v}; using the notice`); return { ...r, rate: v };
   });
   for (const [date, x] of Object.entries(notices)) if (dates.has(date)) for (const t of TENORS) if (x[t] > 0 && !rows.some((r) => r.date === date && r.tenor === t)) out.push({ date, issue: '', tenor: t, rate: x[t] });
-  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const seen = new Set(); // two issues under one tenor and date: with a notice both now carry its rate
+  return out.filter((r) => { const k = `${r.date}|${r.tenor}`; if (!notices[r.date]?.[r.tenor]) return notices[r.date]?.[r.tenor] !== null; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+/** One tenor's long history ({day: rate}) with the corrections: wrong rates replaced, false dates dropped, a missing week filled when its neighbours are there. */
+export function correctSeries(o, tenor, fixes) {
+  const out = { ...o };
+  for (const [d, x] of Object.entries(fixes)) {
+    const v = x[tenor]; if (v === undefined) continue;
+    if (v === null) delete out[d]; else if (d in out || (day(d, -7) in o && day(d, 7) in o)) out[d] = v;
+  }
+  return out;
 }
 
 /** rows = CBK's table, newest first. Reads the notices of the last weeks that are not in `cached`, and lets them win. */
 export async function checkBills(rows, { cached = {}, read = pdfText, warn = () => {}, log = () => {}, today = new Date().toISOString().slice(0, 10) } = {}) {
-  const notices = { ...cached };
+  const notices = { ...cached }; rows = tidyBills(rows);
   const dates = [...new Set(rows.map((r) => r.date))].filter((d) => !notices[d] && (Date.parse(today) - Date.parse(d)) / 864e5 <= RECENT).slice(0, 3);
   await Promise.all(dates.map(async (d) => {
     const url = noticeUrl(rows, d); if (!url) return;
     try { const n = parseBillNotice(await read(url)); if (n.date !== d) throw new Error(`the notice is for ${n.date}`); notices[d] = n.rates; log(`T-bill notice ${d} read`); }
     catch (e) { log(`T-bill notice ${d}: ${e.message}`); }
   }));
-  return { rows: applyNotices(rows, notices, warn), notices };
+  return { rows: applyNotices(rows, { ...await readBillFixes(), ...notices }, warn), notices };
 }

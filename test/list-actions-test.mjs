@@ -68,6 +68,13 @@ has('CTUM', 0.42, '2026-11-18', '2026-12-18'); has('CTUM', 0.36, '2026-11-18', '
 has('KNRE', 0.15, '2025-06-20', '2025-08-01'); has('KNRE', 0.15, '2026-06-19', '2026-07-31'); has('KCB', 3, '2026-04-02', '2026-05-22'); has('KCB', 3, '2026-09-02', '2026-11-10');
 has('SBIC', 18.9, '2025-05-16', '2025-06-05'); has('SBIC', 18.55, '2026-05-15', '2026-06-04'); has('CGEN', 3.12, '2026-06-24', '2026-06-30'); has('BKG', 41.84, '2026-05-15', '2026-06-19');
 assert.equal(R.find((a) => a.s === 'UMME' && a.amt === 222).cur, 'UGX');
-assert.equal(R.length, 230 + 6, 'six entries added, none doubled'); assert.deepEqual(applyFixes(R), R);
+assert.equal(R.length, 230 + 6 + 7, 'thirteen entries added, none doubled'); assert.deepEqual(applyFixes(R), R);
 assert.ok(R.every((a, i) => !i || (R[i - 1].books || R[i - 1].announced || R[i - 1].pay || '') >= (a.books || a.announced || a.pay || '')), 'newest first');
+// 2022 to 2024, checked on 30 Dec 2026 against the companies' own results: the total for a year is the sum of its dividends
+const paid = (sym, from, to) => +R.filter((a) => a.s === sym && a.k === 'dividend' && (a.books || a.pay) >= from && (a.books || a.pay) <= to).reduce((n, a) => n + a.amt, 0).toFixed(3);
+assert.equal(paid('SCBK', '2022-06-01', '2023-05-31'), 22); assert.equal(paid('NCBA', '2022-06-01', '2023-05-31'), 4.25); assert.equal(paid('ABSA', '2022-06-01', '2023-05-31'), 1.35);
+assert.equal(paid('JUB', '2023-07-01', '2024-06-30'), 14.3); assert.equal(paid('JUB', '2024-07-01', '2025-06-30'), 13.5); assert.equal(paid('SASN', '2022-04-01', '2022-12-31'), 1);
+assert.equal(paid('CTUM', '2023-04-01', '2024-03-31'), 0.6);
+assert.equal(paid('IMH', '2024-03-01', '2024-06-30'), 2.55, "the NSE's page gives last year's 2.25"); assert.equal(paid('BAT', '2023-07-01', '2024-06-30'), 50, "the NSE's page gives the year's total as the final");
+const imh = R.find((a) => a.s === 'IMH' && a.amt === 2.55); assert.equal(applyFixes([...R, { ...imh, amt: 2.25 }]).length, R.length, 'the wrong entry read again does not come back');
 console.log('list actions test passed');

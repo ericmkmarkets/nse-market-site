@@ -1,7 +1,7 @@
 // Treasury bill rates: CBK's weekly result notice beats a wrong line in CBK's own table. node test/bills-test.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { checkBills, noticeUrl, parseBillNotice } from '../scripts/bills.mjs';
+import { applyNotices, checkBills, correctSeries, noticeUrl, parseBillNotice, readBillFixes, tidyBills } from '../scripts/bills.mjs';
 import { shapeCbk } from '../scripts/cbk.mjs';
 const text = (d) => readFile(new URL(`./fixtures/bills/${d}.txt`, import.meta.url), 'utf8');
 
@@ -35,4 +35,24 @@ assert.equal((await checkBills(table.slice(3), { cached: r.notices, read, today:
 // a table line CBK left out is filled from the notice
 const gap = await checkBills(table.filter((x) => !(x.date === '2026-12-28' && x.tenor === 182)), { cached: r.notices, read, today: '2026-12-29' });
 assert.equal(at(gap.rows, '2026-12-28', 182), 8.794);
+// slips in CBK's table, as it stood on 30 Dec 2026, checked against 550 weekly bulletins
+const rows = (a) => a.map(([date, tenor, issue, rate]) => ({ date, tenor, issue, rate }));
+const flat = (a) => a.map((r) => `${r.date} ${r.tenor} ${r.rate}`);
+// the auctions of 28 Sep and 5 Oct 2026 are both filed under 5 Oct: the lower issue number is the week before
+assert.deepEqual(flat(tidyBills(rows([['2026-10-05', 91, '2,701', 8.7781], ['2026-10-05', 91, '2,702', 8.7694], ['2026-09-21', 91, '2,700', 8.7837]]))),
+  ['2026-10-05 91 8.7694', '2026-09-28 91 8.7781', '2026-09-21 91 8.7837']);
+// a line entered twice counts once; two issues that do not follow each other are left for the seed file
+assert.equal(tidyBills(rows([['2026-07-27', 91, '2,692', 8.7821], ['2026-07-27', 91, '2,692', 8.7821]])).length, 1);
+const old = applyNotices(rows([['2025-04-28', 182, '2,601', 8.619], ['2025-04-21', 182, '2,600', 10.0712], ['2025-04-21', 91, '2,626', 8.4699],
+  ['2023-04-24', 182, '2,448', 11.059], ['2023-04-24', 182, '2,495', 10.477], ['2023-04-24', 91, '2,522', 10.159]]), await readBillFixes());
+assert.deepEqual(flat(old).sort(), ['2023-04-24 182 10.477', '2023-04-24 364 11.059', '2023-04-24 91 10.159', '2025-04-21 182 8.759', '2025-04-21 364 10.0712', '2025-04-21 91 8.4699', '2025-04-28 182 8.619']);
+// 2014 and 2015: the next week's issue is listed under this week as well, after it
+assert.deepEqual(flat(tidyBills(rows([['2014-07-07', 364, '1,965', 11.788], ['2014-06-30', 364, '1,964', 11.186], ['2014-06-30', 364, '1,965', 11.788], ['2014-06-30', 364, '1,964', 11.186]]))), ['2014-07-07 364 11.788', '2014-06-30 364 11.186']);
+// day and month swapped: issue 1,933 is of 9 Jan 2012, not 1 Sep
+assert.deepEqual(flat(tidyBills(rows([['2012-09-03', 91, '1,967', 8.119], ['2012-09-01', 91, '1,933', 20.696], ['2012-01-09', 91, '1,933', 20.696]]))), ['2012-09-03 91 8.119', '2012-01-09 91 20.696']);
+// the long history comes from the sheet's own store, which holds CBK's table as it was: same corrections, and only inside the series
+assert.deepEqual(correctSeries({ '2025-04-14': 8.8941, '2025-04-21': 10.0712, '2025-04-28': 8.619 }, 182, await readBillFixes()), { '2025-04-14': 8.8941, '2025-04-21': 8.759, '2025-04-28': 8.619 });
+assert.deepEqual(correctSeries({ '2023-07-17': 12.109, '2023-07-31': 12.352 }, 91, await readBillFixes()), { '2023-07-17': 12.109, '2023-07-24': 12.233, '2023-07-31': 12.352 });
+assert.deepEqual(correctSeries({ '2012-08-27': 8.583, '2012-09-01': 20.696, '2012-09-03': 8.119 }, 91, await readBillFixes()), { '2012-08-27': 8.583, '2012-09-03': 8.119 });
+assert.deepEqual(correctSeries({ '1997-01-06': 21.6, '2026-12-21': 8.7493 }, 91, await readBillFixes()), { '1997-01-06': 21.6, '2026-12-21': 8.7493 });
 console.log('bills test passed');
