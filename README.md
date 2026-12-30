@@ -217,3 +217,14 @@ the sheet after each market close and serves it to the build as JSON (`scripts/v
 
 - Repo secret `HISTORY_URL` = the script's web app address (ends in `/exec`). Without it the build uses the live sheet, Yahoo and CBK.
 - `sources.json` > `"hideHistoryFrom": ["Refinitiv"]` takes every imported Refinitiv value off the site at the next build.
+
+## Trade archive
+
+`apps-script/TapeArchive.gs` runs in the live sheet's script project, at about 22:00 EAT. It copies each finished month of the
+trade-by-trade tab to a spreadsheet of its own and compares the two; `test/tape-archive-test.mjs` tests it. It removes nothing
+from the live tab until the owner has allowed it once (`tapeAllowClearing`), and then only checked months that ended 45 days ago.
+
+## Without a connection
+
+`site/sw.js` always asks the network first. When there is no connection it answers with the last saved page and prices, and the page
+says so. History files and accounts are not saved. Raise the number in `SHELL` if what is saved has to be thrown away.
