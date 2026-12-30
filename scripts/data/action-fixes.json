@@ -13,5 +13,14 @@
 {"s":"KCB","announced":"2026-03-11","books":"2026-04-02","pay":"2026-05-22","k":"dividend","type":"Final","amt":3,"cur":"KES"},
 {"s":"SBIC","announced":"2025-03-05","books":"2025-05-16","pay":"2025-06-05","k":"dividend","type":"Final","amt":18.9,"cur":"KES"},
 {"s":"SBIC","announced":"2026-03-11","books":"2026-05-15","pay":"2026-06-04","k":"dividend","type":"Final","amt":18.55,"cur":"KES"},
-{"s":"CGEN","announced":"2026-04-30","books":"2026-06-24","pay":"2026-06-30","k":"dividend","type":"Final","amt":3.12,"cur":"KES"}
+{"s":"CGEN","announced":"2026-04-30","books":"2026-06-24","pay":"2026-06-30","k":"dividend","type":"Final","amt":3.12,"cur":"KES"},
+{"s":"SCBK","announced":"2022-11-23","books":null,"pay":"2022-12-29","k":"dividend","type":"Interim","amt":6,"cur":"KES"},
+{"s":"NCBA","announced":null,"books":"2022-09-16","pay":"2022-09-30","k":"dividend","type":"Interim","amt":2,"cur":"KES"},
+{"s":"ABSA","announced":"2022-08-26","books":"2022-09-22","pay":"2022-10-12","k":"dividend","type":"Interim","amt":0.2,"cur":"KES"},
+{"s":"SASN","announced":null,"books":"2022-06-02","pay":"2022-07-14","k":"dividend","type":"Interim","amt":1,"cur":"KES"},
+{"s":"JUB","announced":null,"books":"2023-09-08","pay":"2023-10-11","k":"dividend","type":"Interim","amt":2,"cur":"KES"},
+{"s":"JUB","announced":null,"books":"2024-09-06","pay":"2024-10-11","k":"dividend","type":"Interim","amt":2,"cur":"KES"},
+{"s":"CTUM","announced":"2023-07-28","books":"2023-10-11","pay":"2023-11-30","k":"dividend","type":"Final","amt":0.6,"cur":"KES"},
+{"s":"IMH","announced":"2024-03-22","books":"2024-04-18","pay":"2024-05-24","k":"dividend","was":2.25,"type":"First and final","amt":2.55,"cur":"KES"},
+{"s":"BAT","announced":"2024-02-15","books":"2024-05-24","pay":"2024-06-26","k":"dividend","was":50,"type":"Final","amt":45,"cur":"KES"}
 ]

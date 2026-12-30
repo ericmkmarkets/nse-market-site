@@ -15,7 +15,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cbkTable } from './cbk.mjs';
-import { applyNotices } from './bills.mjs';
+import { applyNotices, correctSeries, readBillFixes, tidyBills } from './bills.mjs';
 import { extend } from './vault.mjs';
 
 const SCHEMA = 1;
@@ -126,7 +126,7 @@ async function cbkSeries(warn, notices = {}) {
   const out = {}; const take = (id, rows, k, div = 1) => { const o = {}; for (const r of rows) if (isNum(r[k])) o[r.date] = div === 1 ? r[k] : +(r[k] / div).toFixed(1); if (Object.keys(o).length) out[`cbk:${id}`] = o; };
   const get = async (key, fn) => { try { fn(await cbkTable(key, { length: 5000 })); } catch (e) { warn(`assets: CBK ${key}: ${e.message}`); } };
   await get('cbr', (r) => take('cbr', r, 'rate'));
-  await get('tbills', (rows) => { const r = applyNotices(rows, notices); [91, 182, 364].forEach((t) => take(`tbill${t}`, r.filter((x) => x.tenor === t), 'rate')); });
+  await get('tbills', (rows) => { const r = applyNotices(tidyBills(rows), notices); [91, 182, 364].forEach((t) => take(`tbill${t}`, r.filter((x) => x.tenor === t), 'rate')); });
   await get('inflation', (r) => { take('inflation', r, 'yoy'); take('inflationAvg', r, 'annualAvg'); });
   await get('gdpQuarterly', (r) => take('gdp', r, 'growth'));
   await get('bankRates', (r) => ['lending', 'deposit', 'savings', 'overdraft'].forEach((k) => take(k, r, k)));
@@ -205,6 +205,10 @@ export async function buildAssets(S, ctx) {
   for (const x of todays(S)) merge(x.id, { [x.d]: x.c });
   for (const [id, o] of Object.entries(closes)) merge(id, o); // indices without a Yahoo symbol, see gaps.mjs
   for (const [id, o] of Object.entries(store || {})) if (Object.keys(o).length) series.set(id, extend(o, series.get(id)));
+
+  // the T-bill history as CBK's table and the store hold it has slips: the notices and bulletins settle them
+  const fixes = { ...await readBillFixes(), ...S.fixedIncome?.tbills?.notices };
+  for (const t of [91, 182, 364]) if (series.has(`cbk:tbill${t}`)) series.set(`cbk:tbill${t}`, correctSeries(series.get(`cbk:tbill${t}`), t, fixes));
 
   // 3. write
   await mkdir(outDir, { recursive: true });

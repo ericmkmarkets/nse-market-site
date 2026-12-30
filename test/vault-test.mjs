@@ -41,6 +41,7 @@ const run = async (hide) => {
 };
 let r = await run([]);
 assert.deepEqual(r.get('index:NASI'), { '2010-01-04': 71, '2010-01-05': 72, '2026-12-21': 230.1, '2026-12-22': 231.59 });
+// (the store holds CBK's table as it was: the history written for the page carries the corrected rates, see bills-test.mjs)
 assert.deepEqual(r.get('cbk:tbill91'), { '1997-01-06': 21.6, '2026-12-21': 8.7493 });
 assert.equal(r.index.vaultAt, 'v1'); assert.ok(!asked.some((u) => /yahoo/.test(u)), 'no other source is asked for stored series');
 r = await run(['Refinitiv']); // everything imported from Refinitiv goes, the rest stays

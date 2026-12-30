@@ -116,12 +116,14 @@ export function mergeListActions(rows, days) {
   return newestFirst(out);
 }
 /** Entries checked by hand against the price lists (scripts/data/action-fixes.json): { s, k, amt | ratio, announced,
- *  books, pay, ... }. Fills or corrects the entry it fits, or adds it. */
+ *  books, pay, ... }. Fills or corrects the entry it fits, or adds it. was = the wrong amount on the NSE's page. */
 export function applyFixes(rows, fixes = FIXES) {
-  const out = [...rows];
+  const out = [...rows]; const fits = (b, f, size) => b.s === f.s && b.k === f.k && (b.amt ?? b.ratio) === size && Math.abs(daysApart(whenOf(b), whenOf(f))) < SAME_DAYS;
   for (const f of fixes) {
-    const i = out.findIndex((b) => b.s === f.s && b.k === f.k && (b.amt ?? b.ratio) === (f.amt ?? f.ratio) && Math.abs(daysApart(whenOf(b), f.announced)) < SAME_DAYS);
-    if (i >= 0) out[i] = setDates(out[i], { books: f.books, pay: f.pay }); else out.push({ ...f });
+    if (f.was && out.some((b) => fits(b, f, f.amt))) for (let i = out.length; i--;) if (fits(out[i], f, f.was)) out.splice(i, 1); // the wrong entry read again beside the corrected one
+    const i = out.findIndex((b) => fits(b, f, f.amt ?? f.ratio) || (f.was && fits(b, f, f.was)));
+    const { was, ...row } = f;
+    if (i >= 0) { out[i] = setDates(out[i], { books: f.books, pay: f.pay }); if (was) out[i].amt = f.amt; } else out.push(row);
   }
   return newestFirst(out);
 }
