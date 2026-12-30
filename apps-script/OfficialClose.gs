@@ -1,5 +1,5 @@
 /**
- * OfficialClose.gs - v1.3 (30 Dec 2026: waits an hour longer from 4 Jan; Idd and other expected holidays; v1.2 adds a trading day the 15:20 archive missed; v1.1 rebuilt Indicators after corrections)
+ * OfficialClose.gs - v1.4 (30 Dec 2026, evening: offSync no longer asks Google for every column's date; v1.3 waits an hour longer from 4 Jan; Idd and other expected holidays; v1.2 adds a trading day the 15:20 archive missed; v1.1 rebuilt Indicators after corrections)
  * Official NSE closing data for the "Live NSE Data v1" workbook.
  *
  * WHY   DigiTrader shows the LAST TRADE. The official NSE close is the day's volume-weighted average price
@@ -69,12 +69,14 @@ function offSync() {
   }
   return msg;
 }
+/** Day of a date in Kenya (three hours ahead of UTC all year). Utilities.formatDate takes about a millisecond a call: minutes for 4,000 columns on three tabs. */
+function offKey_(d) { return new Date(d.getTime() + 3 * 3600000).toISOString().slice(0, 10); }
 /** Gives every day in `days` that has no column an empty dated one, in date order. Returns the days added. */
 function offAdd_(name, days) {
   var sh = ss_().getSheetByName(name), added = []; if (!sh) return added;
   var lc = sh.getLastColumn(); if (sh.getLastRow() < 2 || lc < 4 || String(sh.getRange(1, 2).getValue()).trim() !== 'Latest historical value') return added;
   var hdr = sh.getRange(1, 4, 1, lc - 3).getValues()[0]; if (!hdr.every(function (h) { return h instanceof Date; })) return added;
-  var keys = hdr.map(function (h) { return Utilities.formatDate(h, 'Africa/Nairobi', 'yyyy-MM-dd'); });
+  var keys = hdr.map(offKey_);
   days.slice().sort().forEach(function (d) {
     if (keys.indexOf(d) >= 0 || d < keys[0]) return;
     var i = keys.length; while (i > 0 && keys[i - 1] > d) i--;             // goes after keys[i - 1], whose format it takes
@@ -94,7 +96,7 @@ function offFix_(name, days, pick, tol) {
   hdr.forEach(function (h, i) { if (h instanceof Date) lastCol = i + 4; });
   hdr.forEach(function (h, i) {
     if (!(h instanceof Date)) return;
-    var day = Utilities.formatDate(h, 'Africa/Nairobi', 'yyyy-MM-dd'); if (!want[day]) return;
+    var day = offKey_(h); if (!want[day]) return;
     var rows = offDay_(day).rows, rg = sh.getRange(2, i + 4, lr - 1, 1), v = rg.getValues(), hit = 0;
     v.forEach(function (c, k) {
       var r = rows[String(syms[k][0] || '').trim().toUpperCase()]; if (!r) return;
