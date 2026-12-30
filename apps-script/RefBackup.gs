@@ -25,6 +25,9 @@ function bkStampMs_(v) {
   return m ? new Date(m[1] + 'T' + m[2] + ':00+03:00').getTime() : NaN;
 }
 
+/** Nearest NSE price step (0.01 under 10, 0.05 under 50, 0.25 above): undoes the rounding of the change %. */
+function bkTick_(x) { var t = x < 10 ? 0.01 : x < 50 ? 0.05 : 0.25; return Math.round(Math.round(x / t) * t * 100) / 100; }
+
 /** Ref_Prices as {SYM: {last, chg, prev, vol, ...}} plus the time it was sent. Null when there is nothing usable. */
 function bkRead_() {
   var sh = ss_().getSheetByName('Ref_Prices'); if (!sh || sh.getLastRow() < 2) return null;
@@ -37,7 +40,7 @@ function bkRead_() {
     if (!s || !(last > 0)) return;
     if (isFinite(t) && !(t < ms)) ms = t;
     var d = c.d >= 0 ? bkStampMs_(r[c.d]) : NaN; if (isFinite(d) && !(d < trade)) trade = d;
-    q[BK.ALIAS[s] || s] = { trade: d, name: '', last: last, chg: chg, prev: isFinite(chg) && chg > -100 ? Math.round(last / (1 + chg / 100) * 100) / 100 : NaN, vol: c.v >= 0 ? num_(r[c.v]) : NaN };
+    q[BK.ALIAS[s] || s] = { trade: d, name: '', last: last, chg: chg, prev: isFinite(chg) && chg > -100 ? bkTick_(last / (1 + chg / 100)) : NaN, vol: c.v >= 0 ? num_(r[c.v]) : NaN };
     n++;
   });
   return n >= BK.MIN_ROWS && isFinite(ms) ? { q: q, ms: ms, trade: trade } : null;
@@ -90,7 +93,11 @@ function bkShow_(now, open) {
   bkList_(q, source, gone.length ? 'Not on Refinitiv, so they keep their last DigiTrader price: ' + gone.join(', ') + '.' : 'DigiTrader is not answering.', 'Refinitiv');
   safe_('Market_View (backup)', function () {
     var B = upgMarketBlocks_([], q, ''); B[0].title = 'MARKET & SECTOR VIEW - source: ' + source;
-    render_(sheet_(UPG.MKT), B, {});
+    // The blocks of this tab are Google Sheets Tables at fixed rows: keep one row for every sector DigiTrader fills, or the write fails.
+    var sect = upgSectorMap_(), tab = B.filter(function (b) { return /^Sectors/.test(b.title); })[0], have = {};
+    tab.rows.forEach(function (x) { have[x[0]] = 1; });
+    known.forEach(function (s) { var k = sect[s] || 'Unclassified (add to Sectors tab)'; if (isFinite(dt[s].chg) && !have[k]) { have[k] = 1; tab.rows.push([k, 0, 0, 0, '', 'Not on Refinitiv', '']); } });
+    render_(sheet_(UPG.MKT), B, {}); SpreadsheetApp.flush();
   });
   safe_('Portfolio (backup)', function () { upgPortfolio_(q); });
   safe_('Watchlist (backup)', function () {
@@ -103,4 +110,4 @@ function bkShow_(now, open) {
   return said;
 }
 /** Editor: do it now, at any hour (used to check the switch outside trading hours). */
-function bkSwitchNow() { console.log(bkShow_(nowEAT_(), false)); }
+function bkSwitchNow() { P_().deleteProperty('BK_ON'); console.log(bkShow_(nowEAT_(), false)); }
