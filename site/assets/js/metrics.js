@@ -47,6 +47,8 @@
     function change(s, k) { const v = price[s], from = PERIODS[k](end), a = from ? at(from) : -1; return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
     /** price change in % since the close of a given day */
     function since(s, day) { const v = price[s], a = at(day); return v && a >= 0 && v[a] > 0 ? (v[v.length - 1] / v[a] - 1) * 100 : null; }
+    /** the index in % since the close of a given day */
+    function indexSince(day) { const a = at(day), z = idx[idx.length - 1]; return a >= 0 && idx[a] > 0 && z > 0 ? (z / idx[a] - 1) * 100 : null; }
     function range(s) { // highest and lowest close of the last 12 months
       const v = price[s], a = at(back(end, 12)); if (!v) return null; const w = v.slice(Math.max(a, 0)).filter((x) => x > 0); if (w.length < 2) return null;
       const lo = Math.min(...w), hi = Math.max(...w), p = w[w.length - 1]; return { lo, hi, at: hi > lo ? (p - lo) / (hi - lo) : 0.5, off: (p / hi - 1) * 100 };
@@ -79,7 +81,7 @@
       const steps = window_(years); if (!steps) return null; const from = Math.max(0, ...list.map((s) => steps.findIndex((i) => price[s]?.[i] > 0))); const use = steps.slice(from); if (use.length < 2) return null;
       return { dates: use.map((i) => d[i]), series: list.map((s) => ({ name: s, v: grown(price[s], divs[s] || [], use).map((x) => x * 100 - 100) })) };
     }
-    return { end, change, since, range, risk, lines, has: (s) => !!price[s] };
+    return { end, change, since, indexSince, range, risk, lines, has: (s) => !!price[s] };
   }
 
   /** Shares that one share held at the close of `from` had become by `to`; k = [[day, new shares for each old one]] */

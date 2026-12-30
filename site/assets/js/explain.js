@@ -24,7 +24,7 @@
     [/^middle move$/i, 'Middle move', 'Half of the shares did better than this today and half did worse. One extreme share does not shift it, unlike an average.'],
     [/^turnover$/i, 'Turnover', 'The value of all shares traded in the day. A price move on high turnover says more than the same move on a few deals.'],
     [/^foreign investors, by month$/i, 'Foreign flows', 'What investors from abroad bought less what they sold. They hold much of the large companies, so long spells of selling tend to weigh on those prices.'],
-    [/^books close$/i, 'Books close', 'You must be on the share register on this day to get the dividend or bonus. An NSE trade takes three working days to settle, so the last day to buy is earlier.'],
+    [/^books close$/i, 'Books close', 'The day the company takes its list of shareholders for the dividend or bonus. The NSE trades the share with the dividend up to and including this day, and without it from the next trading day. A trade takes three working days to settle, so buying at least that much earlier is the surest.'],
     [/^(your return a year|return a year on your money)$/i, 'Return a year on your money', 'The yearly rate that explains your result, given when each shilling went in or came out (XIRR).'],
     [/^government yield curve$/i, 'Yield curve', 'Yields on government debt by time to maturity. It usually slopes up, since lending for longer should pay more. When long yields fall below short ones, investors expect rates to come down.'],
     [/^(avg yield|avg rate)$/i, 'Yield', 'What a buyer earns a year by paying this price and holding to maturity, before tax. When the price goes up, the yield goes down.'],

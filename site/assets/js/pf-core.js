@@ -474,9 +474,13 @@
   // ---------- dividends, bonus shares and splits (from the corporate calendar, data/company-actions.json) ----------
   const DIV_TAX = 0.05; // withholding tax on dividends to Kenyan residents
   const SETTLE = 3;     // NSE trades settle on T+3 (Equity Trading Rules, July 2025, 6.7.1)
-  /* Last day a purchase still counts: the trade has to settle by the day the books close. trading(day) says if the NSE is open. */
-  function lastCumDay(books, trading) {
-    let d = books; while (!trading(d)) d = addDay(d, -1);
+  const openBy = (d, trading) => { while (!trading(d)) d = addDay(d, -1); return d; };
+  /* Last day the share trades with the dividend or bonus: the day the books close. The NSE marks it ex on the next trading day,
+     and that is when the price falls (test/portfolio-test.mjs has the evidence). trading(day) says if the NSE is open. */
+  const lastCumDay = openBy;
+  /* Last day to buy so that the trade has also settled, and the buyer is on the register, by the day the books close. */
+  function settledBy(books, trading) {
+    let d = openBy(books, trading);
     for (let n = 0; n < SETTLE;) { d = addDay(d, -1); if (trading(d)) n++; }
     return d;
   }
@@ -597,6 +601,6 @@
       ? { code: 'expired', text: 'That link has expired or was already used. If you have opened one before, just sign in. If not, type your email and send yourself a new link.' }
       : { code: 'other', text: 'That link did not work. Try to sign in, or type your email and send yourself a new link.' };
   }
-  const API = { linkProblem, BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, withRefs, exportCsv, kesRate, quoteMap, weekday, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, rateIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
+  const API = { linkProblem, settledBy, BROKERS, brokerById, levies, stampDuty, FEE_SCHEDULES, feeSchedule, estimateFee, fitFees, CDSC_RISE, KINDS, resolveTicker, isUS, usTicker, usNote, parseUsNote, cleanName, titleCase, parseCSV, parseDate, parseStatement, withRefs, exportCsv, kesRate, quoteMap, weekday, compute, series, periods, entitlements, lastCumDay, moneyReturn, inIndex, rateIndex, versus, paidOut, DIV_TAX, moneyMove, DIRECT_CASH, cashEffect, sortTx, TEMPLATE_CSV, TEMPLATE_HEAD, isoToday, addDay };
   root.PFCore = API; if (typeof module === 'object' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
