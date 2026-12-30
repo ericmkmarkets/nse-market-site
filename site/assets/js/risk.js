@@ -74,7 +74,8 @@ window.MPRisk = (() => {
   function risk(el, d, tools) { section(el, d, tools, drawRisk); }
   function drawRisk(el, d, H) {
     const eq = d.sections.equities; const names = YEARS.filter(([y]) => H.risk(null, y)); if (!names.length) { el.innerHTML = '<div class="empty">Not enough history yet.</div>'; return; }
-    el.innerHTML = `${T.updLine(eq.updatedAt || eq.asOf)}<div class="controls">${seg('years', R.years, names, 'Period')}<select class="select" aria-label="Filter by sector">${options(sectorsOf(eq), R.sec)}</select></div><div data-out></div>`;
+    el.innerHTML = `${T.updLine(eq.updatedAt || eq.asOf)}<div class="controls">${seg('years', R.years, names, 'Period')}<select class="select" aria-label="Filter by sector">${options(sectorsOf(eq), R.sec)}</select></div><div data-out></div><div data-study></div>`;
+    window.MPExtra?.study(el.querySelector('[data-study]'), d, T);
     const out = el.querySelector('[data-out]');
     const paint = () => {
       const base = H.risk(null, R.years); const rows = eq.rows.filter((r) => !R.sec || r.sec === R.sec).map((r) => ({ s: r.s, mc: r.mc, ...H.risk(r.s, R.years) })).filter((r) => isNum(r.vol));

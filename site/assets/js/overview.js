@@ -312,7 +312,7 @@
   const root = document.createElement('div'); root.className = 'ov'; root.hidden = true;
   root.innerHTML = '<div class="ov-back"></div><div class="ov-box" role="dialog" aria-modal="true" aria-labelledby="ovTitle" tabindex="-1"></div>';
   document.body.append(root); const box = root.lastElementChild;
-  const ICON = { star: '<path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', small: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>' };
+  const ICON = { star: '<path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', small: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', share: '<path d="M12 15V4M8 7.5L12 3.500l4 4M5 12v7.500h14V12"/>' };
   const btn = (act, ic, label, text) => `<button type="button" class="ov-btn" data-ov-act="${act}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[ic]}</svg>${text ? `<span>${text}</span>` : ''}</button>`;
   let st = null; // { ref, M, H, range, full, x, y, from: element focus returns to }
   let depth = 0; // history entries this dialog has added (1 = popup, 2 = full screen)
@@ -372,7 +372,7 @@
 
   const U = { figureDates: () => data().sections?.equities?.fundamentalsDates, esc, nf, pct, cls, day, big, logo, name, ticks, MON, pct1: (x) => (isNum(x) ? `${signed(x, 1)}%` : '—'), priceHtml: (M) => priceHtml(M) };
   const starBtn = (s) => { const on = MPWatch.has(s); return btn('star', 'star', on ? 'On my watchlist' : 'Add to my watchlist').replace('<button ', `<button aria-pressed="${on}" `); };
-  function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${M.kind === 'stock' && window.MPWatch ? starBtn(M.id) : ''}${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`; }
+  function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${M.kind === 'stock' && window.MPWatch ? starBtn(M.id) : ''}${M.kind === 'stock' && window.MPExtra && isNum(data().sections?.equities?.rows?.find((r) => r.s === M.id)?.p) ? btn('share', 'share', 'Share a picture of the last 12 months') : ''}${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`; }
   /** the sector page has its own layout (sectors.js) */
   function drawSector() {
     const { M, H, full } = st; const keep = box.querySelector('.ov-scroll')?.scrollTop || 0; const V = st.V = MPSectors.view(H.sector, { ...st.V, range: st.range }); st.range = V.range;
@@ -446,6 +446,12 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${text}\r\n`], { type: 'text/csv;charset=utf-8' })); a.download = `${M.title}_${rows[0].d}_to_${rows[rows.length - 1].d}.csv`.replace(/[^\w.-]+/g, '-'); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
 
+  function share(b) {
+    const { M, H } = st; const r = data().sections.equities.rows.find((x) => x.s === M.id); if (!H || H.error) return;
+    const year = inRange(H, '1Y'), cut = H.splits.filter((s) => ms(s) > year[0]?.t).pop(); // prices before a bonus issue are not comparable
+    window.MPShare(b, () => window.MPExtra.shareStock({ s: M.id, name: M.title, price: r.p, pct: r.pct, day: String(data().sections.equities.asOf || '').slice(0, 10), when: day(String(data().sections.equities.asOf || '').slice(0, 10)), rows: cut ? year.filter((x) => x.t >= ms(cut)) : year }));
+  }
+
   root.addEventListener('click', (e) => {
     if (e.target === root.firstElementChild) return close();
     const b = e.target.closest('button'); const row = e.target.closest('tr[data-ov]');
@@ -455,7 +461,7 @@
       draw(); box.querySelector(sel)?.focus({ preventScroll: true }); return;
     }
     if (b?.dataset.ovRange) { st.range = b.dataset.ovRange; draw(); box.querySelector(`[data-ov-range="${st.range}"]`)?.focus({ preventScroll: true }); }
-    else if (b?.dataset.ovAct === 'close') close(); else if (b?.dataset.ovAct === 'full') setFull(true); else if (b?.dataset.ovAct === 'small') setFull(false); else if (b?.dataset.ovAct === 'csv') csv();
+    else if (b?.dataset.ovAct === 'close') close(); else if (b?.dataset.ovAct === 'full') setFull(true); else if (b?.dataset.ovAct === 'small') setFull(false); else if (b?.dataset.ovAct === 'csv') csv(); else if (b?.dataset.ovAct === 'share') share(b);
     else if (b?.dataset.ovAct === 'star') { MPWatch.toggle(st.M.id); draw(); box.querySelector(MPWatch.has(st.M.id) ? '#wlNote' : '[data-ov-act=star]')?.focus({ preventScroll: true }); }
     else if (row) show(row.dataset.ov);
   });

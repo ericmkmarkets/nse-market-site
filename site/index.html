@@ -34,6 +34,7 @@
   <link rel="stylesheet" href="assets/css/fixed-tools.css">
   <link rel="stylesheet" href="assets/css/risk.css">
   <link rel="stylesheet" href="assets/css/study.css">
+  <link rel="stylesheet" href="assets/css/extras.css">
   <script>try{const t=localStorage.getItem('nmp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -93,6 +94,7 @@
       <div class="tape" role="region" tabindex="0" aria-label="NSE price ticker, pauses while selected"><div class="tape-track" id="tape"><span class="tape-item">&nbsp;</span></div></div>
     </section>
 
+    <p class="offline" id="offline" role="status" hidden></p>
     <div class="sections" id="sections">
       <p class="ov-hint"><span class="m">Click any price for its chart, highs and lows, and history.</span><span class="t">Tap any price for its chart, highs and lows, and history.</span></p>
     </div>
@@ -111,6 +113,7 @@
           <li>Overview popup: highs, lows and returns use daily closing prices, not prices during the day, and leave out dividends. Other markets go back up to 10 years (world shares 5) from Yahoo Finance; older rates for some currencies are worked out from their US dollar rates and can differ slightly from the Central Bank's. Volatility is the yearly rate of daily moves over the last 12 months. Sector lines cover the stocks in the sector today, so past losers that left the market are missing.</li>
           <li>Turnover: the total on the exchange's daily price list since December 2026; before that, each stock's volume times its closing price, which comes to within about 5% of it. Large trades arranged outside the order book are not included. Foreign investors: the <a href="https://www.cma.or.ke/cma-soundness-report/" rel="noopener">Soundness Reports</a> of the Capital Markets Authority, which come out about a month after each quarter; its totals do include such trades.</li>
           <li>Risk and screener: weekly closing prices, adjusted for bonus issues and splits. Returns a year are compounded and include dividends, before tax, put back into the share on the day it starts to trade without them; NASI has no dividends in it. Volatility is the yearly rate of weekly moves. Beta compares a share's weekly moves with those of NASI. The largest fall is from a high to the lowest price after it. Sharpe is the yearly return above the average 91-day T-bill rate, divided by volatility. A share whose price rarely moves looks calmer than it is.</li>
+          <li>Shares around results and dividends: a share's daily move less that of the NASI, added up from ten trading days before to ten after, for results and dividends since 2022. Left out are shares whose price hardly moved in that time, and stretches with a one-day jump above 35%. The bond ladder counts coupons back from maturity and pays small holdings of early-repaying bonds in full on the first date, as the prospectuses do.</li>
           <li>Corporate calendar: the <a href="https://www.nse.co.ke/corporate-actions/" rel="noopener">corporate actions page</a> of the Nairobi Securities Exchange, from November 2021. Where a payment year there is plainly mistyped, it is corrected. Expected results dates are estimates: the day the same report was posted a year earlier.</li>
           <li>Financial statements: links to the files on the websites of the Nairobi Securities Exchange (results, notices) and the <a href="https://annualreport.cma.or.ke/" rel="noopener">Capital Markets Authority</a> (annual reports).</li>
           <li>Yearly results on the company pages: typed in from the results that companies publish on the Nairobi Securities Exchange, the Capital Markets Authority's library of annual reports and, for East African Breweries since 2025, the Uganda Securities Exchange. Revenue is operating income for banks and insurance revenue for insurers. Profit is after tax for the whole group, while earnings per share count only the part that belongs to the company's own shareholders. Return on equity is the profit divided by the average of total equity at the start and the end of the year. Where a later report restated a year, the note under the table says so.</li>
@@ -147,6 +150,8 @@
   <script src="assets/js/watch.js" defer></script>
   <script src="assets/js/explain.js" defer></script>
   <script src="assets/js/market.js" defer></script>
+  <script src="assets/js/extras-core.js" defer></script>
+  <script src="assets/js/extras.js" defer></script>
   <script src="assets/js/app.js" defer></script>
   <script src="assets/js/sectors.js" defer></script>
   <script src="assets/js/results.js" defer></script>
