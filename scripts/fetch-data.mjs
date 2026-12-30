@@ -33,6 +33,7 @@ import { reuse } from './recent.mjs';
 import { createHash } from 'node:crypto';
 import { readStored } from './stored.mjs';
 import { aheadList } from './ahead.mjs';
+import { buildEvents } from './events.mjs';
 import { cleanBreadth, isBreadthPoint } from './breadth.mjs';
 import { auctionBondRows, buildAuctions, readSeed, shapeAuctions } from './auctions.mjs';
 
@@ -599,6 +600,7 @@ async function officialCloses(eq, hist, status, store) {
 
 // ---------- main ----------
 async function main() {
+  let disclosures = null; // the dividends and documents, for the study of shares around them
   const out = { generatedAt: new Date().toISOString(), schema: 1, sections: {}, errors: [] };
   const step = async (name, fn) => {
     try { const v = await fn(); log(`ok ${name}`); return v; }
@@ -680,6 +682,7 @@ async function main() {
       return buildDisclosures({ old: { actions, documents }, offline: !PAGES_URL, lists: official?.days, log: warn });
     });
     if (disc) {
+      disclosures = { actions: disc.actions.rows, documents: disc.documents.rows };
       await writeFile(join(dirname(OUT), 'company-actions.json'), JSON.stringify(disc.actions)); await writeFile(join(dirname(OUT), 'documents.json'), JSON.stringify(disc.documents));
       // the next weeks alone go into the main file, for the home page
       const from = nowIso().slice(0, 10), to = new Date(Date.now() + 21 * 864e5).toISOString().slice(0, 10); const near = (d) => d >= from && d <= to;
@@ -811,6 +814,8 @@ async function main() {
     const n = await step('missing changes', () => fillFromHistory(out.sections, async (id) => (has.has(id) ? JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf(id)), 'utf8')) : null)));
     if (n) log(`missing changes: ${n.closes} indices brought up to date, ${n.filled} cards filled`);
   }
+  // shares around their results and dividends, against the NASI (Risk section)
+  if (out.historyIndex && disclosures) await step('shares around results', async () => log(`events: ${await buildEvents({ dir: join(dirname(OUT), 'history'), index: JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf('index:NASI')), 'utf8')), ...disclosures })}`));
   // the small chart on each NSE index card: the last 60 closes, not only the days since the price lists were first read
   if (assets) for (const r of out.sections.indices?.rows || []) { try { const f = JSON.parse(await readFile(join(dirname(OUT), 'assets', fileOf(idxId(r.name))), 'utf8')); if (f.c.length > (r.h?.length || 0)) r.h = f.c.slice(-60); } catch {} }
   out.assetsIndex = assets ? { updatedAt: assets.updatedAt, series: assets.items.length, misses: assets.misses.length, ...(assets.vaultAt ? { storeUpdatedAt: assets.vaultAt } : {}) } : null;

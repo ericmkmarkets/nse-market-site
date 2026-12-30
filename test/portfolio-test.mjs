@@ -119,8 +119,11 @@ console.log('portfolio engine: all checks passed');
 {
 // ---------- dividends, bonus shares ----------
 const wk = (d) => new Date(d + 'T00:00:00Z').getUTCDay() % 6 !== 0;
-assert.equal(P.lastCumDay('2026-12-15', wk), '2026-12-10'); // Tuesday: Thursday's trade settles on it (T+3)
-assert.equal(P.lastCumDay('2026-12-15', (d) => wk(d) && d !== '2026-12-14'), '2026-12-09'); // a holiday in between
+// The NSE marks a share cum dividend up to and including the day the books close and ex dividend on the next trading day (price lists: I&M 14 to 16 Dec 2026,
+// Kenya Power 26 to 30 Nov 2026); over 141 dividends since 2022 the price fell on that next day too, not when a trade could no longer settle in time.
+assert.equal(P.lastCumDay('2026-12-15', wk), '2026-12-15'); assert.equal(P.lastCumDay('2026-12-13', wk), '2026-12-11'); // a Sunday counts as the Friday before
+assert.equal(P.settledBy('2026-12-15', wk), '2026-12-10'); // Tuesday: Thursday's trade settles on it (T+3)
+assert.equal(P.settledBy('2026-12-15', (d) => wk(d) && d !== '2026-12-14'), '2026-12-09'); // a holiday in between
 const buy = (date, symbol, qty, price, broker = 'ziidi') => ({ broker, kind: 'buy', date, symbol, name: symbol, qty, price, fees: 0, amount: qty * price });
 const acts = [
   { s: 'AAA', k: 'dividend', type: 'Final', amt: 1, cur: 'KES', books: '2026-06-16', pay: '2026-07-10' },
@@ -129,22 +132,22 @@ const acts = [
   { s: 'AAA', k: 'dividend', type: 'Interim', amt: 2, cur: 'KES', books: '2026-10-13', pay: '2027-01-05' },
 ];
 const on = { today: '2026-12-23', trading: wk };
-let en = P.entitlements([buy('2026-06-11', 'AAA', 105, 10), buy('2026-06-12', 'AAA', 100, 10)], acts, on);
+let en = P.entitlements([buy('2026-06-16', 'AAA', 105, 10), buy('2026-06-17', 'AAA', 100, 10)], acts, on);
 const by = (k, st) => en.rows.filter((x) => x.k === k && x.state === st);
 assert.equal(by('dividend', 'paid').length, 1); // final and special together; the shares bought a day too late do not count
 assert.deepEqual([by('dividend', 'paid')[0].qty, by('dividend', 'paid')[0].gross, by('dividend', 'paid')[0].net], [105, 157.5, 149.63]);
 assert.equal(by('bonus', 'paid')[0].add, 20); // 205 held, 1 for 10, whole shares only
 assert.deepEqual([by('dividend', 'due')[0].qty, by('dividend', 'due')[0].net], [225, 427.5]); // the bonus shares earn the next one
-let all = [buy('2026-06-11', 'AAA', 105, 10), buy('2026-06-12', 'AAA', 100, 10), ...en.txns]; let ec = P.compute(all, new Map([['AAA', { p: 10 }]]));
+let all = [buy('2026-06-16', 'AAA', 105, 10), buy('2026-06-17', 'AAA', 100, 10), ...en.txns]; let ec = P.compute(all, new Map([['AAA', { p: 10 }]]));
 assert.equal(ec.holdings[0].qty, 225); assert.equal(ec.invested, 2050); assert.equal(ec.cash, 0); assert.equal(ec.dividends, 149.63); assert.equal(ec.divOut, 149.63);
 assert.equal(ec.gain, Math.round((2250 - 2050 + 149.63) * 100) / 100); // bonus shares and dividends both count in the gain
 // recorded by the user: nothing is added twice, and the amount they received wins
-en = P.entitlements([buy('2026-06-11', 'AAA', 100, 10, 'faida'), { broker: 'faida', kind: 'dividend', symbol: 'AAA', date: '2026-07-14', amount: 140 }, { ...buy('2026-09-08', 'AAA', 10, 0, 'faida') }], acts, on);
+en = P.entitlements([buy('2026-06-16', 'AAA', 100, 10, 'faida'), { broker: 'faida', kind: 'dividend', symbol: 'AAA', date: '2026-07-14', amount: 140 }, { ...buy('2026-09-08', 'AAA', 10, 0, 'faida') }], acts, on);
 assert.equal(by('dividend', 'received')[0].net, 140); assert.equal(by('bonus', 'received').length, 1); assert.equal(en.txns.length, 0);
 // sold after the last cum day: still entitled; sold before: not
 const sale = (date) => ({ broker: 'ziidi', kind: 'sell', date, symbol: 'AAA', name: 'AAA', qty: 100, price: 10, fees: 0, amount: 1000 });
-assert.equal(P.entitlements([buy('2026-05-04', 'AAA', 100, 10), sale('2026-06-12')], acts, on).rows.length, 1);
-assert.equal(P.entitlements([buy('2026-05-04', 'AAA', 100, 10), sale('2026-06-11')], acts, on).rows.length, 0);
+assert.equal(P.entitlements([buy('2026-05-04', 'AAA', 100, 10), sale('2026-06-17')], acts, on).rows.length, 1);
+assert.equal(P.entitlements([buy('2026-05-04', 'AAA', 100, 10), sale('2026-06-16')], acts, on).rows.length, 0);
 assert.equal(P.moneyMove({ broker: 'faida', kind: 'dividend', amount: 5, note: 'Paid to M-PESA or bank' }).cash, 0);
 assert.equal(P.moneyMove({ broker: 'faida', kind: 'dividend', amount: 5 }).cash, 5);
 
