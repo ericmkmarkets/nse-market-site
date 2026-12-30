@@ -102,6 +102,7 @@ function taClear_(ss, sh, done, P) {
   } finally { lock.releaseLock(); }
   return [m.month + ': ' + m.rows + ' trades removed from the live tab, copy checked'];
 }
-function taMonth_(d) { return Utilities.formatDate(d, TA.zone, 'yyyy-MM'); }
+/** Kenya is three hours ahead of UTC all year. Worked out here because Utilities.formatDate takes about a millisecond a call, minutes for a full tab. */
+function taMonth_(d) { return new Date(d.getTime() + 3 * 3600000).toISOString().slice(0, 7); }
 function taStop_(fn) { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === fn) ScriptApp.deleteTrigger(t); }); }
 function taLog_(s) { if (typeof log_ === 'function') log_('INFO', 'Trade archive: ' + s); else console.log(s); }

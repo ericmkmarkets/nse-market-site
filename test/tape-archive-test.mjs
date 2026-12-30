@@ -1,6 +1,6 @@
 // Runs apps-script/TapeArchive.gs on an in-memory workbook that, like Google's, turns date-like text into dates unless the cell is text.
 import assert from 'node:assert/strict'; import vm from 'node:vm'; import { readFileSync } from 'node:fs';
-let now = Date.parse('2026-12-30T19:00:00Z'), step = 0, spoil = 0; const files = new Map(), props = {}; let triggers = [], locked = 0; const logs = [];
+let now = Date.parse('2026-12-30T19:00:00Z'), step = 0, spoil = 0; const files = new Map(), props = {}; let triggers = [], locked = 0, asked = 0; const logs = [];
 const blank = (x) => x === '' || x == null;
 class Sheet {
   constructor(n) { this.name = n; this.v = []; this.f = []; this.mr = 1000; this.mc = 26; }
@@ -21,7 +21,7 @@ const eat = (d, f) => { const s = new Date(+d + 3 * 3600e3).toISOString(); retur
 class D extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } static [Symbol.hasInstance](x) { return Object.prototype.toString.call(x) === '[object Date]'; } }
 const trig = (fn) => { const b = {}; for (const k of ['timeBased', 'everyDays', 'atHour', 'inTimezone', 'after']) b[k] = () => b; b.create = () => { triggers.push(fn); }; return b; };
 const ctx = vm.createContext({ console, JSON, Math, Object, String, Number, Date: D, log_: (l, s) => logs.push(s),
-  SpreadsheetApp: { getActive: () => live, create: (n) => new Book(n), openById: (i) => files.get(i), flush() {}, getUi() { throw new Error('no page'); } }, Utilities: { formatDate: (d, z, f) => eat(d, f) },
+  SpreadsheetApp: { getActive: () => live, create: (n) => new Book(n), openById: (i) => files.get(i), flush() {}, getUi() { throw new Error('no page'); } }, Utilities: { formatDate: (d, z, f) => { asked++; return eat(d, f); } },
   LockService: { getUserLock: () => ({ tryLock: () => true, releaseLock() {} }), getScriptLock: () => ({ tryLock: () => { locked++; return true; }, releaseLock() { locked--; } }) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: (k) => { delete props[k]; } }) },
   ScriptApp: { newTrigger: trig, getProjectTriggers: () => triggers.map((f) => ({ getHandlerFunction: () => f })), deleteTrigger: (t) => { triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1); } } });
@@ -46,4 +46,8 @@ assert.deepEqual(run('tapeArchive'), ['2026-11: 21000 trades removed from the li
 now = Date.parse('2027-03-01T19:00:00Z'); assert.deepEqual(run('tapeArchive'), ['nothing new'], 'the last month in the tab stays'); assert.equal(tab.getLastRow(), 7001);
 // trades out of order: stop rather than guess
 add('2026-11-20', 1); assert.throws(() => run('tapeArchive'), /not in order/);
+// every call to Google's date formatter costs about a millisecond, and the tab holds hundreds of thousands of trades
+assert(asked < 50, `${asked} calls to formatDate`);
+// the month is Nairobi's: 21:00 UTC is midnight there
+assert.equal(vm.runInContext("taMonth_(new Date(Date.UTC(2026, 10, 30, 20, 59))) + taMonth_(new Date(Date.UTC(2026, 10, 30, 21, 0)))", ctx), '2026-112026-12');
 console.log('trade archive: ok');
