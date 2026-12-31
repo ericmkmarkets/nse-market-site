@@ -32,6 +32,13 @@ f = { SCOM: { pe: 14, mcap: 9e11, dy: 4 }, KCB: { pe: 5, mcap: 2e11, dy: 6 }, EQ
 f = { SCOM: { pe: 14, mcap: NaN, dy: 4 }, KCB: { pe: 5, mcap: NaN, dy: 6 }, EQTY: { pe: 6, mcap: NaN, dy: NaN } }; assert.deepEqual({ ...g.rptLastGood_(f, site) }, { mcap: '2026-12-22' }); assert.equal(f.SCOM.pe, 14);
 assert.deepEqual({ ...g.rptLastGood_(empty(), null) }, {});
 
+// ---- today's price: DigiTrader, else a trade recorded today, else the last NSE price. Refinitiv's price never stands in: the report goes to subscribers
+const px = (q, t, h) => ({ ...g.rptPrice_(q, t, h) });
+assert.deepEqual(px({ last: 10, prev: 8, chg: 25 }, { close: 9 }, 7), { price: 10, prev: 8, chg: 0.25 });
+let u = px({}, { close: 11 }, 10); assert.equal(u.price, 11); assert.equal(u.prev, 10); assert.ok(Math.abs(u.chg - 0.1) < 1e-9);
+u = px({}, undefined, 10); assert.equal(u.price, 10); assert.equal(u.prev, 10); assert.ok(Number.isNaN(u.chg)); // today is not known, so it is not "unchanged"
+u = px({}, undefined, NaN); assert.ok(Number.isNaN(u.price) && Number.isNaN(u.chg));
+
 // ---- coming dates
 const day = (d, t) => ({ d, t });
 assert.deepEqual([...g.rptAhead_({ ahead: [day('2026-12-29', 'old'), day('2026-12-30', 'a'), day('2027-01-12', 'b'), day('2027-01-13', 'too far'), { d: 5 }, null] }, '2026-12-30')].map((x) => x.t), ['a', 'b']);
