@@ -1,19 +1,18 @@
-// Weekly backup: when a copy is due, the file that restores itself, and how the script keeps the copies.
+// Daily backup: when a copy is due, the file that restores itself, and how the script keeps the copies.
 // With PGURL set to an EMPTY scratch database it also loses data there and restores it. All data here is made up.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { backupFile, due } from '../supabase/functions/backup/file.js';
+import { keyName, lock, makeKeys, unlock } from '../supabase/functions/backup/lock.js';
 
 // when
 const T = (s) => Date.parse(`${s}+03:00`); const iso = (s) => new Date(T(s)).toISOString();
 assert.equal(due(T('2026-12-24T19:00'), undefined), true, 'never made');
-assert.equal(due(T('2026-12-27T06:20'), iso('2026-12-24T19:00')), true, 'Sunday');
-assert.equal(due(T('2026-12-28T06:20'), iso('2026-12-27T06:20')), false, 'Monday after a good Sunday');
-assert.equal(due(T('2027-01-03T06:20'), iso('2026-12-27T06:20')), true);
-assert.equal(due(T('2027-01-04T06:20'), iso('2026-12-27T06:20')), true, 'Sunday failed, so Monday tries');
-assert.equal(due(T('2026-12-27T06:20'), iso('2026-12-27T05:00')), false, 'not twice in a day');
+assert.equal(due(T('2026-12-28T06:20'), iso('2026-12-27T06:20')), true, 'every day');
+assert.equal(due(T('2026-12-28T06:20'), iso('2026-12-27T06:21')), true, 'yesterday ran a minute late');
+assert.equal(due(T('2026-12-28T06:20'), iso('2026-12-27T18:40')), false, 'one made by hand last evening is fresh enough');
 
 // the file
 const [A, B] = ['aaaaaaaa-1111-4111-8111-111111111111', 'bbbbbbbb-1111-4111-8111-111111111111'];
@@ -28,6 +27,17 @@ assert.ok(sql.includes('1234567890123456.78'), 'amounts keep every digit');
 assert.throws(() => backupFile({ ...data, users: '[]' }, 0), /no accounts/);
 assert.throws(() => backupFile({ ...data, pf_profiles: undefined }, 0), /no pf_profiles/);
 assert.throws(() => backupFile({ ...data, pf_profiles: JSON.stringify([{ user_id: A, display_name: '$btag$' }]) }, 0, 'tag'), /quote mark/);
+
+// the lock: only the owner's own key opens a copy, and the page that opens it uses the same code
+{
+  const mine = await makeKeys(); const other = await makeKeys(); const text = sql.repeat(40);
+  const shut = await lock(text, mine.publicKey); assert.ok(!shut.includes('example.com') && !shut.includes('pf_transactions'));
+  assert.equal(await unlock(shut, mine.privateKey), text); assert.notEqual(await lock(text, mine.publicKey), shut, 'never the same twice');
+  await assert.rejects(unlock(shut, other.privateKey), /does not open/); await assert.rejects(unlock(shut.replace(/"data":"..../, '"data":"AAAA'), mine.privateKey), /does not open/);
+  await assert.rejects(lock(text, 'nonsense'), /lock/); assert.match(await keyName(mine.publicKey), /^[0-9A-F]{4}( [0-9A-F]{4}){3}$/);
+  const code = (f) => readFileSync(new URL(f, import.meta.url), 'utf8'); const lib = code('../supabase/functions/backup/lock.js').replace(/^export /gm, '').trim();
+  assert.ok(code('../tools/backup-key.html').includes(lib), 'tools/backup-key.html holds a copy of lock.js: copy it again');
+}
 
 // the script's side, with a pretend Google Drive
 const props = {}; let files = []; let n = 0; let shared = false; let damage = false;
@@ -44,9 +54,16 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 const put = (date, content = sql) => save({ name: `Market_Pulse_backup_${date}.sql`, content, sha: sha(content) });
 const names = () => files.filter((f) => !f.trashed).map((f) => f.getName().slice(20, 30)).sort();
 file({ name: 'my notes.txt', text: '' });
-for (let i = 1; i <= 10; i++) { const r = put(`2027-01-${String(i).padStart(2, '0')}`); assert.equal(r.ok, true); assert.equal(r.sha, sha(sql)); assert.equal(r.kept, Math.min(i, 8)); }
-assert.equal(made, 1); assert.equal(names().length, 9, '8 copies and the note that is not ours'); assert.ok(names().includes('2027-01-03') && !names().includes('2027-01-02'));
-assert.equal(put('2027-01-10').kept, 8, 'the same day again replaces that copy'); assert.equal(names().filter((x) => x === '2027-01-10').length, 1);
+// daily: the last 14 days, and one a week for eight weeks, so that a deleted account is gone from every copy within three months
+const day = (i) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10); let r;
+for (let i = 0; i <= 101; i++) { r = put(day(i)); assert.equal(r.ok, true); assert.equal(r.sha, sha(sql)); }   // to Sunday 10 January 2027
+assert.equal(made, 1); assert.ok(files.some((f) => f.getName() === 'my notes.txt' && !f.trashed), 'a file that is not ours stays');
+const kept = names().filter(Boolean);
+assert.deepEqual(kept, ['2026-11-15', '2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27', ...Array.from({ length: 14 }, (_, i) => day(88 + i))].filter((x, i, l) => l.indexOf(x) === i).sort());
+assert.equal(r.kept, kept.length);
+assert.equal(put('2027-01-10').kept, kept.length, 'the same day again replaces that copy'); assert.equal(names().filter((x) => x === '2027-01-10').length, 1);
+const locked = save({ name: 'Market_Pulse_backup_2027-01-10.sql.locked', content: 'x', sha: sha('x') }); assert.equal(locked.ok, true);
+assert.equal(names().filter((x) => x === '2027-01-10').length, 1, 'a locked copy replaces the open one of that day'); put('2027-01-10');
 const before = names(); damage = true; assert.equal(put('2027-01-11').ok, false); damage = false; assert.deepEqual(names(), before, 'a damaged copy never pushes a good one out');
 shared = true; assert.throws(() => put('2027-01-12'), /shared/); shared = false; assert.deepEqual(names(), before);
 assert.equal(save({ name: '../x.sql', content: 'x', sha: sha('x') }).ok, false);

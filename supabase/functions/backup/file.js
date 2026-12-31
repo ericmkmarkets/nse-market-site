@@ -3,10 +3,9 @@
 const DAY = 864e5;
 const q = (name) => `"${String(name).replaceAll('"', '""')}"`;
 
-/** A copy is due on Sundays (Nairobi), and on any day once the last good one is a week old. */
+/** One copy a day. The timer asks every morning; a copy made by hand the evening before counts. */
 export function due(now, lastAt) {
-  const age = now - Date.parse(lastAt); if (!Number.isFinite(age)) return true;
-  return age >= 7 * DAY || (age >= DAY && new Date(now + 3 * 36e5).getUTCDay() === 0);
+  const age = now - Date.parse(lastAt); return !Number.isFinite(age) || age >= 0.8 * DAY;
 }
 
 const TABLES = [

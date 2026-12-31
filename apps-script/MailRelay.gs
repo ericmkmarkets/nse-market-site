@@ -6,7 +6,7 @@
  *   On-demand report "Generate report now" on the website -> Supabase edge function "reports" -> doPost ->
  *                    mpRunQueue_: builds a fresh PDF, e-mails it, and puts it in the person's account.
  *   mail.send        plain e-mail for other edge functions (market alerts).
- *   backup.save      weekly copy of the website's accounts and portfolios, kept in a private Drive folder.
+ *   backup.save      daily copy of the website's accounts and portfolios, kept in a private Drive folder.
  *
  * Install once: see apps-script/MAIL_RELAY_INSTALL.md (paste, two one-line edits, new version, run mpSetup).
  * Holdings never touch this workbook's sheets: the portfolio part arrives ready made for each e-mail.
@@ -14,7 +14,7 @@
  */
 var MP_CFG = {
   API: 'https://gxevlmvpeydjoxwcyxuk.supabase.co/functions/v1/reports',
-  BACKUP_FOLDER: 'Market Pulse backups (private)', BACKUP_KEEP: 8,   // weekly copies; the privacy notice on the website depends on this
+  BACKUP_FOLDER: 'Market Pulse backups (private)', BACKUP_DAYS: 14, BACKUP_WEEKS: 8,   // the privacy notice on the website depends on this
   BUILD_MAX_MS: 6 * 60000                     // a script can't run longer than 6 minutes, so an older build lock is dead
 };
 
@@ -73,7 +73,7 @@ function mpMailSend_(b) {
   return { ok: true };
 }
 
-/* ---------------------------------------------------------------- weekly backup */
+/* ---------------------------------------------------------------- daily backup */
 function mpSha_(bytes) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join('');
 }
@@ -87,18 +87,24 @@ function mpBackupFolder_() {
   return d;
 }
 
-/** Saves one copy, reads it back, and only then lets go of the oldest ones (Drive's bin empties after 30 days). */
+/** Saves one copy, reads it back, and only then lets go of old ones (Drive's bin empties after 30 days).
+ *  Kept: every copy of the last 14 days, and the newest of each week for eight weeks. */
 function mpBackupSave_(b) {
-  var name = String(b.name || ''), ours = /^Market_Pulse_backup_\d{4}-\d\d-\d\d\.sql$/;
+  var name = String(b.name || ''), ours = /^Market_Pulse_backup_(\d{4}-\d\d-\d\d)\.sql(\.locked)?$/;
   if (!ours.test(name) || !b.content) return { ok: false, error: 'a file name and its content are needed' };
   var d = mpBackupFolder_(), f = d.createFile(Utilities.newBlob(String(b.content), 'text/plain', name)), sha = mpSha_(f.getBlob().getBytes());
   if (sha !== b.sha) { f.setTrashed(true); return { ok: false, error: 'the saved file does not match what was sent' }; }
   var old = [], it = d.getFiles(), x;
   while (it.hasNext()) { x = it.next(); if (x.getId() !== f.getId() && ours.test(x.getName())) old.push(x); }
-  old = old.filter(function (o) { if (o.getName() !== name) return true; o.setTrashed(true); return false; });   // a second copy on the same day replaces the first
+  var day = function (n) { return Math.round(Date.parse(ours.exec(n)[1] + 'T00:00:00Z') / 864e5); }, today = day(name), weeks = {}, kept = 1;
+  old = old.filter(function (o) { if (day(o.getName()) !== today) return true; o.setTrashed(true); return false; });   // a second copy on the same day replaces the first
   old.sort(function (a, c) { return a.getName() < c.getName() ? 1 : -1; });
-  old.slice(MP_CFG.BACKUP_KEEP - 1).forEach(function (o) { o.setTrashed(true); });
-  return { ok: true, sha: sha, kept: Math.min(old.length + 1, MP_CFG.BACKUP_KEEP) };
+  weeks[Math.floor((today + 3) / 7)] = true;   // weeks run from Monday to Sunday
+  old.forEach(function (o) {
+    var n = day(o.getName()), w = Math.floor((n + 3) / 7), age = today - n, newest = !weeks[w]; weeks[w] = true;
+    if (age < MP_CFG.BACKUP_DAYS || (newest && age <= MP_CFG.BACKUP_WEEKS * 7)) kept++; else o.setTrashed(true);
+  });
+  return { ok: true, sha: sha, kept: kept };
 }
 
 /* ---------------------------------------------------------------- one build at a time */

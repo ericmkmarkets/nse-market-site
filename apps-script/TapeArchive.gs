@@ -4,13 +4,13 @@
  * Every finished month is copied to a spreadsheet of its own, "NSE live trades 2026-11", with the same ten columns. The copy is
  * then read back and compared with the original, block by block. The live tab, and everything that reads it, stays as it is.
  *
- * Nothing is removed from the live tab until its owner says so once: tapeAllowClearing (it asks) or the script property
- * TAPE_MAY_CLEAR = yes. From then on a month is removed when its copy has been checked again and it ended KEEP_DAYS or more ago.
+ * A month is removed from the live tab when its copy has been checked again and it ended KEEP_DAYS or more ago (its owner allowed
+ * this on 31 December 2026). The script property TAPE_MAY_CLEAR = no stops the removing; the copying goes on.
  *
  * Setup (once): add this file to the sheet's script project, save, pick tapeInstall, Run. It then looks once a night at about
  * 22:00 EAT and carries on by itself when one run is too short. Months already copied are in the script property TAPE_MONTHS.
  */
-var TA = { tab: 'An_Live_Trades', cols: 10, block: 10000, budgetMs: 240 * 1000, KEEP_DAYS: 45, zone: 'Africa/Nairobi', name: 'NSE live trades ' };
+var TA = { tab: 'An_Live_Trades', cols: 10, block: 10000, budgetMs: 240 * 1000, KEEP_DAYS: 45, mayClear: 'yes', zone: 'Africa/Nairobi', name: 'NSE live trades ' };
 
 function tapeInstall() {
   taStop_('tapeArchive');
@@ -34,18 +34,11 @@ function tapeArchive() {
       }
       out.push(m.month + ': ' + m.rows + ' trades copied and checked');
     }
-    if (P.getProperty('TAPE_MAY_CLEAR') === 'yes' && Date.now() - t0 < TA.budgetMs / 2) out = out.concat(taClear_(ss, sh, done, P));
+    if ((P.getProperty('TAPE_MAY_CLEAR') || TA.mayClear) === 'yes' && Date.now() - t0 < TA.budgetMs / 2) out = out.concat(taClear_(ss, sh, done, P));
     return out.length ? out : ['nothing new'];
   } finally { lock.releaseLock(); if (out.length) taLog_(out.join('. ')); }
 }
 function tapeArchiveMore() { return tapeArchive(); }
-
-/** Menu or editor: lets checked months be removed from the live tab, now and every month from here on. */
-function tapeAllowClearing() {
-  var ui; try { ui = SpreadsheetApp.getUi(); } catch (e) { ui = null; }
-  if (ui && ui.alert('Remove old months from the live tab?', 'Each month is removed only after its copy has been compared with it, and at least ' + TA.KEEP_DAYS + ' days after it ended. The copies stay in your Drive.', ui.ButtonSet.YES_NO) !== ui.Button.YES) return 'left as it was';
-  PropertiesService.getScriptProperties().setProperty('TAPE_MAY_CLEAR', 'yes'); return 'allowed';
-}
 
 /** The months in the tab, oldest first: { month, from (row), rows }. Trades are added in the order they are seen, so a month is one block. */
 function taMonths_(sh) {
