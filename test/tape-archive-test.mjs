@@ -37,9 +37,9 @@ for (let i = 0; i < 12 && triggers.includes('tapeArchiveMore'); i++) log = run('
 assert.deepEqual(log, ['2026-11: 21000 trades copied and checked']); assert.deepEqual(triggers, ['tapeArchive']);
 const nov = [...files.values()].find((b) => b.n === 'NSE live trades 2026-11'); const got = nov.getSheetByName('An_Live_Trades'); assert.equal(got.getLastRow(), 21001); assert.equal(JSON.stringify(got.v.slice(0, 21001)), JSON.stringify(tab.v.slice(0, 21001))); assert.equal(files.size, 2, 'December is not over: no file yet'); assert.equal(nov.z, 'Africa/Nairobi');
 assert.equal(JSON.stringify(tab.v), before, 'the live tab is untouched'); assert.deepEqual(run('tapeArchive'), ['nothing new']);
-// without permission nothing goes; with it, the month has to be old enough
-now = Date.parse('2027-01-20T19:00:00Z'); assert.deepEqual(run('tapeArchive'), ['2026-12: 7000 trades copied and checked']); assert.equal(tab.getLastRow(), 28001);
-assert.equal(run('tapeAllowClearing'), 'allowed'); now = Date.parse('2027-01-10T19:00:00Z'); assert.deepEqual(run('tapeArchive'), ['nothing new']); assert.equal(tab.getLastRow(), 28001);
+// its owner allowed it on 31 December 2026; the property can still stop it, and the month has to be old enough
+props.TAPE_MAY_CLEAR = 'no'; now = Date.parse('2027-01-20T19:00:00Z'); assert.deepEqual(run('tapeArchive'), ['2026-12: 7000 trades copied and checked']); assert.equal(tab.getLastRow(), 28001);
+delete props.TAPE_MAY_CLEAR; now = Date.parse('2027-01-10T19:00:00Z'); assert.deepEqual(run('tapeArchive'), ['nothing new']); assert.equal(tab.getLastRow(), 28001);
 // a copy that was changed since is a reason to stop
 now = Date.parse('2027-01-20T19:00:00Z'); props.TAPE_DAY_START = '2027-01-20|28002|id0'; const was = got.v[500][5]; got.v[500][5] = 1; assert.throws(() => run('tapeArchive'), /no longer matches/); assert.equal(tab.getLastRow(), 28001); got.v[500][5] = was;
 assert.deepEqual(run('tapeArchive'), ['2026-11: 21000 trades removed from the live tab, copy checked']); assert.equal(tab.getLastRow(), 7001); assert.equal(tab.v[0][0], head[0]); assert.equal(eat(tab.v[1][0]), '2026-12-01'); assert.equal(props.TAPE_DAY_START, undefined); assert.equal(locked, 0);

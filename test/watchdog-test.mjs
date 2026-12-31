@@ -41,9 +41,9 @@ assert.deepEqual(ids(eve({})), ['report'], 'never ran');
 assert.deepEqual(ids(eve({ lastDailyAt: iso('2026-12-22T16:05:00') })), ['report'], 'yesterday does not count');
 assert.equal(eve({ lastDailyAt: iso(`${D}T16:05:00`) }).part.report, true, 'no subscribers is fine');
 r = eve({ lastDailyAt: iso(`${D}T16:05:00`), daily: [{ status: 'sent' }, { status: 'failed' }] }); assert.match(r.problems[0].body, /^1 of 2/);
-// weekly backup
-assert.deepEqual(ids(look('11:00', { backup: { at: iso('2026-12-15T06:20:00') } })), [], 'one missed week day is tried again first');
-r = look('11:00', { backup: { at: iso('2026-12-14T06:20:00'), error: 'Google Drive did not answer' } }); assert.deepEqual(ids(r), ['backup']); assert.match(r.problems[0].body, /14\/12\/2026.*Google Drive/);
+// daily backup
+assert.deepEqual(ids(look('11:00', { backup: { at: iso('2026-12-21T06:20:00') } })), [], 'one missed day is tried again first');
+r = look('11:00', { backup: { at: iso('2026-12-20T06:20:00'), error: 'Google Drive did not answer' } }); assert.deepEqual(ids(r), ['backup']); assert.match(r.problems[0].body, /20\/12\/2026.*Google Drive/);
 assert.deepEqual(ids(look('11:00', { backup: null })), ['backup'], 'never made');
 // days and hours when nothing is judged
 const quiet = { timer: null, prices: null, alerts: null, report: null, backup: null };

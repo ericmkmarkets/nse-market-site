@@ -1,4 +1,4 @@
-// Watchdog: tells the site's owner when prices, the update timer, the alerts, the daily report or the weekly backup stop on a trading day.
+// Watchdog: tells the site's owner when prices, the update timer, the alerts, the daily report or the daily backup stop on a trading day.
 // Called by its own pg_cron job every 10 minutes (header x-cron-secret), apart from the alerts function so that it can watch that one.
 //   body {"dry":true} reports what it sees and sends nothing; {"test":true} sends the owner one test message.
 // The owner is alert_state 'owner' ({"user_id": ...}). The rules are in health.js.

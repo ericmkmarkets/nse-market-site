@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Market Pulse backup key</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+body{margin:0;background:#161412;color:#efe7da;font:16px/1.55 Georgia,serif}main{max-width:620px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:1.6rem;margin:0 0 6px}h2{font-size:1.15rem;margin:34px 0 6px}p{margin:6px 0 12px}small,.m{color:#b3a897}
+button{font:600 15px system-ui,sans-serif;background:#ff6b1a;color:#161412;border:0;border-radius:6px;padding:11px 16px;cursor:pointer}button:disabled{opacity:.5}
+textarea{width:100%;box-sizing:border-box;height:120px;background:#0e0d0c;color:inherit;border:1px solid #4a433b;border-radius:6px;padding:10px;font:12px/1.4 monospace}
+label{display:block;margin:10px 0}input[type=file]{display:block;margin-top:4px;color:inherit;max-width:100%}[role=status]{min-height:1.5em;margin:10px 0;font-weight:bold}
+</style></head><body><main>
+<h1>Market Pulse backup key</h1>
+<p class="m">This page works on your own computer. It sends nothing anywhere, even when you are online.</p>
+<h2>1. Make the key, once</h2>
+<p>You get a key file and a lock. The key file opens your backups: keep it in two safe places, such as a password manager and a USB stick, and don't send it to anyone. If you lose it, the locked copies cannot be opened by anybody.</p>
+<button id="make">Make my key</button><div role="status" id="s1"></div>
+<div id="out" hidden><p>The lock can only close backups, so it is safe to share. Copy all of it into the project chat.</p><textarea id="pub" readonly aria-label="The lock"></textarea><button id="copy">Copy the lock</button><p class="m">Its name: <b id="nm"></b></p></div>
+<h2>2. Open a backup, if you ever need one</h2>
+<label>Backup file, ending in .sql.locked<input type="file" id="f"></label><label>Your key file<input type="file" id="k"></label>
+<button id="open">Open it</button><div role="status" id="s2"></div>
+<p class="m">You get the .sql file. Paste its text into Supabase, SQL Editor, and press Run. It explains itself at the top. Delete the opened file afterwards: it holds people's names and trades.</p>
+</main><script type="module">
+// Locks a backup so that only the owner's key opens it: AES-256-GCM for the text, RSA-OAEP 4096 for that key.
+// The server holds the public half, which can only lock. tools/backup-key.html makes the pair and opens the copies.
+const RSA = { name: 'RSA-OAEP', hash: 'SHA-256' };
+const b64 = (buf) => { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
+const bytes = (s) => Uint8Array.from(atob(String(s).replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+
+async function makeKeys() {
+  const k = await crypto.subtle.generateKey({ ...RSA, modulusLength: 4096, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['encrypt', 'decrypt']);
+  return { publicKey: b64(await crypto.subtle.exportKey('spki', k.publicKey)), privateKey: b64(await crypto.subtle.exportKey('pkcs8', k.privateKey)) };
+}
+/** A short name for a public key, to compare by eye. */
+async function keyName(publicKey) {
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes(publicKey)))].slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return h.match(/.{4}/g).join(' ');
+}
+async function lock(text, publicKey) {
+  let pub; try { pub = await crypto.subtle.importKey('spki', bytes(publicKey), RSA, false, ['encrypt']); } catch { throw new Error('the lock in the settings is not a valid key'); }
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']); const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text));
+  const wrapped = await crypto.subtle.encrypt(RSA, pub, await crypto.subtle.exportKey('raw', key));
+  return JSON.stringify({ about: 'Market Pulse backup, locked. Open it with backup-key.html and your key file.', lockedFor: await keyName(publicKey), key: b64(wrapped), iv: b64(iv), data: b64(data) });
+}
+async function unlock(file, privateKey) {
+  try {
+    const f = JSON.parse(file); const priv = await crypto.subtle.importKey('pkcs8', bytes(privateKey), RSA, false, ['decrypt']);
+    const key = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt(RSA, priv, bytes(f.key)), 'AES-GCM', false, ['decrypt']);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(f.iv) }, key, bytes(f.data)));
+  } catch { throw new Error('This key does not open this file.'); }
+}
+
+const $ = (id) => document.getElementById(id);
+const save = (name, text) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+$('make').addEventListener('click', async () => {
+  $('make').disabled = true; $('s1').textContent = 'Making it. This can take a few seconds.';
+  const k = await makeKeys(); const name = await keyName(k.publicKey);
+  save(`market-pulse-backup-key-${name.slice(0, 4)}.txt`, `Market Pulse backup key ${name}\nKeep this file private and in two safe places. It opens the locked backups.\n\nKEY:${k.privateKey}\n`);
+  $('pub').value = k.publicKey; $('nm').textContent = name; $('out').hidden = false; $('s1').textContent = 'Done. The key file is in your Downloads folder. Move it somewhere safe.';
+});
+$('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('pub').value); } catch { $('pub').select(); document.execCommand('copy'); } $('copy').textContent = 'Copied'; });
+$('open').addEventListener('click', async () => {
+  const f = $('f').files[0], k = $('k').files[0]; if (!f || !k) { $('s2').textContent = 'Choose both files first.'; return; }
+  try { save(f.name.replace(/\.locked.*$/, ''), await unlock(await f.text(), (await k.text()).split('KEY:').at(-1).trim())); $('s2').textContent = 'Opened. The .sql file is in your Downloads folder.'; }
+  catch (e) { $('s2').textContent = e.message; }
+});
+</script></body></html>

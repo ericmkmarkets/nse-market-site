@@ -46,9 +46,9 @@ export function health({ now, snap, holiday, expected = () => null, lastRun, las
     judge('alerts', now - ran <= 20 * MIN, 'Market alerts have stopped', `The last check ran at ${when(ran, now)}. Price, auction and news alerts are not being sent.`);
   }
 
-  // Weekly, and tried again every morning after a miss, so nine days means at least two failures
+  // Every morning, so two and a half days means at least two failures
   const saved = Date.parse(backup?.at);
-  judge('backup', now - saved <= 9 * 1440 * MIN, 'The weekly backup has stopped', `The last copy of accounts and portfolios is from ${when(saved, now)}.${backup?.error ? ` Reason: ${backup.error}` : ''}`);
+  judge('backup', now - saved <= 2.5 * 1440 * MIN, 'The daily backup has stopped', `The last copy of accounts and portfolios is from ${when(saved, now)}.${backup?.error ? ` Reason: ${backup.error}` : ''}`);
 
   // The run starts at about 16:00, waits for the NSE price list until 17:10, and has a second try at 17:30 (all an hour later from 4 January 2027)
   if (!quiet && t.min >= closeMin(t.date) + 3 * 60 + 45) {
@@ -59,4 +59,4 @@ export function health({ now, snap, holiday, expected = () => null, lastRun, las
   return { part, problems };
 }
 
-export const BACK = { timer: 'The website is updating again', prices: 'NSE prices are updating again', alerts: 'Market alerts are running again', report: 'The daily report has now been sent', backup: 'The weekly backup is working again' };
+export const BACK = { timer: 'The website is updating again', prices: 'NSE prices are updating again', alerts: 'Market alerts are running again', report: 'The daily report has now been sent', backup: 'The daily backup is working again' };
