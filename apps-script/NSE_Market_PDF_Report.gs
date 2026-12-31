@@ -1,5 +1,7 @@
 /*******************************************************************************
- * NSE_Market_PDF_Report.gs  -  v8.0 "NSE Market Pulse" (2026-12-30)
+ * NSE_Market_PDF_Report.gs  -  v8.1 "NSE Market Pulse" (2026-12-31)
+ *
+ * v8.1: a share with no DigiTrader price and no trade today shows its last NSE price, not Refinitiv's.
  *
  * v8.0: five pages instead of seven. The headline leads with the NASI and never cuts a name; turnover is compared with its
  * 20-session average; the days ahead (dividends, book closures, auctions, results) replace the list of exchanges; activity shares a page with
@@ -164,6 +166,12 @@ function scheduledMarketPdf_() {
 function rptOff_(key) { return typeof offDay_ === 'function' ? offDay_(key) : null; }
 /** True while the scheduled report should still wait for today's official list. */
 function rptWaits_(n) { return typeof offRetryLater_ === 'function' && n.mins < offWaitMin_(n.key) && !rptOff_(n.key); }
+/** Price, previous close and change from DigiTrader, else today's recorded trades, else the last NSE price with no change for the day
+ *  (nobody saw it trade, which is not the same as unchanged). Refinitiv's price is never shown: the report goes to subscribers. */
+function rptPrice_(q, t, last) {
+  const price = q.last > 0 ? q.last : (t ? t.close : last), prev = q.prev > 0 ? q.prev : last;
+  return { price: price, prev: prev, chg: isFinite(q.chg) ? q.chg / 100 : ((q.last > 0 || t) && price > 0 && prev > 0 ? price / prev - 1 : NaN) };
+}
 /** NSE price tick, used to round the volume-weighted average price. */
 function rptTick_(p) { return p < 5 ? 0.01 : p < 10 ? 0.02 : p < 50 ? 0.05 : p < 500 ? 0.25 : p < 1000 ? 1 : 5; }
 /** Close by the NSE rule from the recorded trades: VWAP rounded to the tick; under 100 shares the previous close stands. */
@@ -564,9 +572,7 @@ function rptCollect_(bss, dateKey) {
     const qq = q[s] || {}, tt = today[s], f = fund[s] || {}, rpx = refPx[s] || {}, a = ser[s] || [];
     const susp = PDF_REPORT_CFG.SUSPENDED.indexOf(s) >= 0;
     const histLast = a.length ? a[a.length - 1][1] : NaN;
-    let price = qq.last > 0 ? qq.last : (tt ? tt.close : (rpx.last > 0 ? rpx.last : histLast));
-    let prev = qq.prev > 0 ? qq.prev : histLast;
-    let chg = isFinite(qq.chg) ? qq.chg / 100 : (price > 0 && prev > 0 ? price / prev - 1 : NaN);
+    const px = rptPrice_(qq, tt, histLast); let price = px.price, prev = px.prev, chg = px.chg;
     const ox = off && off.rows[s], last = price;
     if (ox) { price = ox[0]; if (ox[1] > 0) prev = ox[1]; chg = price > 0 && prev > 0 ? price / prev - 1 : NaN; }
     else if (D.basis === 'provisional' && tt) { price = rptProvisional_(tt, prev, last); chg = price > 0 && prev > 0 ? price / prev - 1 : NaN; }
