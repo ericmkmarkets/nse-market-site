@@ -1,9 +1,9 @@
 /* Market Pulse: the check that a person, not a bot, is signing up (Cloudflare Turnstile). It stays out of sight unless Cloudflare
-   has doubts. The key is public and names the site; the matching secret is typed into Supabase by the owner. No key: nothing loads.
+   has doubts. The key is public and names the site; the matching secret is typed into Supabase by the owner. An empty key switches it off.
    When the check cannot run, the request goes out without a token and the server decides. */
 window.MPHuman = (() => {
   'use strict';
-  const KEY = (window.MP_CONFIG || {}).turnstileKey || ''; // the owner's site key goes here once it exists
+  const KEY = (window.MP_CONFIG || {}).turnstileKey ?? '0x4AAAAAAHK9ri2mfCliMO2t';
   const SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
   let lib = null, id = null, ready = '', used = false, waiting = [];
   const give = (t) => { const w = waiting; waiting = []; if (w.length) { ready = ''; used = true; w.forEach((f) => f(t)); } else ready = t || ''; };
