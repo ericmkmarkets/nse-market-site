@@ -9,6 +9,8 @@
   const SB = { url: CFG.supabaseUrl || '', key: CFG.supabaseKey || '' };
   const SB_SRC = 'assets/vendor/supabase-2.120.1.min.js';
   const LOCAL_KEY = 'mp-pf-local-v1';
+  const MIN_PASSWORD = 10;      // for new accounts and new passwords; a shorter one set before 31 Dec 2026 still signs in
+  const human = async () => window.MPHuman?.token();   // see human.js
   const IDLE_MS = 5 * 60_000;   // sign out after 5 minutes without any activity (or 5 minutes away from the page)
   const LEAVE_MS = 30_000;      // leaving the page counts as signing out; 30 s grace so a refresh keeps you in
   const SS = (() => { try { sessionStorage.setItem('mp-t', '1'); sessionStorage.removeItem('mp-t'); return sessionStorage; } catch { return null; } })();
@@ -122,10 +124,10 @@
         const { error } = await sb.rpc('delete_my_account'); if (error) throw error;
       },
       async session() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
-      async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; return data.user; },
-      async signUp(email, password, name) { const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name }, emailRedirectTo: redirect } }); if (error) throw error; return data; },
-      async resend(email) { const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirect } }); if (error) throw error; },
-      async reset(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect }); if (error) throw error; },
+      async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password, options: { captchaToken: await human() } }); if (error) throw error; return data.user; },
+      async signUp(email, password, name) { const { data, error } = await sb.auth.signUp({ email, password, options: { captchaToken: await human(), data: { display_name: name }, emailRedirectTo: redirect } }); if (error) throw error; return data; },
+      async resend(email) { const { error } = await sb.auth.resend({ type: 'signup', email, options: { captchaToken: await human(), emailRedirectTo: redirect } }); if (error) throw error; },
+      async reset(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { captchaToken: await human(), redirectTo: redirect }); if (error) throw error; },
       async setPassword(password) { const { error } = await sb.auth.updateUser({ password }); if (error) throw error; },
       async signOut() { try { await sb.auth.signOut({ scope: 'local' }); } catch {} tabStore.removeItem('mp-pf-auth'); },
       async setName(name) { try { await sb.auth.updateUser({ data: { display_name: name } }); } catch {} },
@@ -346,16 +348,18 @@
       <li><b>Statements you upload</b> are read in your browser. Only the transactions you confirm are saved; the file itself is never uploaded.</li>
       <li><b>Emails and phone alerts</b> are sent only if you switch them on, and you can switch them off at any time.</li>
       <li><b>“This device only”</b> mode keeps everything in this browser and sends nothing to the database.</li>
+      <li><b>Check against bots:</b> when it is switched on, Cloudflare looks at your browser and IP address as you sign in or create an account, only to tell people from bots.</li>
       <li><b>Your rights:</b> under Kenya's Data Protection Act, 2019 you may see your data, correct it, take a copy, object to its use or have it deleted. You can do all of this from the account menu.</li>
       <li><b>Leaving:</b> <i>Delete my account</i> in the account menu removes your account and everything saved with it, straight away. Export your transactions first if you want a copy.</li>
-      <li><b>Backups:</b> once a week a copy of accounts, portfolios and settings is saved to the site owner's private Google Drive, in case the database is lost. It never contains passwords. Old copies are deleted, so a deleted account is gone from every backup within three months.</li>
+      <li><b>Backups:</b> up to once a day a copy of accounts, portfolios and settings is saved to the site owner's private Google Drive, in case the database is lost. It never contains passwords. Old copies are deleted, so a deleted account is gone from every backup within three months.</li>
+      <li><b>Questions or requests:</b> write to <a href="mailto:ericmk.markets@gmail.com">ericmk.markets@gmail.com</a>.</li>
     </ul>
     <p class="muted tiny">There are no adverts or tracking cookies. Sign-in uses a session that ends when you close the tab. Not investment advice.</p>
     <div class="pf-row end"><button class="pf-btn" data-close>OK</button></div>`;
   function privacyModal(back) { const m = modal(PRIVACY); m.querySelector('[data-close]').addEventListener('click', () => { closeModal(); if (back) setTimeout(back, 220); }); }
   function deleteAccountModal() {
     const m = modal(`<h3>Delete your account?</h3>
-      <p class="small">This permanently removes your account, every transaction, your brokers, and your alert and email settings. It cannot be undone. Weekly backup copies that still hold your data are deleted within three months. <button type="button" class="pf-link" data-exp>Export your transactions first</button>.</p>
+      <p class="small">This permanently removes your account, every transaction, your brokers, and your alert and email settings. It cannot be undone. Backup copies that still hold your data are deleted within three months. <button type="button" class="pf-link" data-exp>Export your transactions first</button>.</p>
       <form class="pf-form" novalidate><label class="pf-f"><span>Type DELETE to confirm</span><input class="input" name="c" autocomplete="off" autocapitalize="characters"></label>
       <p class="pf-err" role="alert"></p>
       <div class="pf-row end"><button type="button" class="pill-btn" data-cancel>Cancel</button><button class="pf-btn danger" type="submit" disabled>Delete my account</button></div></form>`);
@@ -404,8 +408,9 @@
           <form novalidate>
             <label class="pf-f up-only"><span>Your name</span><input class="input" name="name" autocomplete="name" maxlength="80" placeholder="e.g. Eric"></label>
             <label class="pf-f"><span>Email</span><input class="input" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required value=""></label>
-            <label class="pf-f"><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" minlength="8" required></label>
-            <label class="pf-f up-only"><span>Confirm password</span><input class="input" name="password2" type="password" autocomplete="new-password" minlength="8"></label>
+            <label class="pf-f"><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" required></label>
+            <label class="pf-f up-only"><span>Confirm password</span><input class="input" name="password2" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}"></label>
+            <div data-human></div>
             <p class="pf-err" role="alert"></p>
             <button class="pf-btn" type="submit">${tab === 'in' ? 'Sign in' : 'Create account'}</button>
             <button class="pill-btn" type="button" data-resend hidden>Send the link again</button>
@@ -422,6 +427,7 @@
     m.querySelector('[data-privacy]')?.addEventListener('click', () => privacyModal(() => authModal(tab)));
     m.querySelector('.pf-local').addEventListener('click', async () => { S.store = localStore(); S.user = await S.store.signIn(); await afterLogin(); });
     const f = m.querySelector('form'); if (!f) return;
+    window.MPHuman?.start(m.querySelector('[data-human]'));
     const err = m.querySelector('.pf-err'), again = m.querySelector('[data-resend]'); const say = (text, ok) => { err.className = `pf-err${ok ? ' ok' : ''}`; err.textContent = text; };
     // the confirmation link: sent again at most once a minute
     let tick = null; const wait = () => { clearInterval(tick); const show = () => { const s = Math.ceil((resendAt - Date.now()) / 1000); again.disabled = s > 0; again.textContent = s > 0 ? `Send the link again in ${s} s` : 'Send the link again'; if (s <= 0 || !again.isConnected) clearInterval(tick); }; show(); tick = setInterval(show, 1000); };
@@ -442,7 +448,7 @@
       e.preventDefault(); err.className = 'pf-err'; err.textContent = '';
       const email = f.email.value.trim(); const pw = f.password.value;
       if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
-      if (pw.length < 8) { err.textContent = 'Use at least 8 characters for the password.'; return; }
+      if (pw.length < (tab === 'up' ? MIN_PASSWORD : 1)) { err.textContent = tab === 'up' ? `Use at least ${MIN_PASSWORD} characters for the password.` : 'Enter your password.'; return; }
       if (tab === 'up' && f.name.value.trim().length < 2) { err.textContent = 'Enter your name so we can greet you.'; return; }
       if (tab === 'up' && pw !== f.password2.value) { err.textContent = 'The two passwords do not match.'; return; }
       const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Please wait…';
@@ -460,11 +466,12 @@
     });
   }
   function newPasswordModal() {
-    const m = modal(`<h3>Set a new password</h3><form novalidate><label class="pf-f"><span>New password</span><input class="input" name="p" type="password" autocomplete="new-password" minlength="8"></label><p class="pf-err" role="alert"></p><button class="pf-btn" type="submit">Save password</button></form>`);
-    m.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault(); const p = e.target.p.value; const er = m.querySelector('.pf-err'); if (p.length < 8) { er.textContent = 'Use at least 8 characters.'; return; } try { await S.store.setPassword(p); closeModal(); toast('Password updated'); } catch (x) { er.textContent = friendly(x); } });
+    const m = modal(`<h3>Set a new password</h3><form novalidate><label class="pf-f"><span>New password</span><input class="input" name="p" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}"></label><p class="pf-err" role="alert"></p><button class="pf-btn" type="submit">Save password</button></form>`);
+    m.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault(); const p = e.target.p.value; const er = m.querySelector('.pf-err'); if (p.length < MIN_PASSWORD) { er.textContent = `Use at least ${MIN_PASSWORD} characters.`; return; } try { await S.store.setPassword(p); closeModal(); toast('Password updated'); } catch (x) { er.textContent = friendly(x); } });
   }
   function friendly(e) {
     const m = String(e?.message || e || 'Something went wrong');
+    if (/captcha/i.test(m)) return 'The check against bots did not finish. Reload the page and try again.';
     if (/invalid login/i.test(m)) return 'Wrong email or password.';
     if (/email not confirmed/i.test(m)) return 'Please confirm your email first: open the link we sent you, or send it again.';
     if (/already registered|already been registered/i.test(m)) return 'That email already has an account. Sign in instead.';
