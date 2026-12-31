@@ -1,5 +1,8 @@
 /*******************************************************************************
- * NSE_Market_PDF_Report.gs  -  v8.1 "NSE Market Pulse" (2026-12-31)
+ * NSE_Market_PDF_Report.gs  -  v8.2 "NSE Market Pulse" (2026-12-31)
+ *
+ * v8.2: faster (dates of trades by arithmetic, markets refreshed only when older than 20 minutes), the Log says how long each part took,
+ * and a run that Google stops at six minutes is tried again ten minutes later. The first full trading day with five pages hit that limit.
  *
  * v8.1: a share with no DigiTrader price and no trade today shows its last NSE price, not Refinitiv's.
  *
@@ -140,6 +143,7 @@ function scheduledMarketPdf_() {
   try { if (typeof offEnsureTrigger_ === 'function') offEnsureTrigger_(); } catch (e) { log_('WARN', 'Official close trigger check: ' + e.message); }
   const n = nowEAT_(), p = P_();
   if (p.getProperty('PDF_DONE') === n.key) return;
+  const old = p.getProperty('PDF_STAGE') || ''; if (p.getProperty('PDF_BUSY') && old.indexOf(n.key) === 0) log_('WARN', 'The last PDF run was stopped before it finished; seconds: ' + old.slice(11));
   if (n.mins > PDF_REPORT_CFG.RUN_UNTIL_MIN) return;
   const d = ss_().getSheetByName(CFG.SHEETS.DASH), st = marketState_(n, manualHolidays_(), d && d.getRange('B7').getValue() === true);
   if (!st.dayOpen) { log_('INFO', 'Scheduled PDF skipped: ' + st.reason); return; }
@@ -153,6 +157,7 @@ function scheduledMarketPdf_() {
   if (rptWaits_(n)) { log_('INFO', 'Scheduled PDF: the NSE price list for ' + n.key + ' is not out yet; next try in 10 minutes.'); offRetryLater_(); return; }
   if (Date.now() - Number(p.getProperty('PDF_BUSY') || 0) < 6 * 60000) return;         // another scheduled run is building it
   p.setProperty('PDF_BUSY', String(Date.now()));
+  try { if (typeof offRetryLater_ === 'function') offRetryLater_(); } catch (e) { log_('WARN', 'PDF retry timer: ' + e.message); }   // if Google stops this run, the next one starts in ten minutes; after a good run it finds PDF_DONE and ends
   let f = null;
   try { f = exportMarketPdf_(n.key, 'scheduled'); } finally { p.deleteProperty('PDF_BUSY'); }
   if (!f) return;                                   // backfill still running; next trigger continues
@@ -341,23 +346,26 @@ function rptBuilder_() {
 function exportMarketPdf_(dateKey, suffix, opt) {
   opt = opt || {};
   if (typeof mpLocked_ === 'function' && !opt.mpLocked) return mpLocked_(dateKey, suffix, opt);
-  const t0 = Date.now(), bss = rptBuilder_();
-  if (typeof mktRefresh === 'function') { try { mktRefresh(false); } catch (e) { log_('WARN', 'PDF: markets refresh failed: ' + e.message); } }
+  const t0 = Date.now(), took = []; let tl = t0;
+  const mark = function (what) { const t = Date.now(); took.push(what + ' ' + Math.round((t - tl) / 1000)); tl = t; P_().setProperty('PDF_STAGE', dateKey + ' ' + took.join(', ')); };   // survives a run that Google stops
+  const bss = rptBuilder_(); mark('open');
+  if (typeof mktRefresh === 'function' && !rptMktFresh_(P_().getProperty('MKT_LAST_RUN'), Date.now())) { try { mktRefresh(false); } catch (e) { log_('WARN', 'PDF: markets refresh failed: ' + e.message); } }
+  mark('markets');
   const done = rptBackfill_(bss, t0);
   if (!done) { log_('INFO', 'PDF: history rebuild from the trade tape continues next run.'); return null; }
-  const D = rptCollect_(bss, dateKey);
-  if (!opt.noStore) rptStoreToday_(bss, D);
+  const D = rptCollect_(bss, dateKey); mark('figures');
+  if (!opt.noStore) { rptStoreToday_(bss, D); mark('store'); }
   const pages = [rptPage1_(D), rptPage2_(D)].concat(rptPage3_(D));
   if (D.global.any || D.mkt.any) pages.push(rptWorld_(D));
   const total = pages.length;
-  pages.forEach(function (pg, i) { pg.footer(i + 1, total, D); pg.flush(bss, i); });
+  pages.forEach(function (pg, i) { pg.footer(i + 1, total, D); pg.flush(bss, i); mark('page ' + (i + 1)); });
   const keep = {}; pages.forEach(function (pg) { keep[pg.name] = 1; });
   bss.getSheets().forEach(function (sh) {
     const nm = sh.getName();
     if (/^data_/.test(nm)) { if (!sh.isSheetHidden()) sh.hideSheet(); }
     else if (!keep[nm]) bss.deleteSheet(sh);            // stray tabs would print as extra pages
   });
-  SpreadsheetApp.flush();
+  SpreadsheetApp.flush(); mark('write');
   const url = 'https://docs.google.com/spreadsheets/d/' + bss.getId() + '/export?format=pdf&size=A4&portrait=true&scale=4' +
     '&gridlines=false&printtitle=false&sheetnames=false&pagenum=UNDEFINED&fzr=false&horizontal_alignment=CENTER&vertical_alignment=TOP' +
     '&top_margin=0.30&bottom_margin=0.30&left_margin=0.30&right_margin=0.30';
@@ -370,7 +378,8 @@ function exportMarketPdf_(dateKey, suffix, opt) {
   if (res.getResponseCode() !== 200) throw new Error('PDF export failed (HTTP ' + res.getResponseCode() + ')');
   const name = 'NSE_Market_Pulse_' + dateKey + '_' + suffix + '.pdf';
   P_().setProperty('PDF_LAST_SUMMARY', JSON.stringify(D.summary));
-  log_('INFO', 'PDF built in ' + Math.round((Date.now() - t0) / 1000) + ' s (' + D.counters.length + ' counters).');
+  mark('export');
+  log_('INFO', 'PDF built in ' + Math.round((Date.now() - t0) / 1000) + ' s (' + D.counters.length + ' counters; seconds: ' + took.join(', ') + ').');
   return pdfFolder_().createFile(res.getBlob().setName(name));
 }
 
@@ -383,12 +392,17 @@ function rptDataSheet_(bss, name, hdr) {
   return sh;
 }
 function rptDayKey_(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, PDF_REPORT_CFG.TIME_ZONE, 'yyyy-MM-dd');
+  if (v instanceof Date) return rptTimeStr_(v).slice(0, 10);
   const s = String(v || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
 }
 function rptTimeStr_(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, PDF_REPORT_CFG.TIME_ZONE, 'yyyy-MM-dd HH:mm:ss');
+  if (v instanceof Date) { const t = v.getTime(); return isFinite(t) ? new Date(t + 10800000).toISOString().slice(0, 19).replace('T', ' ') : ''; }   // Kenya is UTC+3 all year; Utilities.formatDate costs about 1 ms a call, and there is one per trade
   return String(v || '');
+}
+/** Were the Mkt_* tabs filled less than 20 minutes ago (stamp in EAT)? Their own timer runs every 15. */
+function rptMktFresh_(stamp, now) {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/.exec(String(stamp || '')), age = m ? now - Date.parse(m[1] + 'T' + m[2] + '+03:00') : NaN;
+  return age > -60000 && age < 20 * 60000;
 }
 function rptTitle_(s) {
   return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function (m) { return m.toUpperCase(); })

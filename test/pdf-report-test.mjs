@@ -39,6 +39,14 @@ let u = px({}, { close: 11 }, 10); assert.equal(u.price, 11); assert.equal(u.pre
 u = px({}, undefined, 10); assert.equal(u.price, 10); assert.equal(u.prev, 10); assert.ok(Number.isNaN(u.chg)); // today is not known, so it is not "unchanged"
 u = px({}, undefined, NaN); assert.ok(Number.isNaN(u.price) && Number.isNaN(u.chg));
 
+// ---- speed: day and time of a trade come from arithmetic (a formatDate call per trade ran the report into Google's six-minute limit on 31 Dec 2026)
+for (const [t, d, h] of [['2026-12-31T20:59:59Z', '2026-12-31', '23:59:59'], ['2026-12-31T21:00:00Z', '2027-01-01', '00:00:00'], ['2028-02-29T06:05:09.900Z', '2028-02-29', '09:05:09']]) {
+  const x = new Date(t); assert.equal(g.rptDayKey_(x), d); assert.equal(g.rptTimeStr_(x), `${d} ${h}`);
+}
+assert.equal(g.rptDayKey_('2026-12-31 10:00'), '2026-12-31'); assert.equal(g.rptDayKey_('x'), ''); assert.equal(g.rptTimeStr_(''), ''); assert.equal(g.rptDayKey_(new Date(NaN)), '');
+const T0 = Date.UTC(2026, 11, 31, 14, 30); // 17:30 EAT
+assert.equal(g.rptMktFresh_('2026-12-31 17:12:29', T0), true); assert.equal(g.rptMktFresh_('2026-12-31 16:59:00', T0), false); assert.equal(g.rptMktFresh_('', T0), false); assert.equal(g.rptMktFresh_(null, T0), false);
+
 // ---- coming dates
 const day = (d, t) => ({ d, t });
 assert.deepEqual([...g.rptAhead_({ ahead: [day('2026-12-29', 'old'), day('2026-12-30', 'a'), day('2027-01-12', 'b'), day('2027-01-13', 'too far'), { d: 5 }, null] }, '2026-12-30')].map((x) => x.t), ['a', 'b']);
