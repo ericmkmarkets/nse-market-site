@@ -427,7 +427,7 @@ window.MPHistory = (() => {
     if (root === el && S.idx) return; // built once; the minute refresh of latest.json does not touch it
     root = el;
     if (el.dataset.histInit) return; el.dataset.histInit = '1';
-    el.innerHTML = '<div class="empty">Loading price history…</div>';
+    el.innerHTML = window.MPSkel('history');
     try {
       const r = await fetch(`${IDX_URL}?t=${Math.floor(Date.now() / 600000)}`);
       if (!r.ok) throw new Error(r.status);

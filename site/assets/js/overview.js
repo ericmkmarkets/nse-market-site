@@ -312,7 +312,7 @@
   const root = document.createElement('div'); root.className = 'ov'; root.hidden = true;
   root.innerHTML = '<div class="ov-back"></div><div class="ov-box" role="dialog" aria-modal="true" aria-labelledby="ovTitle" tabindex="-1"></div>';
   document.body.append(root); const box = root.lastElementChild;
-  const ICON = { star: '<path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', small: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', share: '<path d="M12 15V4M8 7.5L12 3.500l4 4M5 12v7.500h14V12"/>' };
+  const ICON = { star: '<path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', small: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', link: '<path d="M10 14a4 4 0 005.700 0l3-3a4 4 0 00-5.700-5.700l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1"/>', share: '<path d="M12 15V4M8 7.5L12 3.500l4 4M5 12v7.500h14V12"/>' };
   const btn = (act, ic, label, text) => `<button type="button" class="ov-btn" data-ov-act="${act}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[ic]}</svg>${text ? `<span>${text}</span>` : ''}</button>`;
   let st = null; // { ref, M, H, range, full, x, y, from: element focus returns to }
   let depth = 0; // history entries this dialog has added (1 = popup, 2 = full screen)
@@ -372,7 +372,7 @@
 
   const U = { figureDates: () => data().sections?.equities?.fundamentalsDates, esc, nf, pct, cls, day, big, logo, name, ticks, MON, pct1: (x) => (isNum(x) ? `${signed(x, 1)}%` : '—'), priceHtml: (M) => priceHtml(M) };
   const starBtn = (s) => { const on = MPWatch.has(s); return btn('star', 'star', on ? 'On my watchlist' : 'Add to my watchlist').replace('<button ', `<button aria-pressed="${on}" `); };
-  function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${M.kind === 'stock' && window.MPWatch ? starBtn(M.id) : ''}${M.kind === 'stock' && window.MPExtra && isNum(data().sections?.equities?.rows?.find((r) => r.s === M.id)?.p) ? btn('share', 'share', 'Share a picture of the last 12 months') : ''}${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div></header>`; }
+  function headHtml(M, full) { return `<header class="ov-head">${M.logo || ''}<div class="ov-id"><h2 id="ovTitle">${esc(M.title)}</h2><p>${M.sub.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p></div><div class="ov-acts">${M.kind === 'stock' && window.MPWatch ? starBtn(M.id) : ''}${M.kind === 'stock' && window.MPExtra && isNum(data().sections?.equities?.rows?.find((r) => r.s === M.id)?.p) ? btn('share', 'share', 'Share a picture of the last 12 months') : ''}${full && M.kind === 'stock' ? btn('link', 'link', 'Copy a link to this share') : ''}${full ? btn('small', 'small', 'Back to the small view') : btn('full', 'full', 'Full screen')}${btn('close', 'close', 'Close')}</div><span class="sr ov-said" role="status"></span></header>`; }
   /** the sector page has its own layout (sectors.js) */
   function drawSector() {
     const { M, H, full } = st; const keep = box.querySelector('.ov-scroll')?.scrollTop || 0; const V = st.V = MPSectors.view(H.sector, { ...st.V, range: st.range }); st.range = V.range;
@@ -404,7 +404,7 @@
       box.innerHTML = `${head}<div class="ov-scroll"><div class="ov-grid"><div class="ov-main">${top}${chart}${H && M.kind === 'stock' && window.MPResults ? MPResults.full(M.id) : ''}${past ? `<div class="ov-h3"><h3>Past values</h3><button type="button" class="pill-btn" data-ov-act="csv">Download CSV</button></div><div class="table-wrap">${past}</div>` : ''}</div><aside class="ov-side"><h3>Key figures</h3>${stats}${retHtml}${peersHtml(M.peers, 12)}</aside></div></div>`;
     } else {
       const past = H ? pastHtml(M, H, rows, 5) : '';
-      box.innerHTML = `${head}<div class="ov-scroll">${top}${chart}${stats}${H && M.kind === 'stock' && window.MPResults ? MPResults.small(M.id) : ''}${M.peers?.always ? peersHtml(M.peers, 6) : past ? `<h3>Latest values</h3>${past}` : ''}</div><footer class="ov-foot">${btn('full', 'full', 'Open full screen', 'Full screen')}</footer>`;
+      box.innerHTML = `${head}<div class="ov-scroll">${top}${chart}${stats}${H && M.kind === 'stock' && window.MPResults ? MPResults.small(M.id) : ''}${M.peers?.always ? peersHtml(M.peers, 6) : past ? `<h3>Latest values</h3>${past}` : ''}</div><footer class="ov-foot">${M.kind === 'stock' ? btn('link', 'link', 'Copy a link to this share', 'Copy link') : ''}${btn('full', 'full', 'Open full screen', 'Full screen')}</footer>`;
     }
     if (full && H && M.kind === 'stock') window.MPResults?.links(box);
     if (full || phone()) box.style.left = box.style.top = ''; // the chart is measured next: let the box take its full width first
@@ -416,8 +416,8 @@
   async function show(ref, at = {}) {
     const M = model(ref); if (!M) return false;
     const first = !st; const from = first ? document.activeElement : st.from;
-    st = { ref, M, H: null, range: '1Y', full: st?.full || false, x: at.x ?? st?.x, y: at.y ?? st?.y, from };
-    if (first) { root.classList.remove('full', 'closing'); [root, box].forEach((e) => e.getAnimations?.().forEach((a) => a.cancel())); root.hidden = false; document.documentElement.classList.add('ov-on'); depth = 1; window.history.pushState({ mpov: 1 }, ''); }
+    st = { ref, M, H: null, range: '1Y', full: st?.full || at.depth === 2, x: at.x ?? st?.x, y: at.y ?? st?.y, from };
+    if (first) { root.classList.remove('full', 'closing'); [root, box].forEach((e) => e.getAnimations?.().forEach((a) => a.cancel())); root.hidden = false; document.documentElement.classList.add('ov-on'); depth = at.depth || 1; if (!at.depth) { base = bare(); window.history.pushState({ mpov: 1 }, '', address()); } } else window.history.replaceState({ mpov: depth }, '', address());
     box.querySelector('.ov-scroll')?.scrollTo(0, 0); draw(); if (first) window.MPMotion?.pop(box, { x: st.x, y: st.y, sheet: phone() }); box.focus({ preventScroll: true });
     const me = st; let H;
     try { [H] = await Promise.all([load(M), M.kind === 'stock' ? window.MPResults?.ready() : null]); } catch (e) { console.warn('overview', ref, e); H = { rows: [], splits: [], error: true }; }
@@ -427,7 +427,7 @@
   }
   function setFull(on) {
     if (!st || st.full === on) return;
-    if (on) { const was = box.getBoundingClientRect(); st.full = true; depth = 2; window.history.pushState({ mpov: 2 }, ''); draw(); window.MPMotion?.expand(box, was); box.focus({ preventScroll: true }); } else window.history.back();
+    if (on) { const was = box.getBoundingClientRect(); st.full = true; depth = 2; window.history.pushState({ mpov: 2 }, '', address()); draw(); window.MPMotion?.expand(box, was); box.focus({ preventScroll: true }); } else window.history.back();
   }
   const close = () => { if (st) window.history.go(-depth); };
   function hideNow() {
@@ -436,9 +436,32 @@
     if (window.MPMotion) window.MPMotion.leave(root, box, { sheet }, gone); else gone();
     if (f?.isConnected) f.focus?.({ preventScroll: true }); }
   window.addEventListener('popstate', (e) => {
-    if (!st) return; const d = e.state?.mpov || 0;
-    if (d === 0) hideNow(); else if (d === 1) { depth = 1; st.full = false; draw(); window.MPMotion?.pop(box, { x: st.x, y: st.y, sheet: phone() }); } else { depth = 2; st.full = true; draw(); }
+    const d = e.state?.mpov || 0; if (!st) return fromLink(d);
+    if (d === 0) { hideNow(); fromLink(0); } else if (d === 1) { depth = 1; window.history.replaceState({ mpov: 1 }, '', address()); st.full = false; draw(); window.MPMotion?.pop(box, { x: st.x, y: st.y, sheet: phone() }); } else { depth = 2; st.full = true; draw(); }
   });
+
+  // ---------- every share has an address of its own: #equities/SCOM opens its popup ----------
+  let base = ''; let wanted = false; // base: the address under the popup; wanted: a link is waiting for the first prices
+  const LINK = /^#equities\/([^/]+)$/;
+  const bare = () => (LINK.test(location.hash) ? '#equities' : location.hash) || location.pathname + location.search;
+  const address = () => (st.M.kind === 'stock' ? `#equities/${encodeURIComponent(st.M.id)}` : base || bare());
+  /** open the share the address names; d: the history entry already belongs to a popup (the Forward button) */
+  function fromLink(d = 0) {
+    const m = LINK.exec(location.hash); wanted = false; if (!m) return;
+    const rows = data().sections?.equities?.rows; if (!rows?.length) { wanted = true; return; }
+    let s = m[1]; try { s = decodeURIComponent(s); } catch { /* a damaged link */ } s = s.trim().toUpperCase();
+    if (!d) window.history.replaceState(null, '', '#equities'); // closing the popup leaves the page of all shares
+    if (rows.some((r) => r.s === s)) show(`stock:${s}`, d ? { depth: d } : {});
+  }
+  async function copyLink(b) {
+    const url = new URL(address(), location.href).href; let ok = true;
+    try { await navigator.clipboard.writeText(url); } catch {
+      const t = document.createElement('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; box.append(t); t.select(); try { ok = document.execCommand('copy'); } catch { ok = false; } t.remove(); b.focus({ preventScroll: true });
+    }
+    const say = ok ? 'Link copied' : 'Could not copy'; const was = b.getAttribute('aria-label'); const text = b.querySelector('span'); const live = box.querySelector('.ov-said'); if (live) live.textContent = say;
+    b.classList.add('said'); b.title = say; if (text) text.textContent = say;
+    setTimeout(() => { b.classList.remove('said'); b.title = was; if (text) text.textContent = 'Copy link'; if (live) live.textContent = ''; }, 2000);
+  }
 
   function csv() {
     const { M, H, range } = st; const rows = inRange(H, range || 'All'); const vol = rows.some((r) => isNum(r.v));
@@ -461,7 +484,7 @@
       draw(); box.querySelector(sel)?.focus({ preventScroll: true }); return;
     }
     if (b?.dataset.ovRange) { st.range = b.dataset.ovRange; draw(); box.querySelector(`[data-ov-range="${st.range}"]`)?.focus({ preventScroll: true }); }
-    else if (b?.dataset.ovAct === 'close') close(); else if (b?.dataset.ovAct === 'full') setFull(true); else if (b?.dataset.ovAct === 'small') setFull(false); else if (b?.dataset.ovAct === 'csv') csv(); else if (b?.dataset.ovAct === 'share') share(b);
+    else if (b?.dataset.ovAct === 'close') close(); else if (b?.dataset.ovAct === 'full') setFull(true); else if (b?.dataset.ovAct === 'small') setFull(false); else if (b?.dataset.ovAct === 'csv') csv(); else if (b?.dataset.ovAct === 'share') share(b); else if (b?.dataset.ovAct === 'link') copyLink(b);
     else if (b?.dataset.ovAct === 'star') { MPWatch.toggle(st.M.id); draw(); box.querySelector(MPWatch.has(st.M.id) ? '#wlNote' : '[data-ov-act=star]')?.focus({ preventScroll: true }); }
     else if (row) show(row.dataset.ov);
   });
@@ -510,7 +533,7 @@
 
   // new prices while it is open: refresh the header, and the chart's last point, without losing the period or place
   window.addEventListener('mp:data', async () => {
-    if (!st) return; const M = model(st.ref); if (!M || (M.price === st.M.price && M.pct === st.M.pct) || !st.H) return;
+    if (!st) { if (wanted) fromLink(); return; } const M = model(st.ref); if (!M || (M.price === st.M.price && M.pct === st.M.pct) || !st.H) return;
     const me = st; let H; try { H = await load(M); } catch { return; } if (st !== me) return;
     if (M.intraday) H.day = true; const act = document.activeElement; const inside = box.contains(act) && act !== box ? act.dataset?.ovRange || act.dataset?.ovAct : null; const kind = act?.dataset?.ovRange ? 'range' : 'act';
     st.M = M; st.H = H; draw(); if (inside) box.querySelector(`[data-ov-${kind}="${inside}"]`)?.focus({ preventScroll: true });
@@ -518,4 +541,5 @@
   let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (st) draw(); }, 150); });
 
   window.MPOverview = { open: show, close };
+  fromLink();
 })();

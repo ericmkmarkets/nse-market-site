@@ -57,6 +57,7 @@
     { id: 'fixed', title: 'Fixed income', menu: 'Fixed income', group: 'Kenya', img: 'skyline', render: renderFixed },
     { id: 'macro', title: 'Economy and shilling', menu: 'Economy and FX', group: 'Kenya', img: 'nairobi', render: renderMacro },
     { id: 'health', title: 'Data health', menu: 'Data health', group: 'Kenya', img: 'towers', quiet: true, render: renderHealth }, // reached from the foot of the page and the search box
+    { id: 'privacy', title: 'How your data is kept', menu: 'Privacy', group: 'Kenya', img: 'skyline', quiet: true, render: (el) => { if (!el.querySelector('.legal')) el.innerHTML = `<div class="legal">${window.MPLegal.privacy}</div>`; } },
   ];
 
   // ---------- utils ----------
@@ -160,19 +161,20 @@
   // ---------- shell ----------
   // One section is on screen at a time; the menu, the phone tab bar and the URL hash pick it.
   const HOME = 'equities';
+  const hashId = () => location.hash.slice(1).split('/')[0]; // #equities/SCOM is a share on the stocks page (overview.js)
   function buildShell() {
     const menu = $('#navMenu'); const wrap = $('#sections');
     const item = (s) => `<li role="none"><a role="menuitem" href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span class="mi-title">${esc(s.both || s.menu)}</span></a></li>`;
     const order = [...GROUPS.map((g) => [g, SECTIONS.filter((s) => s.group === g && !s.under && !s.quiet)]), ['More', SECTIONS.filter((s) => !GROUPS.includes(s.group))]].filter(([, l]) => l.length);
     menu.innerHTML = `<li role="none" class="mi-find"><input type="search" class="input" placeholder="Find a share, bond or page" aria-label="Find a share, bond or page" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="findList"><ul id="findList" role="listbox" hidden></ul></li><li role="none"><a role="menuitem" href="#portfolio" class="mi-pf">${icon('portfolio')}<span class="mi-title">My portfolio</span></a></li>`
       + order.map(([g, l]) => `<li class="mi-group" role="presentation">${g}</li>${l.map(item).join('')}`).join('');
-    menu.insertAdjacentHTML('beforeend', '<li role="none" class="mi-tabs"><button type="button" role="menuitem" class="pill-btn">Choose the tabs below</button></li>');
+    menu.insertAdjacentHTML('beforeend', '<li role="none" class="mi-tabs"><button type="button" role="menuitem" class="pill-btn" data-pick>Choose the tabs below</button><button type="button" role="menuitem" class="pill-btn" data-theme-too>Light or dark</button></li>');
     drawTabs(); finder(menu.querySelector('.mi-find'));
 
     for (const s of SECTIONS) {
       const sec = h('section', { class: 'sec', id: s.id, 'aria-labelledby': `${s.id}-t` });
       const H = s.id === HOME ? 'h2' : 'h1';
-      sec.innerHTML = `<header class="sec-head"><${H} class="sec-title" id="${s.id}-t">${s.title}</${H}>${pairSwitch(s)}<span class="sec-meta" data-meta></span></header><div class="sec-inner" data-body><div class="empty">Loading…</div></div>`;
+      sec.innerHTML = `<header class="sec-head"><${H} class="sec-title" id="${s.id}-t">${s.title}</${H}>${pairSwitch(s)}<span class="sec-meta" data-meta></span></header><div class="sec-inner" data-body>${window.MPSkel(s.id)}</div>`;
       wrap.append(sec);
     }
 
@@ -188,13 +190,16 @@
         items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
       }
     });
-    menu.querySelector('.mi-tabs button').addEventListener('click', () => { close(); chooseTabs(); });
+    menu.querySelector('[data-pick]').addEventListener('click', () => { close(); chooseTabs(); });
+    menu.querySelector('[data-theme-too]').addEventListener('click', () => $('#themeBtn').click());
+    $('#findBtn').addEventListener('click', (e) => { e.stopPropagation(); dd.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); menu.scrollTop = 0; menu.querySelector('.mi-find input').focus(); });
+    $('#toTop').addEventListener('click', () => { window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); $('#main').focus({ preventScroll: true }); });
     document.addEventListener('click', (e) => {
       const a = e.target.closest('a[data-target], a.mi-pf'); if (!a) return;
       close(); if (!a.dataset.target) return; // the portfolio opens from its hash (portfolio.js)
       e.preventDefault(); showView(a.dataset.target, { push: true });
     });
-    window.addEventListener('popstate', () => { const id = location.hash.slice(1); if (id !== 'portfolio') showView(id || HOME); });
+    window.addEventListener('popstate', (e) => { if (e.state?.mpov) return; const id = hashId(); if (id !== 'portfolio') showView(id || HOME); }); // a popup moves over the page, not away from it
 
     $('#themeBtn').addEventListener('click', () => {
       const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -202,7 +207,7 @@
       document.querySelector('meta[name=theme-color]').content = '#17171A';
     });
 
-    showView(location.hash.slice(1));
+    showView(hashId());
     // a section link (#fixed) picks the view; keep the browser from also scrolling down to that element
     if (location.hash) addEventListener('load', () => setTimeout(() => window.scrollTo(0, 0), 0), { once: true });
   }
@@ -254,7 +259,7 @@
     box.innerHTML = list.map((s) => `<a href="#${s.id}" data-target="${s.id}">${icon(s.id)}<span>${esc(tabName(s))}</span></a>`).join('') + `<a href="#portfolio" class="mi-pf">${icon('portfolio')}<span>Portfolio</span></a>`;
   }
   function chooseTabs() {
-    const on = tabIds(); const dlg = h('dialog', { class: 'tabs-dlg', 'aria-labelledby': 'tabsT' }, `<form method="dialog"><h2 id="tabsT">Tabs at the bottom</h2><p class="muted small">Pick up to four. My portfolio always stays.</p>${SECTIONS.filter((s) => !s.quiet).map((s) => `<label><input type="checkbox" value="${s.id}"${on.includes(s.id) ? ' checked' : ''}>${icon(s.id)}<span>${esc(s.menu)}</span></label>`).join('')}<div class="row"><button class="pill-btn" value="no">Cancel</button><button class="pill-btn on" value="yes">Save</button></div></form>`);
+    const on = tabIds(); const dlg = h('dialog', { class: 'tabs-dlg', 'aria-labelledby': 'tabsT' }, `<form method="dialog"><h2 id="tabsT">Tabs at the bottom</h2><p class="muted small">Pick up to four. My portfolio always stays.</p>${SECTIONS.filter((s) => !s.quiet).map((s) => `<label><input type="checkbox" value="${s.id}"${on.includes(s.id) ? ' checked' : ''}>${icon(s.id)}<span>${esc(s.menu)}</span></label>`).join('')}<div class="row"><button class="pill-btn" value="no">Cancel</button><button class="pill-btn main" value="yes">Save</button></div></form>`);
     const boxes = [...dlg.querySelectorAll('input')]; const picked = () => boxes.filter((b) => b.checked).map((b) => b.value);
     const limit = () => { const n = picked().length; boxes.forEach((b) => { b.disabled = !b.checked && n >= 4; }); dlg.querySelector('[value=yes]').disabled = !n; };
     dlg.addEventListener('change', limit); limit();
@@ -332,7 +337,7 @@
     // live pill follows the same clock as the countdown (sheet status only adds holidays)
     const pill = $('#livePill');
     pill.className = 'live-pill ' + (S.state === 'open' ? 'open' : S.state === 'pre' ? 'pre' : 'closed');
-    pill.querySelector('.live-text').textContent = S.state === 'open' ? 'NSE open' : S.holiday ? 'NSE holiday' : 'NSE closed';
+    const word = S.state === 'open' ? 'open' : S.holiday ? 'holiday' : 'closed'; pill.querySelector('.live-text').innerHTML = `<span class="lg">NSE ${word}</span><span class="sm">${word[0].toUpperCase()}${word.slice(1)}</span>`;
     pill.title = [st.dayStatus, st.session, st.reason].filter(Boolean).join(' · ');
 
     // KPIs
@@ -874,7 +879,7 @@
   }
   function renderNews(el) {
     if (!el.querySelector('.news-bar')) {
-      el.innerHTML = `<div class="news-bar"><div class="news-cats"></div><span class="grow"></span><span class="muted small" id="newsStamp"></span><button class="pill-btn" id="newsRefresh" aria-label="Refresh headlines"><span class="spin">↻</span> Refresh</button></div><div class="news-grid"><div class="empty">Loading headlines…</div></div>`;
+      el.innerHTML = `<div class="news-bar"><div class="news-cats"></div><span class="grow"></span><span class="muted small" id="newsStamp"></span><button class="pill-btn" id="newsRefresh" aria-label="Refresh headlines"><span class="spin">↻</span> Refresh</button></div><div class="news-grid">${window.MPSkel('news')}</div>`;
       el.querySelector('#newsRefresh').addEventListener('click', () => loadNews(true));
       if (!news) loadNews(false);
     }

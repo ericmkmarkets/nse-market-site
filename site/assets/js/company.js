@@ -134,7 +134,7 @@ window.MPCompany = (() => {
       const list = by.get(s); const all = P.open.has(s); const sec = T.sectorOf(s);
       return `<section class="doc-co" data-co="${s}" aria-label="${T.esc(nm(s))}"><header${T.ov(`stock:${s}`)}>${T.logo(s, 36)}<div><h2>${T.esc(nm(s))}</h2><p>${T.esc([s, sec, `${list.length} ${list.length === 1 ? 'document' : 'documents'}`].filter(Boolean).join(', '))}</p></div></header><div class="docs">${(all ? list : list.slice(0, FIRST)).map(docCard).join('')}</div>${list.length > FIRST ? `<button type="button" class="pill-btn doc-all" data-all="${s}" aria-expanded="${all}">${all ? `Show the latest ${FIRST}` : `Show all ${list.length}`}</button>` : ''}</section>`;
     }).join('');
-    return `${html}${cos.length > P.n ? `<p class="doc-more"><button type="button" class="pill-btn on" data-more>Show ${Math.min(MORE, cos.length - P.n)} more companies</button> <span class="muted small">${P.n} of ${cos.length}</span></p>` : ''}`;
+    return `${html}${cos.length > P.n ? `<p class="doc-more"><button type="button" class="pill-btn" data-more>Show ${Math.min(MORE, cos.length - P.n)} more companies</button> <span class="muted small">${P.n} of ${cos.length}</span></p>` : ''}`;
   }
   function drawDocuments(el, D) {
     const years = [...new Set(D.rows.map((d) => d.y).filter(Boolean))].sort((a, b) => b - a); const secs = [...new Set(D.rows.map((d) => T.sectorOf(d.s)).filter(Boolean))].sort();

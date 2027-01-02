@@ -272,3 +272,17 @@ body.pf-on { overflow: hidden; }
 .pf-modal-wrap { bottom: var(--tabs-h, 0px); }
 .pf-modal { max-height: calc(100dvh - 32px - var(--tabs-h, 0px)); }
 .pf-auth-form [data-resend] { width: 100%; margin-top: 10px; }
+
+/* password boxes with a Show button */
+.pf-f > label { font: 500 0.8125rem var(--sans); }
+.pf-pw { position: relative; display: block; } .pf-pw .input { padding-right: 64px; }
+.pf-pw button { position: absolute; inset: 0 0 0 auto; width: 60px; border: 0; background: none; color: var(--text); font: 600 0.8125rem var(--sans); cursor: pointer; }
+/* first steps and the summary after an import */
+.pf-setup { margin-bottom: 16px; } .pf-setup ol { list-style: none; margin: 0; padding: 0; }
+.pf-setup li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.pf-setup li > i { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--sel-line); border-radius: 50%; font: 600 0.8125rem var(--ui); font-style: normal; }
+.pf-setup li.done > i { border-color: var(--sel-line); background: var(--sel); } .pf-setup li.done b { font-weight: 500; color: var(--muted); }
+.pf-setup li > span:not(.pf-do) { flex: 1 1 200px; } .pf-setup b, .pf-setup small { display: block; } .pf-setup b { font-size: 0.9375rem; } .pf-setup small { font-size: 0.8125rem; color: var(--muted); }
+.pf-do { display: flex; align-items: center; gap: 14px; } .pf-do .pill-btn { min-height: 42px; }
+@media (max-width: 520px) { .pf-do { width: 100%; justify-content: flex-end; } }
+.pf-sum { margin: 14px 0; } .pf-sum > div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 0.9375rem; } .pf-sum dt { color: var(--muted); } .pf-sum dd { margin: 0; font-weight: 600; }
