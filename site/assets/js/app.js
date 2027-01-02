@@ -58,6 +58,7 @@
     { id: 'macro', title: 'Economy and shilling', menu: 'Economy and FX', group: 'Kenya', img: 'nairobi', render: renderMacro },
     { id: 'health', title: 'Data health', menu: 'Data health', group: 'Kenya', img: 'towers', quiet: true, render: renderHealth }, // reached from the foot of the page and the search box
     { id: 'privacy', title: 'How your data is kept', menu: 'Privacy', group: 'Kenya', img: 'skyline', quiet: true, render: (el) => { if (!el.querySelector('.legal')) el.innerHTML = `<div class="legal">${window.MPLegal.privacy}</div>`; } },
+    { id: 'terms', title: 'Terms of use', menu: 'Terms of use', group: 'Kenya', img: 'towers', quiet: true, render: (el) => { if (!el.querySelector('.legal')) el.innerHTML = `<div class="legal">${window.MPLegal.terms}</div>`; } },
   ];
 
   // ---------- utils ----------
