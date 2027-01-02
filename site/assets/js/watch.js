@@ -76,7 +76,7 @@ window.MPWatch = (() => {
   function draw(node, d, tools) {
     T = tools; D = d; el = node; const rows = d.sections.equities?.rows || [];
     if (!node.querySelector('[data-wl-list]')) {
-      node.innerHTML = `<div data-upd></div><form class="controls wl-add" novalidate><input class="input" list="wlSyms" name="s" placeholder="Ticker or company, e.g. SCOM" autocomplete="off" aria-label="Stock to add"><datalist id="wlSyms"></datalist><button class="pill-btn">Add to watchlist</button></form><div data-wl-list></div><p class="muted small" data-wl-where></p>`;
+      node.innerHTML = `<div data-upd></div><form class="controls wl-add" novalidate><input class="input" list="wlSyms" name="s" placeholder="Ticker or company" autocomplete="off" aria-label="Stock to add"><datalist id="wlSyms"></datalist><button class="pill-btn">Add to watchlist</button></form><div data-wl-list></div><p class="muted small" data-wl-where></p>`;
       node.querySelector('form').addEventListener('submit', (e) => {
         e.preventDefault(); const i = e.target.s, q = i.value.trim(); if (!q) return; const R = D.sections.equities?.rows || [];
         const f = R.find((r) => r.s === q.toUpperCase()) || R.find((r) => T.coName(r.s).toLowerCase().includes(q.toLowerCase()));

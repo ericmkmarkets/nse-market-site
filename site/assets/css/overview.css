@@ -22,7 +22,7 @@ body[data-view="news"] .ov-hint, body[data-view="history"] .ov-hint { display: n
 .ov-btn:hover { background: var(--panel-2); }
 .ov-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ov-foot { flex: none; padding: 8px 12px; border-top: 1px solid var(--line); }
-.ov-foot .ov-btn { width: 100%; }
+.ov-foot { display: flex; gap: 8px; } .ov-foot .ov-btn { flex: 1; } .ov-btn.said { color: var(--accent-text); }
 .ov-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 18px 18px; }
 .ov-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
 .ov-price { font-size: 1.875rem; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
@@ -80,6 +80,7 @@ svg.chart.ov-svg text.ov-mk { font-weight: 600; fill: var(--text); paint-order: 
 @media (max-width: 720px) {
   .ov-box { inset: auto 0 0; width: auto; max-height: 88dvh; border-radius: var(--r) var(--r) 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .ov-btn { min-width: 44px; height: 44px; }
+  .ov-head .ov-btn[data-ov-act="link"] { display: none; } /* the small view has it */
   .ov-head { padding-left: 16px; } .ov-scroll { padding-inline: 16px; }
   .ov-seg { width: 100%; } .ov-seg button { flex: 1; min-height: 40px; padding: 0; }
   .ov-stats { gap: 0 18px; }

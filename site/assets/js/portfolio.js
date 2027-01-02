@@ -65,7 +65,7 @@
   const histFile = (s) => [s, `data/history/${encodeURIComponent(s)}.json`];
   function loadExtras() {
     const syms = [...new Set(S.txns.filter((t) => t.symbol && (t.kind === 'buy' || t.kind === 'sell')).map((t) => t.symbol))];
-    getFiles([...syms.filter((s) => !C.isUS(s)).map(histFile), ['#nasi', 'data/assets/index_NASI.json'], ['#actions', 'data/company-actions.json'], US_FILES[1], ['#bill', 'data/assets/cbk_tbill91.json'], ['#cpi', 'data/assets/cbk_inflation.json'], ...(syms.some(C.isUS) ? [US_FILES[0]] : [])]);
+    return getFiles([...syms.filter((s) => !C.isUS(s)).map(histFile), ['#nasi', 'data/assets/index_NASI.json'], ['#actions', 'data/company-actions.json'], US_FILES[1], ['#bill', 'data/assets/cbk_tbill91.json'], ['#cpi', 'data/assets/cbk_inflation.json'], ...(syms.some(C.isUS) ? [US_FILES[0]] : [])]);
   }
   const loading = new Map(); // so a second caller waits for a file that is already on its way
   function getFiles(need) {
@@ -229,6 +229,7 @@
     else if (a === 'link') linkModal(b.dataset.name);
     else if (a === 'export') exportCsv();
     else if (a === 'brokers') brokersModal();
+    else if (a === 'nosetup') { try { localStorage.setItem(SETUP_KEY, '1'); } catch {} draw(); }
     else if (a === 'feerate') feeRateModal(b.dataset.id);
     else if (a === 'rl') { const tr = b.closest('tr'); const open = tr.classList.toggle('open'); $$(`tr[data-parent="${CSS.escape(tr.dataset.sym)}"]`, root).forEach((r) => (r.hidden = !open)); }
   }
@@ -262,11 +263,33 @@
       S.txns = txns; S.profile = { display_name: '', brokers: [], aliases: {}, ...profile }; S.loaded = S.user.id;
     } catch (e) { console.error(e); toast(friendly(e)); }
     if (!S.data) { try { S.data = await (await fetch(`data/latest.json?t=${Date.now()}`, { cache: 'no-store' })).json(); } catch {} }
-    touch(); draw();
+    touch(); draw(); alertsState();
     const ready = new CustomEvent('mp:pf-ready', { cancelable: true });
     const first = firstName();
     if (!first && S.store.kind === 'cloud') nameModal();
     else { greetToast(); if (window.dispatchEvent(ready) && !S.txns.length) onboardModal(); }
+  }
+
+  // ---------- first steps: a short list until the account is set up ----------
+  const SETUP_KEY = 'mp-setup-hide';
+  /** S.alerts: true or false once known; null while unknown or on a device-only portfolio, which cannot have alerts */
+  async function alertsState() {
+    S.alerts = null; if (S.store?.kind !== 'cloud') return; const uid = S.user.id;
+    const { data, error } = await S.store.sb.from('notification_settings').select('alert_push, alert_email').eq('user_id', uid).maybeSingle();
+    if (error || S.user?.id !== uid) return; S.alerts = !!(data?.alert_push || data?.alert_email); draw();
+  }
+  window.addEventListener('mp:alerts-saved', (e) => { S.alerts = e.detail; draw(); });
+  function setupCard() {
+    const some = !!S.txns.length; let hid = false; try { hid = localStorage.getItem(SETUP_KEY) === '1'; } catch {}
+    const steps = [
+      [!!S.profile.brokers?.length, 'Choose your brokers', 'Each one charges its own fees, and the sums use them.', '<button type="button" class="@" data-act="brokers">Choose</button>'],
+      [some, 'Add your history', 'Upload a client statement, use Ziidi screenshots or type the trades in.', '<button type="button" class="pf-link" data-act="add">Type in</button><button type="button" class="@" data-act="import">Upload</button>'],
+      ...(S.store?.kind === 'cloud' ? [[S.alerts === true, 'Turn on alerts', 'A message when a share you follow moves or reaches your price.', '<button type="button" class="@" data-open-alerts>Turn on</button>']] : []),
+    ];
+    const done = steps.filter((x) => x[0]).length; if (some && (hid || done === steps.length || S.alerts !== false)) return '';
+    const next = steps.findIndex((x) => !x[0]);
+    return `<section class="pf-card pf-setup" aria-labelledby="pfSetup"><div class="pf-card-h"><h4 id="pfSetup">Set up your portfolio</h4><span class="muted small">${done} of ${steps.length} done</span></div>
+      <ol>${steps.map(([ok, t, s, b], i) => `<li class="${ok ? 'done' : ''}"><i aria-hidden="true">${ok ? '✓' : i + 1}</i><span><b>${t}</b>${ok ? '<small>Done</small>' : `<small>${s}</small>`}</span>${ok ? '' : `<span class="pf-do">${b.replace('@', i === next ? 'pf-btn' : 'pill-btn')}</span>`}</li>`).join('')}</ol>${some ? '<button type="button" class="pf-link" data-act="nosetup">Hide this list</button>' : ''}</section>`;
   }
 
   // ---------- greeting ----------
@@ -341,21 +364,7 @@
   }
 
   // ---------- privacy ----------
-  const PRIVACY = `<h3>How your data is kept</h3>
-    <ul class="pf-privacy small">
-      <li><b>What is stored:</b> your name, email address, the brokers you pick, your transactions, your watchlist with its notes, and your alert and report-email choices.</li>
-      <li><b>Where:</b> in this site's Supabase database, in Ireland. Database rules stop other users from reading your rows. The site's owner can see the data while running the database, as any database owner can, and does not share or sell it.</li>
-      <li><b>Statements you upload</b> are read in your browser. Only the transactions you confirm are saved; the file itself is never uploaded.</li>
-      <li><b>Emails and phone alerts</b> are sent only if you switch them on, and you can switch them off at any time.</li>
-      <li><b>“This device only”</b> mode keeps everything in this browser and sends nothing to the database.</li>
-      <li><b>Check against bots:</b> Cloudflare looks at your browser and IP address as you sign in or create an account, only to tell people from bots.</li>
-      <li><b>Your rights:</b> under Kenya's Data Protection Act, 2019 you may see your data, correct it, take a copy, object to its use or have it deleted. You can do all of this from the account menu.</li>
-      <li><b>Leaving:</b> <i>Delete my account</i> in the account menu removes your account and everything saved with it, straight away. Export your transactions first if you want a copy.</li>
-      <li><b>Backups:</b> up to once a day a copy of accounts, portfolios and settings is saved to the site owner's private Google Drive, in case the database is lost. It never contains passwords. Old copies are deleted, so a deleted account is gone from every backup within three months.</li>
-      <li><b>Questions or requests:</b> write to <a href="mailto:ericmk.markets@gmail.com">ericmk.markets@gmail.com</a>.</li>
-    </ul>
-    <p class="muted tiny">There are no adverts or tracking cookies. Sign-in uses a session that ends when you close the tab. Not investment advice.</p>
-    <div class="pf-row end"><button class="pf-btn" data-close>OK</button></div>`;
+  const PRIVACY = `<h3>How your data is kept</h3>${window.MPLegal.privacy}<div class="pf-row end"><button class="pf-btn" data-close>OK</button></div>`; // legal.js holds the text, the privacy page shows it too
   function privacyModal(back) { const m = modal(PRIVACY); m.querySelector('[data-close]').addEventListener('click', () => { closeModal(); if (back) setTimeout(back, 220); }); }
   function deleteAccountModal() {
     const m = modal(`<h3>Delete your account?</h3>
@@ -386,7 +395,7 @@
     requestAnimationFrame(() => modalEl.classList.add('show'));
     if (!locked) { modalEl.querySelector('.pf-x').addEventListener('click', closeModal); modalEl.addEventListener('mousedown', (e) => { if (e.target === modalEl) closeModal(); }); }
     modalEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (!locked) closeModal(); } if (e.key === 'Tab') trap(e); });
-    setTimeout(() => modalEl?.querySelector('input:not([type=hidden]),select,button:not(.pf-x)')?.focus(), 60);
+    setTimeout(() => (modalEl?.querySelector('[data-focus]') || modalEl?.querySelector('input:not([type=hidden]),select,button:not(.pf-x)'))?.focus(), 60);
     return modalEl.querySelector('.pf-modal');
   }
   function trap(e) { const f = $$('button,input,select,textarea,a[href]', modalEl).filter((x) => !x.disabled && x.offsetParent); if (!f.length) return; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } }
@@ -395,6 +404,12 @@
     const m = modal(`<h3>${esc(title)}</h3><p class="muted">${esc(text)}</p><div class="pf-row end"><button class="pill-btn" data-c="no">Cancel</button><button class="pf-btn danger" data-c="yes">${esc(ok)}</button></div>`);
     m.querySelector('[data-c=no]').onclick = closeModal; m.querySelector('[data-c=yes]').onclick = async () => { closeModal(); await fn(); };
   }
+
+  // a password box with a Show button; it hides the password again when the form is sent
+  const pwField = (name, label, attrs, cls2 = '') => `<div class="pf-f ${cls2}"><label for="pw-${name}">${label}</label><span class="pf-pw"><input class="input" id="pw-${name}" name="${name}" type="password" ${attrs}><button type="button" data-eye aria-label="Show ${label.toLowerCase()}" aria-pressed="false">Show</button></span></div>`;
+  function eye(b, on) { const i = b.previousElementSibling; i.type = on ? 'text' : 'password'; b.textContent = on ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', String(on)); }
+  document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-eye]'); if (!b) return; eye(b, b.getAttribute('aria-pressed') !== 'true'); b.previousElementSibling.focus({ preventScroll: true }); });
+  document.addEventListener('submit', (e) => e.target.querySelectorAll('[data-eye]').forEach((b) => eye(b, false)), true);
 
   // Landing pop-up: sign in / create account
   let resendAt = 0; // when the next confirmation e-mail may be asked for
@@ -406,10 +421,10 @@
         <div class="pf-auth-form">
           ${cloud ? `<div class="seg pf-tabs" role="group" aria-label="Account"><button type="button" data-t="in" aria-pressed="${tab === 'in'}" class="${tab === 'in' ? 'on' : ''}">Sign in</button><button type="button" data-t="up" aria-pressed="${tab === 'up'}" class="${tab === 'up' ? 'on' : ''}">Create account</button></div>
           <form novalidate>
-            <label class="pf-f up-only"><span>Your name</span><input class="input" name="name" autocomplete="name" maxlength="80" placeholder="e.g. Eric"></label>
-            <label class="pf-f"><span>Email</span><input class="input" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required value=""></label>
-            <label class="pf-f"><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" required></label>
-            <label class="pf-f up-only"><span>Confirm password</span><input class="input" name="password2" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}"></label>
+            <label class="pf-f up-only"><span>Your name</span><input class="input" name="name" autocomplete="name" maxlength="80" placeholder="e.g. Eric" ${tab === 'up' ? 'data-focus' : ''}></label>
+            <label class="pf-f"><span>Email</span><input class="input" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required value="" ${tab === 'in' ? 'data-focus' : ''}></label>
+            ${pwField('password', 'Password', 'autocomplete="current-password" required')}
+            ${pwField('password2', 'Confirm password', `autocomplete="new-password" minlength="${MIN_PASSWORD}"`, 'up-only')}
             <div data-human></div>
             <p class="pf-err" role="alert"></p>
             <button class="pf-btn" type="submit">${tab === 'in' ? 'Sign in' : 'Create account'}</button>
@@ -466,7 +481,7 @@
     });
   }
   function newPasswordModal() {
-    const m = modal(`<h3>Set a new password</h3><form novalidate><label class="pf-f"><span>New password</span><input class="input" name="p" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}"></label><p class="pf-err" role="alert"></p><button class="pf-btn" type="submit">Save password</button></form>`);
+    const m = modal(`<h3>Set a new password</h3><form novalidate>${pwField('p', 'New password', `autocomplete="new-password" minlength="${MIN_PASSWORD}"`)}<p class="pf-err" role="alert"></p><button class="pf-btn" type="submit">Save password</button></form>`);
     m.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault(); const p = e.target.p.value; const er = m.querySelector('.pf-err'); if (p.length < MIN_PASSWORD) { er.textContent = `Use at least ${MIN_PASSWORD} characters.`; return; } try { await S.store.setPassword(p); closeModal(); toast('Password updated'); } catch (x) { er.textContent = friendly(x); } });
   }
   function friendly(e) {
@@ -679,11 +694,21 @@
           const n = await S.store.add(rows.map((t) => ({ broker: t.broker, date: t.date, kind: t.kind, symbol: t.symbol, name: t.name, qty: t.qty, price: t.price, amount: t.amount, fees: t.fees, ref: t.ref, note: t.note, source: 'statement', seq: t.seq })));
           const fresh = into.filter((b) => !S.profile.brokers?.includes(b));
           if (fresh.length) { S.profile.brokers = [...(S.profile.brokers || []), ...fresh]; try { await S.store.saveProfile(S.profile); } catch {} }
-          await reload(); closeModal();
-          toast(n === tx.length ? `Imported ${n} transactions` : `Imported ${n} new transactions (${tx.length - n} were already saved)`);
+          await reload(); importedModal(n === tx.length ? `Imported ${n} transactions` : `Imported ${n} new transactions (${tx.length - n} were already saved)`);
         } catch (x) { pv.querySelector('.pf-err').textContent = friendly(x); e.target.disabled = false; e.target.textContent = 'Try again'; }
       });
     }
+  }
+
+  /** after an import: what the saved history adds up to, over the whole portfolio and by the same sums as the page */
+  async function importedModal(title) {
+    await Promise.race([loadExtras(), new Promise((r) => setTimeout(r, 4000))]); // dividends and US prices count too
+    const c = C.compute(withExtras(S.txns), quotes(), { feeFor: (b, v) => feeEst(b, v).total }); const n = c.holdings.length; const asOf = S.data?.sections?.equities?.asOf;
+    const m = modal(`<h3>${esc(title)}</h3><p class="muted small">Your whole portfolio now looks like this.</p>
+      <dl class="pf-sum"><div><dt>Shares held</dt><dd>${n ? `${n} ${n === 1 ? 'company' : 'companies'}` : 'None'}</dd></div><div><dt>Value today</dt><dd>${money(c.marketValue)}</dd></div><div><dt>Profit to date</dt><dd class="${cls(c.gain)}">${money(c.gain, { sign: true })}</dd></div></dl>
+      <p class="muted tiny">Profit to date counts shares sold and held, dividends and fees.${asOf ? ` Prices as of ${esc(asOf)}.` : ''}</p>
+      <div class="pf-row end">${S.alerts === false ? '<button type="button" class="pill-btn" data-open-alerts>Turn on alerts</button>' : ''}<button type="button" class="pf-btn" data-see data-focus>See my portfolio</button></div>`);
+    m.querySelector('[data-see]').addEventListener('click', closeModal);
   }
 
   // Screenshots of Ziidi Trader: read, then shown for checking before anything is saved
@@ -742,7 +767,7 @@
         try {
           const n = await S.store.add([...list].reverse().map((t, i) => ({ broker: 'ziidi', date: t.date, kind: t.kind, symbol: t.symbol, name: t.symbol, qty: t.qty, price: t.price, amount: t.amount, fees: fees(t), ref: t.ref, note: '', source: 'statement', seq: i })));
           if (!S.profile.brokers?.includes('ziidi')) { S.profile.brokers = [...(S.profile.brokers || []), 'ziidi']; try { await S.store.saveProfile(S.profile); } catch {} }
-          await reload(); closeModal(); toast(`${n} trade${n === 1 ? '' : 's'} saved`);
+          await reload(); importedModal(`${n} trade${n === 1 ? '' : 's'} saved`);
         } catch (x) { er.textContent = friendly(x); e.target.disabled = false; e.target.textContent = 'Try again'; }
       });
     };
@@ -786,6 +811,7 @@
     brokerPicker(fh, { value: S.broker, all: true, mine: true, onChange: (id) => { S.broker = id; draw(); } });
 
     const tx = filtered(); const Q = quotes();
+    if (!S.txns.length) { body.innerHTML = setupCard(); return; }
     if (!tx.length) { body.innerHTML = `<div class="pf-locked"><h3>No transactions yet</h3><p class="muted">Upload a client statement or add your deposits and trades one by one.</p><div class="pf-row center"><button class="pf-btn" data-act="import">Upload statement</button><button class="pill-btn" data-act="add">Add manually</button></div></div>`; return; }
     loadExtras();
     const ent = entitled(tx); const txAll = [...tx, ...ent.txns]; // plus bonus shares and dividends from the corporate calendar
@@ -794,7 +820,7 @@
     const asOf = S.data?.sections?.equities?.asOf;
     const alloc = allocation(c); const before = $$('.pf-big, .pf-mid', body).map(MPRoll.shown);
 
-    body.innerHTML = `
+    body.innerHTML = `${setupCard()}
       <div class="pf-grid top">
         <div class="pf-card hero">
           <p class="kicker">Portfolio value</p>
@@ -1008,7 +1034,7 @@
     const m = modal(`<h3>${esc(C.brokerById(id).name)} charges</h3>
       <p class="muted small">${esc((fit && fit.ok ? fit.src + ' ' : '') + (sch ? sch.src : 'This broker publishes no retail rate, so the regulatory maximum is used.'))}</p>
       <form class="pf-form" novalidate><div class="pf-grid2">
-        <label class="pf-f"><span>Brokerage commission (%) — levies are added</span><input class="input" name="b" type="number" min="0" max="5" step="0.01" value="${isNum(cur.brokerage) ? cur.brokerage : ''}" placeholder="e.g. 1.20"></label>
+        <label class="pf-f"><span>Brokerage commission (%), levies are added on top</span><input class="input" name="b" type="number" min="0" max="5" step="0.01" value="${isNum(cur.brokerage) ? cur.brokerage : ''}" placeholder="e.g. 1.20"></label>
         <label class="pf-f"><span>…or one flat all-in rate (%)</span><input class="input" name="a" type="number" min="0" max="5" step="0.01" value="${isNum(cur.allIn) ? cur.allIn : ''}" placeholder="e.g. 1.00"></label>
       </div><p class="muted tiny">Every NSE trade also pays levies of ${C.levies(C.isoToday()).total.toFixed(2)}% (NSE 0.12, CMA 0.12, CDSC ${C.levies(C.isoToday()).parts['CDSC levy'].toFixed(2)}, investor funds 0.02; CDSC rises to 0.12% on 1 Jan 2027) and KES 2 stamp duty per KES 10,000. Leave both empty to go back to the default. This only changes estimates (new manual trades, selling costs); fees you already recorded stay as they are.</p>
       <div class="pf-row end"><button class="pf-btn" type="submit">Save</button></div></form>`);
@@ -1029,7 +1055,7 @@
 
   // ---------- entry points ----------
   document.addEventListener('click', (e) => { const a = e.target.closest('a[href="#portfolio"],[data-open-portfolio]'); if (a) { e.preventDefault(); openPortfolio(); } });
-  window.addEventListener('popstate', () => { if (location.hash === '#portfolio') openPortfolio(); else if (S.open) closePortfolio(); });
+  window.addEventListener('popstate', (e) => { if (e.state?.mpov) return; if (location.hash === '#portfolio') openPortfolio(); else if (S.open) closePortfolio(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.open && !modalEl && !document.querySelector('.pf-dd.open')) closePortfolio(); });
   // Used by alerts.js, which shows its settings inside this signed-in view
   window.MPPortfolio = { state: S, modal, closeModal, toast, ensureStore, open: openPortfolio };

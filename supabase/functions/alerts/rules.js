@@ -117,7 +117,7 @@ function targetAlerts(targets, rows) {
   const out = [];
   for (const r of rows) for (const [dir, t] of Object.entries(targets[r.s] || {})) {
     if (dir === 'up' ? r.p < t.at : r.p > t.at) continue;
-    out.push({ key: `target:${r.s}:${dir}:${t.at}:${t.set}`, kind: 'target', url: './#equities', title: `${r.s} reached your target of KES ${n2(t.at)}`, body: `It ${dir === 'up' ? 'rose' : 'fell'} to KES ${n2(r.p)}${num(r.pct) !== null ? `, ${r.pct >= 0 ? 'up' : 'down'} ${Math.abs(r.pct).toFixed(1)}% today` : ''}.` });
+    out.push({ key: `target:${r.s}:${dir}:${t.at}:${t.set}`, kind: 'target', url: `./#equities/${encodeURIComponent(r.s)}`, title: `${r.s} reached your target of KES ${n2(t.at)}`, body: `It ${dir === 'up' ? 'rose' : 'fell'} to KES ${n2(r.p)}${num(r.pct) !== null ? `, ${r.pct >= 0 ? 'up' : 'down'} ${Math.abs(r.pct).toFixed(1)}% today` : ''}.` });
   }
   return out;
 }
@@ -133,7 +133,7 @@ function priceAlerts(cfg, watch, rows, now) {
     const size = Math.abs(pct); if (size < cfg.at) continue;
     const limit = size >= 9.5; const dir = fall ? 'down' : 'up';
     out.push({
-      key: `price:${r.s}:${t.date}:${dir}:${limit ? 'limit' : 'near'}`, kind: 'price', url: './#equities',
+      key: `price:${r.s}:${t.date}:${dir}:${limit ? 'limit' : 'near'}`, kind: 'price', url: `./#equities/${encodeURIComponent(r.s)}`,
       title: `${r.s} ${dir} ${size.toFixed(1)}%${limit ? ', at the daily limit' : ''}`,
       body: `KES ${n2(r.p)}${num(r.pc) !== null ? `, from ${n2(r.pc)} at the previous close` : ''}. NSE prices can move 10% a day at most.`,
     });

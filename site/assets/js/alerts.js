@@ -75,6 +75,7 @@
     const { state } = P();
     const { error } = await state.store.sb.from('notification_settings').upsert({ user_id: state.user.id, alert_push: v.push, alert_email: v.email, alerts: v.a, watch: v.watch }, { onConflict: 'user_id' });
     if (error) throw error;
+    window.dispatchEvent(new CustomEvent('mp:alerts-saved', { detail: v.push || v.email }));
   }
 
   // ---------- the settings window ----------

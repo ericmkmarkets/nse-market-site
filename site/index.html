@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark" class="wait">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-b2TjVe9T2ZH6btNGOEdJWLjjUfAlA097G4XkVg6sD7g=' 'sha256-S7hZCtPTLF2oqcMJnNUvrcIdtg9I7hgUMDevYMRykUY=' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' data: blob: https://ericmkmarkets.github.io https://script.google.com https://script.googleusercontent.com https://*.supabase.co wss://*.supabase.co; frame-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-b2TjVe9T2ZH6btNGOEdJWLjjUfAlA097G4XkVg6sD7g=' 'sha256-Vm0k3N/nzCySY/SinzHJ6p9A+4mShXY+YGOE+G438gQ=' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' data: blob: https://ericmkmarkets.github.io https://script.google.com https://script.googleusercontent.com https://*.supabase.co wss://*.supabase.co; frame-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Market Pulse, live NSE prices</title>
   <meta name="description" content="Live Nairobi Securities Exchange prices, indices, sectors, T-bills and bond yields, global markets, commodities, crypto and Kenyan macro data.">
@@ -38,7 +38,7 @@
   <script>try{const t=localStorage.getItem('nmp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
-  <script>document.body.dataset.view = location.hash.slice(1) || 'equities'; // the page takes its shape before the first paint
+  <script>document.body.dataset.view = location.hash.slice(1).split('/')[0] || 'equities'; // the page takes its shape before the first paint
   if (document.body.dataset.view === 'equities') { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high'; l.href = `assets/img/photos/nairobi-dusk-${innerWidth * Math.min(2, devicePixelRatio || 1) > 900 ? 1600 : 800}.webp`; document.head.append(l); } // the header photograph, as setBanner() asks for it</script>
   <a class="skip" href="#main">Skip to content</a>
 
@@ -61,6 +61,9 @@
       <span class="live-pill" id="livePill" title="NSE session status">
         <span class="dot" aria-hidden="true"></span><span class="live-text">Loading…</span>
       </span>
+      <button class="icon-btn" id="findBtn" aria-label="Find a share, bond or page" title="Search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 104 11.600l4.700 4.700M10.500 4a6.500 6.500 0 014 11.600"/></svg>
+      </button>
       <button class="icon-btn" data-open-alerts aria-label="Alerts" title="Alerts">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6v-5a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>
       </button>
@@ -70,7 +73,7 @@
     </div>
   </header>
 
-  <main id="main">
+  <main id="main" tabindex="-1">
     <div class="banner" id="banner" aria-hidden="true"></div>
     <section class="hero" aria-labelledby="heroTitle">
       <h1 id="heroTitle">Loading NSE prices</h1>
@@ -102,6 +105,7 @@
     <footer class="footer">
       <p id="footStamp"></p>
       <p>Prices are shown as received and can be delayed or incomplete. Nothing here is investment advice. <a href="#health" data-target="health">Data health: every source and its newest data</a>.</p>
+      <p class="foot-links"><a href="#privacy" data-target="privacy">Privacy</a><a href="mailto:ericmk.markets@gmail.com">Contact</a><button type="button" id="toTop">Back to top</button></p>
       <details>
         <summary>Data sources and methods</summary>
         <ul>
@@ -134,6 +138,8 @@
   <script src="config.js"></script>
   <script src="assets/js/motion.js" defer></script>
   <script src="assets/js/retry.js" defer></script>
+  <script src="assets/js/skel.js" defer></script>
+  <script src="assets/js/legal.js" defer></script>
   <script src="assets/js/roll.js" defer></script>
   <script src="assets/js/logos.js" defer></script>
   <script src="assets/js/tables.js" defer></script>

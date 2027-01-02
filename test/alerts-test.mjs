@@ -17,7 +17,7 @@ assert.deepEqual(run({ snap: pre, mem, now: at(`${D}T09:10:00`) }), [], 'nothing
 assert.deepEqual(run({ snap: pre, mem, now: at(`${D}T09:40:00`) }), [], "yesterday's fall is not repeated while a stock has not traded");
 let live = snapAt(D, [row('AAA', 83.5, 91), row('BBB', 82, 91), row('CCC', 109, 100)]);
 let got = run({ snap: live, mem, now: at(`${D}T11:00:00`) });
-assert.deepEqual(keys(got), [`price:AAA:${D}:down:near`]);
+assert.deepEqual(keys(got), [`price:AAA:${D}:down:near`]); assert.equal(got[0].url, './#equities/AAA', 'an alert opens the share it is about');
 assert.match(got[0].title, /AAA down 8\.2%/);
 assert.deepEqual(keys(run({ snap: live, mem, now: at(`${D}T11:00:00`), settings: { price: { all: true, rise: true } } })), [`price:AAA:${D}:down:near`, `price:BBB:${D}:down:limit`, `price:CCC:${D}:up:near`]);
 assert.deepEqual(run({ snap: live, mem, now: at(`${D}T11:00:00`), settings: { price: { at: 9 } } }), []);
@@ -31,7 +31,7 @@ assert.deepEqual(run({ snap: snapAt(D, [row('AAA', 50, 100)]), mem, now: at(`${D
 // ---- target prices ----
 const T = (p) => ({ settings: { price: { on: false }, targets: { AAA: p } }, watch: [], mem, now: at(`${D}T11:00:00`) });
 got = run({ snap: live, ...T({ down: { at: 84, set: 'x' }, up: { at: 95, set: 'y' } }) });
-assert.deepEqual(keys(got), ['target:AAA:down:84:x']);
+assert.deepEqual(keys(got), ['target:AAA:down:84:x']); assert.equal(got[0].url, './#equities/AAA');
 assert.equal(got[0].title, 'AAA reached your target of KES 84.00'); assert.equal(got[0].body, 'It fell to KES 83.50, down 8.2% today.');
 assert.deepEqual(keys(run({ snap: live, ...T({ up: { at: 83.5, set: 'y' } }) })), ['target:AAA:up:83.5:y'], 'touching counts');
 assert.deepEqual(run({ snap: pre, ...T({ down: { at: 95, set: 'x' } }) }), [], 'not on a price left over from yesterday');
